@@ -58,9 +58,10 @@ NVN graphics API are reimplemented on Windows, Linux, Android and HarmonyOS phon
 | **Touch controls (Android / HarmonyOS phones)** | On-screen sticks (the right stick and D-pad start hidden behind toggle buttons), direct-angle camera drag with a camera speed setting (`[Touch] CameraSpeed`), face and shoulder buttons with a per-button toggle/hold mode (tap once to hold, tap again to release), six optional combined buttons (also pressable from a controller button/back paddle or keyboard key, even with Touch controls off) and shortcuts, with 32 icon sets (113 icons each), icons that follow your weapon, complete drawn/sheathed state, style and Prowler, Hunter Art taps, item-bar swipe/tap, monster lock-on (target icon tap/hold, R3, padlock button) and a localized layout editor; on Android a connected controller hides the touch controls automatically and disconnecting brings them back (`[Touch] HideWithController`, on by default, can be turned off). Details: [docs/TOUCH-CONTROLS.md](docs/TOUCH-CONTROLS.md) |
 | **Cloud saves (Windows / Linux / Android / HarmonyOS phones)** | **MHGU CLOUD**: back up, upload, download and restore your save with JianguoYun (Nutstore) WebDAV, keep local ZIP archives, and convert between MHGU and 3DS MHXX saves in either direction. Windows and Linux open the panel inside the settings menu; Android and HarmonyOS phones use the full-screen page. On Android and HarmonyOS phones, finishing a game save offers to upload a fresh cloud copy right away, and downloaded saves are staged and applied safely at the next start (cloud-save improvements and automatic cloud-save prompt adapted from XTH). Details: [cloud/README.md](cloud/README.md) |
 | **Multiplayer** | Online play through the "Local Wireless" feature. Comes preloaded with an online server, but you can also host your own or directly connect to friends by forwarding port 39500. |
+| **Voice chat** | Push-to-talk / always-on voice chat with noise suppression (RNNoise), per-player volume and the speaker's hunter name, on builds linked with Opus (Windows and Linux; builds without Opus have it off). |
 | **Federated hub servers** | The hub server comes as the original Go implementation and as Go, Python and Rust **MHGF v3** federated implementations for linking hubs across servers over TLS with signed advertisements and direct/relayed peers: [server/README.md](server/README.md), [docs/FEDERATION.md](docs/FEDERATION.md) |
 | **Multiplayer options** | Small monsters are synced between players, monster HP optionally scaled by player count, Village quests playable in Multiplayer Hubs, Urgent and Deviant Quest credit for everyone. **Mid-join** (adapted from XTH): players already together in a room can join a quest that is already in progress from the Network settings page (see [docs/MIDJOIN.md](docs/MIDJOIN.md)) |
-| **Quality of life** | Fast-forward unskippable cutscenes with A, an in-game PC settings menu (F1 or `Plus`+`Minus`), Discord Rich Presence |
+| **Quality of life** | Fast-forward unskippable cutscenes with A, an in-game PC settings menu (F1 or `Plus`+`Minus`), Discord Rich Presence, a lower frame rate while another window has focus (`[Performance] BackgroundFPS`), and an in-game notice when a newer release is on GitHub (`[Application] UpdateNotice`) |
 | **Late join** | Experimental: quests in a hub can be joined after they have departed, if every hunter in them has the option on (emulator players in a crossplay hub: the [Late Join plugin](https://github.com/Huss3A/MHGU-LateJoin)). The Quest Board shows which can. |
 | **Lag compensation** | Networking fixes and improved netcode, similar to newer-gen Monster Hunter games. |
 | **Custom drivers (Android)** | The settings' Android tab runs the game on a Vulkan driver you supply (a Mesa Turnip build, say): `drivers/` folder, `.zip` import, system driver when none is chosen. Details: [docs/CUSTOM-DRIVERS.md](docs/CUSTOM-DRIVERS.md) |
@@ -276,7 +277,7 @@ Every setting is also in `mhguxx-relink.ini`, with a comment above each one that
   `UIBrightness` (nits), `ToneMapper` (Vanilla / None / RenoDRT), `GammaCorrection` (Off / 2.2 / BT.1886),
   `Exposure`, `Highlights`, `Shadows`, `Contrast`, `Saturation`, `HighlightSaturation`, `Flare`, `Bloom`,
   `UnclampedScene`, `HDRFormat` (ini only). Use it with FSR off. Details: [docs/HDR.md](docs/HDR.md)
-- `[Performance]`: `FPS` (30 to 240), `VSync` (Off / On / Smooth. On, "Low latency" in the settings menu: no tearing and little delay, but with FPS at your
+- `[Performance]`: `FPS` (30 to 240), `BackgroundFPS` (0 to 240, default 30: the frame rate limit while another window has focus, so the graphics card is left for it; 0 = the same as `FPS`), `VSync` (Off / On / Smooth. On, "Low latency" in the settings menu: no tearing and little delay, but with FPS at your
   monitor's refresh rate it can stutter now and then. Smooth: every frame is shown in turn, the steadiest picture at
   that FPS, with a frame more delay. Above your monitor's refresh rate, turn VSync off), `ShaderPrewarm`
   (On / Off: translate all of the game's shaders in the background at startup, so fewer things are drawn black the
@@ -320,18 +321,21 @@ Every setting is also in `mhguxx-relink.ini`, with a comment above each one that
   Switch's surround output; 5.1 plays it on a surround system, Stereo folds it down to two channels; applies on Save),
   `Device` (Default, the default: the system's default device, followed when it changes while the game runs / a
   device's name as the settings menu lists it: always that device, silent while it's unplugged; applies on Save)
+- `[Voice]`: `VoiceChat` (Off / Always / PushToTalk), `TalkKey` (SDL key name, default V), `TalkButton` (controller
+  button, default None), `MicVolume` (0 to 100), `NoiseSuppression` (RNNoise, default On), `VoiceVolume` (0 to 100).
+  Voice chat is available on builds linked with Opus; without it the microphone stays closed.
 - `[Application]`: `ConfirmExit` (ask before the window closes), and the settings menu's `Language` (English /
   Spanish / 中文, Simplified Chinese / 한국어, Korean / 日本語, Japanese / Français, French / Deutsch, German /
   Русский, Russian; a new player gets the system's language when it is one of these,
   else English, and a saved Language always stays. The UI fonts are bundled beside the program: `JetBrainsMapleMono-Regular.ttf`
-  is the primary font (Latin, Chinese/Japanese, Cyrillic, Nerd Font icons and symbols), `mhguxx-relink-cjk.otf` adds Korean and
-  missing glyphs, and `NotoEmoji-Regular.ttf` provides monochrome emoji (colour emoji are not supported); the system fonts
+  is the primary font (Latin, Chinese/Japanese, Cyrillic, Nerd Font icons and symbols), `mhguxx-relink-cjk.otf` is the
+  complete Noto Sans CJK SC fallback font, and `NotoEmoji-Regular.ttf` provides monochrome emoji (colour emoji are not supported); the system fonts
   (Android: Noto Sans CJK) are only fallbacks if a bundled file is missing. A Forge mod can bring its own as romfs
   `nativeNX/forge/fonts/MHGU-CJK.ttf`; Runtime Mods can load their own or the bundled fonts for custom UI with `rm.ui_font*`),
   `ButtonIcons` (Xbox / Switch /
   PlayStation), `Theme` (Hunter, the default / Gold / Blue: the settings menu's colours) and
   `MenuScale` (50 to 200 percent), and `Updates` (Ask / Auto / Off: what `mhguxx-relink-updater` does, see "Staying up
-  to date"). With the mouse, drag the top of the settings menu (its tabs) to move it, and the grip at its bottom right
+  to date"), `UpdateNotice` (default On: a newer release on GitHub noted in game). With the mouse, drag the top of the settings menu (its tabs) to move it, and the grip at its bottom right
   corner to size it; Menu Options > Attach menu puts it back in place.
 
 </details>
@@ -582,13 +586,15 @@ The build recompiles the game code from your own copy of the game. Nothing in th
      mingw-w64-ucrt-x86_64-clang mingw-w64-ucrt-x86_64-lld mingw-w64-ucrt-x86_64-pkgconf \
      mingw-w64-ucrt-x86_64-cmake mingw-w64-ucrt-x86_64-libusb mingw-w64-ucrt-x86_64-shaderc \
      mingw-w64-ucrt-x86_64-nasm mingw-w64-ucrt-x86_64-vulkan-headers mingw-w64-ucrt-x86_64-vulkan-loader \
-     mingw-w64-ucrt-x86_64-vulkan-memory-allocator
+     mingw-w64-ucrt-x86_64-vulkan-memory-allocator \
+     mingw-w64-ucrt-x86_64-opus
    ```
 
    FFmpeg (for the game's movies) isn't installed: the first build downloads its source and builds the small part the
    movies need into the executable (see "FFmpeg" below). SDL3 isn't either: the first build downloads SDL's release
    and builds `SDL3.dll` with libusb, which MSYS2's SDL3 package lacks and the Switch 2 controllers need (`SDL3=system`
-   uses MSYS2's package instead).
+   uses MSYS2's package instead). Opus (voice chat) is optional: when installed, the build links it and voice chat is
+   available; without it voice chat is off.
 
 3. Install [Python](https://www.python.org/) 3.10 or newer for Windows. Then, in a Command Prompt in the repository
    folder, make the tools' virtual environment (the Makefile uses `tools\venv` when it exists):
@@ -746,7 +752,7 @@ Windows checkout, into its own folders so the Windows build is left alone:
 ```bash
 pacman -Syu --needed make git clang lld python cmake vulkan-headers vulkan-icd-loader nasm vulkan-swrast \
     libx11 libxcursor libxext libxfixes libxi libxrandr libxss libxtst wayland wayland-protocols libxkbcommon \
-    libdecor pipewire libpulse alsa-lib systemd-libs dbus libusb rust
+    libdecor pipewire libpulse alsa-lib systemd-libs dbus libusb rust opus
 mkdir -p /usr/local/include/vma && cp /mnt/c/msys64/ucrt64/include/vma/vk_mem_alloc.h /usr/local/include/vma/
 make -j16 B=build-linux O=obj-linux     # in the repository, under /mnt/c/...
 ```

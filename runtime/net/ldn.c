@@ -45,6 +45,7 @@
 #include "../kernel.h"
 #include "../overlay.h"
 #include "../settings_locale.h"
+#include "../voice.h"
 #include "discord.h"  // (presence_hunter_name)
 #include "modlist.h"
 #include "net.h"
@@ -917,6 +918,23 @@ bool ldn_party(int *n, int *max, char *id, size_t size) {
     pthread_mutex_unlock(&L.mu);
     return up;
 }
+// The other players in the network (not this one): their addresses and names (UTF-8, as the game gave them); how many
+int ldn_players(uint32_t *ips, char (*names)[33], int max) {
+    int n = 0;
+    pthread_mutex_lock(&L.mu);
+    if (ldn_net_up())
+        for (int i = 0; i < MAX_NODES && i < L.info[NI_NODE_MAX] && n < max; i++) {
+            const uint8_t *nd = node_at(L.info, i);
+            if (!nd[NODE_CONNECTED] || rd32(nd + NODE_IP) == L.own_ip) continue;
+            ips[n] = rd32(nd + NODE_IP);
+            memcpy(names[n], nd + NODE_NAME, 32);
+            names[n][32] = 0;
+            voice_player_name(ips[n], names[n]);  // (the hunter's name, when their game has sent it: voice.c)
+            n++;
+        }
+    pthread_mutex_unlock(&L.mu);
+    return n;
+}
 // Is ip a connected peer in our current network? The NetworkInfo node table is authoritative in every transport
 // (a direct/LAN hub fills it when a station joins, a station gets the host's table in its welcome, Ryujinx lobbies
 // come from the server and a room hub syncs it on every membership change); the live links are a fallback while the
@@ -1275,6 +1293,7 @@ static void *station_thread(void *arg) {
             partsync_aux_received(buf, (uint32_t)n);
             friends_aux_received(buf, (uint32_t)n);
             mods_aux_received(buf, (uint32_t)n);
+            voice_aux_received(buf, (uint32_t)n);
             for (int i = 1; i < MAX_NODES; i++)
                 if (i != slot && L.nodes[i].alive) link_send(&L.nodes[i], F_AUX, buf, (uint32_t)n, NULL, 0);
         }
@@ -3415,6 +3434,7 @@ static void *uplink_thread(void *arg) {
             partsync_aux_received(buf, (uint32_t)n);
             friends_aux_received(buf, (uint32_t)n);
             mods_aux_received(buf, (uint32_t)n);
+            voice_aux_received(buf, (uint32_t)n);
         }
     }
     L.uth_run = false;

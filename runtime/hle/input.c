@@ -10,6 +10,7 @@
 #include "input.h"
 #include "../net/discord.h"
 #include "../net/net.h"
+#include "../voice.h"
 
 static volatile uint64_t g_buttons;
 static volatile int32_t g_sticks[4];  // lx, ly, rx, ry (-32767..32767, y up)
@@ -77,6 +78,7 @@ static void fill_state(Cpu *c) {
     quest_live_join_poll(c);
     quest_join_actor_poll(c);
     emsync_tick();  // (multiplayer small monster sync: on the game's thread, once a frame is plenty)
+    voice_tick();   // (voice chat: its devices opened in a network with it on, closed out of one)
     hpscale_tick();  // (the hub host's [Monster HP] settings to the others)
     latejoin_tick(c);  // (a quest joined after its host departed: runtime/hle/latejoin.c)
     hitsync_tick();  // (multiplayer: tells the others this game reports its hunter's hits)

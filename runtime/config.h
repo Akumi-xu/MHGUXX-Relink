@@ -56,6 +56,7 @@ typedef struct {
     int width, height;        // screen / window size (Fullscreen: the monitor mode)
     int render_w, render_h;   // the game's 3D resolution (16:9)
     int fps;                  // frame rate cap: 30..240
+    int background_fps;       // [Performance] BackgroundFPS: frame rate cap while another window has focus (0: same as fps)
     int vsync;                // VSYNC_*: Off (immediate), On = Low latency (mailbox), Smooth (FIFO, every frame shown)
     int msaa;                 // samples of the 3D scene: 1 (off), 2, 4, 8
     int fxaa;                 // the game's own FXAA pass: 1 on, 0 off
@@ -135,11 +136,18 @@ typedef struct {
     int upscale;              // [Graphics] Upscale: XEngine upscaler switch (OHOS), 1 on (default) / 0 off
     int ohos_framegen;        // [Graphics] FrameGen: OHOS Graphics Accelerate Kit interpolation switch, 0 off / 1 on
     int updates;              // [Application] Updates: UPDATES_*, read by the updater (updater/updater.c), not the game
+    int update_notice;        // [Application] UpdateNotice: a newer release noted in the game (runtime/updatecheck.c)
     int shader_prewarm;       // [Performance] ShaderPrewarm: translate the game's shaders at start-up (nvn/vulkan/exec.c)
     int loading_indicator;    // [Performance] LoadingIndicator: the start-up's "Loading" corner (overlay.cpp); ini only
     int jit;                  // [Performance] JIT: interpreted code runs as host code (interp_jit.h, g_interp_jit); restart
     float draw_distance;      // [Graphics] DrawDistance: town NPCs' fade distance factor, 0 no limit (config.c npc_fade_dist2)
     int mute_in_background;   // [Audio] MuteInBackground: no sound while the window is not focused (config_audio_gain)
+    int voice_mode;           // [Voice] VoiceChat: 0 Off (microphone closed), 1 Always, 2 PushToTalk
+    char talk_key[32];        // [Voice] TalkKey: push to talk on the keyboard, by SDL's key name ("" none)
+    int talk_button;          // [Voice] TalkButton: push to talk on a controller (TALK_BUTTONS; 0 none)
+    int mic_volume;           // [Voice] MicVolume: the microphone, 0..100 %
+    int noise_suppression;    // [Voice] NoiseSuppression: the microphone through RNNoise
+    int voice_volume;         // [Voice] VoiceVolume: the other players' voices, 0..100 %
     int audio_output;         // [Audio] Output: AUDIO_OUT_*, the game's 5.1 mix folded to stereo or played as it is
     char audio_device[256];   // [Audio] Device: the playback device's name as SDL gives it; "" (or "Default") the system's
                               // default, followed when it changes (runtime/services/audio.c)
@@ -341,6 +349,17 @@ bool config_validate(const Config *config, char *error, size_t error_size);
 void config_runtime_init(const Config *effective); // After environment/Auto resolution at startup.
 bool config_runtime_ready(void);  // config_runtime_init has run: the live values mean something
 float config_live_fps(void);
+int config_background_fps(void);
+bool config_window_focused(void);
+bool config_update_notice(void);
+int config_voice_mode(void);
+int config_live_talk_key(void);  // [Voice] TalkKey as an SDL scancode (0: none)
+int config_talk_button(void);
+#define TALK_BUTTONS "None,Misc,Paddle1,Paddle2,Paddle3,Paddle4,Touchpad,Back,LeftStick,RightStick"
+float config_mic_gain(void);
+bool config_noise_suppression(void);
+#define VOICE_BOOST 2.0f  // VoiceVolume 100 %: voices this many times as loud as they come (rounded off past full scale)
+float config_voice_gain(void);
 void config_set_live_fps(float fps);
 void config_set_live_hdr(int on);  // (debug: the control file's "hdr 0|1"; not saved)
 float config_live_fov(void);

@@ -152,6 +152,7 @@
     .show_battery = BATTERY_OFF,                                                                    \
     .show_temperature = TEMP_OFF,                                                                   \
     .fps = 60,                                                                                      \
+    .background_fps = 30,                                                                           \
     .vsync = 1,                                                                                     \
     .shader_prewarm = 1,                                                                            \
     .loading_indicator = 1,                                                                         \
@@ -217,6 +218,13 @@
     .volume = 100,                                                                                  \
     .mute_in_background = 0,                                                                        \
     .audio_output = AUDIO_OUT_STEREO,                                                               \
+    /* [Voice] */                                                                                   \
+    .voice_mode = 0,                                                                                \
+    .talk_key = "V",                                                                                \
+    .talk_button = 0,                                                                               \
+    .mic_volume = 100,                                                                              \
+    .noise_suppression = 1,                                                                         \
+    .voice_volume = 70,                                                                             \
     /* [Application] */                                                                             \
     .confirm_exit = 1,                                                                              \
     .language = 0,                                                                                  \
@@ -225,6 +233,7 @@
     .menu_scale = 100,                                                                              \
     .forge_scale = 100,                                                                             \
     .updates = UPDATES_ASK,                                                                         \
+    .update_notice = 1,                                                                             \
     .save_location = "",                                                                            \
     .backups_on = 1,                                                                                \
     .save_backups = 10,                                                                             \
@@ -532,6 +541,11 @@ static const char DEFAULT_INI[] =
     "; Between 30 and 240\n"
     "; Default: 60\n"
     "FPS = 60\n"
+    "\n"
+    "; Frame rate limit while another window has focus (0: same as FPS). The graphics card is left for the other window\n"
+    "; Between 0 and 240\n"
+    "; Default: 30\n"
+    "BackgroundFPS = 30\n"
     "\n"
     "; Off: least delay, but the picture can tear. For FPS above your refresh rate.\n"
     "; On (Low latency): no tearing; may stutter when FPS equals your refresh rate.\n"
@@ -908,6 +922,38 @@ static const char DEFAULT_INI[] =
     "; Default: empty\n"
     "Device =\n"
     "\n"
+    "[Voice]\n"
+    "; Voice chat with the other players of a multiplayer game (on this port)\n"
+    "; Off: the microphone stays closed. Always: your voice is sent while the microphone hears more than a breath\n"
+    "; PushToTalk: while TalkKey or TalkButton is held\n"
+    "; Default: Off\n"
+    "VoiceChat = Off\n"
+    "\n"
+    "; Push to talk on the keyboard (SDL's key name, empty: none)\n"
+    "; Default: V\n"
+    "TalkKey = V\n"
+    "\n"
+    "; Push to talk on a controller\n"
+    "; None, Misc (Share / Capture), Paddle1 to Paddle4, Touchpad, Back, LeftStick, RightStick\n"
+    "; Default: None\n"
+    "TalkButton = None\n"
+    "\n"
+    "; Noise suppression: fans, keyboards and the room taken out of your microphone before it is sent (RNNoise)\n"
+    "; On, Off\n"
+    "; Default: On\n"
+    "NoiseSuppression = On\n"
+    "\n"
+    "; Volume of your microphone, in percent (a quiet voice is also raised by itself, up to 4 times)\n"
+    "; Between 0 and 100\n"
+    "; Default: 100\n"
+    "MicVolume = 100\n"
+    "\n"
+    "; Volume of the other players' voices, in percent (the game's volume doesn't lower them; 100 is twice as loud as\n"
+    "; they come)\n"
+    "; Between 0 and 100\n"
+    "; Default: 70\n"
+    "VoiceVolume = 70\n"
+    "\n"
     "[Application]\n"
     "; Ask before the game window closes (closing does not automatically save the game)\n"
     "; Default: On\n"
@@ -944,6 +990,10 @@ static const char DEFAULT_INI[] =
     "; Ask, Auto, Off\n"
     "; Default: Ask\n"
     "Updates = Ask\n"
+    "\n"
+    "; Show a notice in game when a newer release is on GitHub (nothing is downloaded or installed)\n"
+    "; Default: On\n"
+    "UpdateNotice = On\n"
     "\n"
     "; PC only. The folder the save is kept in (the one that holds save_0), for example on another drive or in a synced\n"
     "; folder. Empty: the default (%APPDATA%\\MHGUXX-Relink\\save on Windows, ~/.local/share/MHGUXX-Relink/save on Linux).\n"
@@ -1309,6 +1359,7 @@ const ConfigSetting g_settings[] = {
     {"Performance", "ShowTemperature", SET_CHOICE, F(show_temperature), 0, 0, 0, "Off,Celsius|C,Fahrenheit|F", NULL, false, ERR_MISC},
     {"Performance", "ShowPower", SET_CHOICE, F(show_power), 0, 0, 0, "Off,WithFPS,ByItself", NULL, false, ERR_MISC},
     {"Performance", "FPS|FrameRate", SET_INT, F(fps), 0, 30, 240, NULL, NULL, false, ERR_MISC},
+    {"Performance", "BackgroundFPS", SET_INT, F(background_fps), 0, 0, 240, NULL, NULL, false, ERR_MISC},
     {"Performance", "VSync", SET_CHOICE, F(vsync), 0, 0, 0, "Off|0|false|no,On|lowlatency|1|true|yes,Smooth|fifo|2", NULL, false,
      ERR_VSYNC},
     ON_OFF("Performance", "ShaderPrewarm", shader_prewarm, true),
@@ -1434,6 +1485,12 @@ const ConfigSetting g_settings[] = {
     ON_OFF("Audio", "MuteInBackground", mute_in_background, false),
     {"Audio", "Output", SET_CHOICE, F(audio_output), 0, 0, 0, "Stereo|2.0,5.1|surround|5.1surround", NULL, false, ERR_MISC},
     {"Audio", "Device", SET_TEXT, F(audio_device), sizeof g_config.audio_device, 0, 0, NULL, NULL, false, ERR_MISC},
+    {"Voice", "VoiceChat", SET_CHOICE, F(voice_mode), 0, 0, 0, "Off,Always,PushToTalk|ptt", NULL, false, ERR_MISC},
+    {"Voice", "TalkKey", SET_TEXT, F(talk_key), sizeof g_config.talk_key, 0, 0, NULL, NULL, false, ERR_MISC},
+    {"Voice", "TalkButton", SET_CHOICE, F(talk_button), 0, 0, 0, TALK_BUTTONS, NULL, false, ERR_MISC},
+    {"Voice", "MicVolume", SET_INT, F(mic_volume), 0, 0, 100, NULL, NULL, false, ERR_MISC},
+    ON_OFF("Voice", "NoiseSuppression", noise_suppression, false),
+    {"Voice", "VoiceVolume", SET_INT, F(voice_volume), 0, 0, 100, NULL, NULL, false, ERR_MISC},
     ON_OFF("Application", "ConfirmExit", confirm_exit, false),
     {"Application", "Language", SET_CHOICE, F(language), 0, 0, 0,
      "English|en,Spanish|es,中文|zh|chinese,한국어|ko|korean,日本語|ja|japanese,Français|fr|french,Deutsch|de|german,Русский|ru|russian",
@@ -1443,6 +1500,7 @@ const ConfigSetting g_settings[] = {
     {"Application", "MenuScale", SET_INT, F(menu_scale), 0, 50, 200, NULL, NULL, false, ERR_SCALE},
     {"Application", "ForgeMenuScale", SET_INT, F(forge_scale), 0, 50, 300, NULL, NULL, false, ERR_SCALE},
     {"Application", "Updates", SET_CHOICE, F(updates), 0, 0, 0, "Ask,Auto|automatic,Off|never", NULL, false, ERR_UPDATES},
+    ON_OFF("Application", "UpdateNotice", update_notice, false),
     {"Application", "SaveLocation", SET_TEXT, F(save_location), sizeof g_config.save_location, 0, 0, NULL, NULL, true, ERR_FOLDER},
     ON_OFF("Save Backups", "Backups", backups_on, false),
     {"Save Backups", "BackupsKept", SET_INT, F(save_backups), 0, 1, 100, NULL, NULL, false, ERR_BACKUPS},

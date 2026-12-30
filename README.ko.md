@@ -501,7 +501,8 @@ RoomPassword =       ; 선택 사항: 룸 비밀번호
      mingw-w64-ucrt-x86_64-clang mingw-w64-ucrt-x86_64-lld mingw-w64-ucrt-x86_64-pkgconf \
      mingw-w64-ucrt-x86_64-cmake mingw-w64-ucrt-x86_64-libusb mingw-w64-ucrt-x86_64-shaderc \
      mingw-w64-ucrt-x86_64-nasm mingw-w64-ucrt-x86_64-vulkan-headers mingw-w64-ucrt-x86_64-vulkan-loader \
-     mingw-w64-ucrt-x86_64-vulkan-memory-allocator
+     mingw-w64-ucrt-x86_64-vulkan-memory-allocator \
+     mingw-w64-ucrt-x86_64-opus
    ```
 
    FFmpeg(게임 동영상용)는 설치하지 않습니다. 첫 빌드 때 소스를 다운로드해 동영상에 필요한 작은 부분만
@@ -662,7 +663,7 @@ Windows에서는 WSL의 Arch Linux(`wsl --install -d archlinux`)로 Windows 체�
 ```bash
 pacman -Syu --needed make git clang lld python cmake vulkan-headers vulkan-icd-loader nasm vulkan-swrast \
     libx11 libxcursor libxext libxfixes libxi libxrandr libxss libxtst wayland wayland-protocols libxkbcommon \
-    libdecor pipewire libpulse alsa-lib systemd-libs dbus libusb rust
+    libdecor pipewire libpulse alsa-lib systemd-libs dbus libusb rust opus
 mkdir -p /usr/local/include/vma && cp /mnt/c/msys64/ucrt64/include/vma/vk_mem_alloc.h /usr/local/include/vma/
 make -j16 B=build-linux O=obj-linux     # 저장소에서, /mnt/c/... 아래
 ```

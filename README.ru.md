@@ -510,7 +510,8 @@ RoomPassword =       ; необязательно: пароль для комн�
      mingw-w64-ucrt-x86_64-clang mingw-w64-ucrt-x86_64-lld mingw-w64-ucrt-x86_64-pkgconf \
      mingw-w64-ucrt-x86_64-cmake mingw-w64-ucrt-x86_64-libusb mingw-w64-ucrt-x86_64-shaderc \
      mingw-w64-ucrt-x86_64-nasm mingw-w64-ucrt-x86_64-vulkan-headers mingw-w64-ucrt-x86_64-vulkan-loader \
-     mingw-w64-ucrt-x86_64-vulkan-memory-allocator
+     mingw-w64-ucrt-x86_64-vulkan-memory-allocator \
+     mingw-w64-ucrt-x86_64-opus
    ```
 
    FFmpeg (для игровых видео) не устанавливается: первая сборка скачивает его исходники и собирает в исполняемый файл
@@ -668,7 +669,7 @@ Windows-чекаута, в отдельные папки, чтобы не тро
 ```bash
 pacman -Syu --needed make git clang lld python rust cmake vulkan-headers vulkan-icd-loader nasm vulkan-swrast \
     libx11 libxcursor libxext libxfixes libxi libxrandr libxss libxtst wayland wayland-protocols libxkbcommon \
-    libdecor pipewire libpulse alsa-lib systemd-libs dbus libusb rust
+    libdecor pipewire libpulse alsa-lib systemd-libs dbus libusb rust opus
 mkdir -p /usr/local/include/vma && cp /mnt/c/msys64/ucrt64/include/vma/vk_mem_alloc.h /usr/local/include/vma/
 make -j16 B=build-linux O=obj-linux     # в репозитории под /mnt/c/...
 ```

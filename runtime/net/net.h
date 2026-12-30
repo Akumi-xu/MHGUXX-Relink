@@ -42,6 +42,8 @@ void ldn_log_state(void);        // the state and the game's last state-changing
 // game); false: no hub.
 bool ldn_party(int *n, int *max, char *id, size_t size);
 uint32_t ldn_own_ip(void);        // 0 without a network
+// The other players in the network (not this one): their addresses and names (UTF-8, as the game gave them); how many
+int ldn_players(uint32_t *ips, char (*names)[33], int max);
 uint32_t ldn_broadcast_ip(void);
 bool ldn_join_has_peer(uint32_t ip);  // that IP is a live/connected peer in the current network (live join)
 uint32_t ldn_trial_peer(void);    // the sole other connected peer's IP, or 0 if none / ambiguous (live join)

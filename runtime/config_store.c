@@ -22,6 +22,8 @@ static Config saved, startup;
 static SDL_SpinLock saved_lock, save_lock;
 static bool have_saved, runtime_ready, runtime_fsr;
 static SDL_AtomicInt window_focused = {1};
+static SDL_AtomicInt background_fps = {30};
+static SDL_AtomicInt update_notice = {1};
 // [Display]
 static SDL_AtomicInt live_fov;
 // [Anti-aliasing]
@@ -125,6 +127,7 @@ static SDL_AtomicInt live_backups;
 static SDL_AtomicInt volume = {100};
 static SDL_AtomicInt mute_in_background;
 static SDL_AtomicInt audio_output;
+static SDL_AtomicInt voice_mode, talk_key, talk_button, mic_volume = {100}, noise_suppression = {1}, voice_volume = {70};
 static SDL_SpinLock audio_device_lock;
 static char audio_device[sizeof saved.audio_device];
 // [Application]
@@ -328,6 +331,12 @@ void config_store_loaded(const Config *c) {
     SDL_SetAtomicInt(&volume, c->volume);
     SDL_SetAtomicInt(&mute_in_background, c->mute_in_background);
     SDL_SetAtomicInt(&audio_output, c->audio_output);
+    SDL_SetAtomicInt(&voice_mode, c->voice_mode);
+    SDL_SetAtomicInt(&talk_key, *c->talk_key ? (int)SDL_GetScancodeFromName(c->talk_key) : 0);
+    SDL_SetAtomicInt(&talk_button, c->talk_button);
+    SDL_SetAtomicInt(&mic_volume, c->mic_volume);
+    SDL_SetAtomicInt(&noise_suppression, c->noise_suppression);
+    SDL_SetAtomicInt(&voice_volume, c->voice_volume);
     SDL_LockSpinlock(&audio_device_lock);
     SDL_strlcpy(audio_device, c->audio_device, sizeof audio_device);
     SDL_UnlockSpinlock(&audio_device_lock);
@@ -338,6 +347,8 @@ void config_store_loaded(const Config *c) {
     SDL_SetAtomicInt(&show_battery, c->show_battery);
     SDL_SetAtomicInt(&show_power, c->show_power);
     SDL_SetAtomicInt(&show_temperature, c->show_temperature);
+    SDL_SetAtomicInt(&background_fps, c->background_fps);
+    SDL_SetAtomicInt(&update_notice, c->update_notice);
 }
 void config_runtime_init(const Config *effective) {
     startup = saved; runtime_ready = true; runtime_fsr = effective->fsr != 0;
@@ -351,6 +362,9 @@ void config_runtime_init(const Config *effective) {
     }
 }
 float config_live_fps(void) { return get_float(&live_fps); }
+int config_background_fps(void) { return SDL_GetAtomicInt(&background_fps); }
+bool config_window_focused(void) { return SDL_GetAtomicInt(&window_focused) != 0; }
+bool config_update_notice(void) { return SDL_GetAtomicInt(&update_notice) != 0; }
 bool config_runtime_ready(void) { return runtime_ready; }
 void config_set_live_hdr(int on) { SDL_SetAtomicInt(&live_hdr, on != 0); }  // (debug: the control file's "hdr")
 void config_set_live_fps(float f) { set_float(&live_fps, f < 30 ? 30 : f > 240 ? 240 : f); }  // (debug: the control file's "fps")
@@ -510,6 +524,15 @@ Config config_editable(void) {
 float config_audio_gain(void) {
     if (SDL_GetAtomicInt(&mute_in_background) && !SDL_GetAtomicInt(&window_focused)) return 0.0f;
     return SDL_GetAtomicInt(&volume) / 100.0f;
+}
+int config_voice_mode(void) { return SDL_GetAtomicInt(&voice_mode); }
+int config_live_talk_key(void) { return SDL_GetAtomicInt(&talk_key); }
+int config_talk_button(void) { return SDL_GetAtomicInt(&talk_button); }
+float config_mic_gain(void) { return SDL_GetAtomicInt(&mic_volume) / 100.0f; }
+bool config_noise_suppression(void) { return SDL_GetAtomicInt(&noise_suppression) != 0; }
+float config_voice_gain(void) {
+    if (SDL_GetAtomicInt(&mute_in_background) && !SDL_GetAtomicInt(&window_focused)) return 0.0f;
+    return SDL_GetAtomicInt(&voice_volume) / 100.0f * VOICE_BOOST;
 }
 int config_audio_output(void) { return SDL_GetAtomicInt(&audio_output); }
 void config_audio_device(char *name, size_t size) {

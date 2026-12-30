@@ -211,13 +211,14 @@ LIB_INC    := $(if $(SDL_DEPS),-I$(SDL3_DIR)/include $(if $(filter linux,$(PLATF
 LIB_STAMPS := $(if $(SDL_DEPS),$(SDL3_DIR)/.built) $(if $(SHADERC_DEPS),$(SHADERC_DIR)/.built) $(if $(ZSTD_DEPS),$(ZSTD_DIR)/.built)
 
 ifeq ($(PLATFORM),windows)
+OPUS_LIBS := $(if $(shell pkg-config --exists opus 2>/dev/null && echo y),-Wl,-Bstatic -lopus -Wl,-Bdynamic,)
 EXE      := $(B)/mhguxx-relink.exe
 OSFLAGS  := -D_FILE_OFFSET_BITS=64 -DWIN32_LEAN_AND_MEAN -DNOMINMAX -D_CRT_RAND_S -D_POSIX_THREAD_SAFE_FUNCTIONS
 GENFLAGS += -D_FILE_OFFSET_BITS=64
 # (the GCC runtime - libstdc++, libgcc, winpthreads - linked in: three DLLs fewer to ship, and their licenses ask no
 # more than their notices then; build/licenses has those)
-LDFLAGS  := -fuse-ld=lld -Wl,--stack,268435456 $(SDL_LIBS) $(AV_LIBS) -lvulkan-1 $(SHADERC_LIBS) -lwinmm -lversion -lole32 -lshell32 -luuid -lws2_32 \
-            -lbcrypt -static-libgcc -static-libstdc++ -Wl,-Bstatic -lwinpthread $(ZSTD_LIBS) -lz -Wl,-Bdynamic \
+LDFLAGS  := -fuse-ld=lld -Wl,--stack,268435456 $(SDL_LIBS) $(AV_LIBS) $(OPUS_LIBS) -lvulkan-1 $(SHADERC_LIBS) -lwinmm -lversion -lole32 -lshell32 -luuid -lws2_32 \
+            -lbcrypt -lwinhttp -static-libgcc -static-libstdc++ -Wl,-Bstatic -lwinpthread $(ZSTD_LIBS) -lz -Wl,-Bdynamic \
             -Wl,--export-all-symbols -Wl,--out-implib,$(O)/mhguxx-relink.dll.a
 GAMELIB  := $(B)/mhgugame.dll
 GAMELIB_LDFLAGS := -shared -fuse-ld=lld -static-libgcc $(O)/mhguxx-relink.dll.a
@@ -237,6 +238,7 @@ include ohos/ohos.mk
 else ifeq ($(PLATFORM),ohos-x86_64)
 include ohos/ohos-x86_64.mk
 else
+OPUS_LIBS := $(if $(shell pkg-config --exists opus 2>/dev/null && echo y),-lopus,)
 EXE      := $(B)/mhguxx-relink
 OSFLAGS  :=
 GENFLAGS += -fPIC
@@ -245,7 +247,7 @@ FFMPEG_CONF += --enable-pic
 # (--exclude-libs: the static libraries linked in - SDL3, shaderc with glslang, FFmpeg - stay inside; only the runtime's
 # own functions are exported, for the game code library. A Vulkan layer or overlay with its own glslang or SDL then
 # doesn't bind to ours, as happened with ImGui: see IMGUIFLAGS.)
-LDFLAGS  := -fuse-ld=lld -rdynamic -Wl,--exclude-libs,ALL $(SDL_LIBS) $(AV_LIBS) -lvulkan $(SHADERC_LIBS) $(ZSTD_LIBS) -lz -lpthread -ldl -lm
+LDFLAGS  := -fuse-ld=lld -rdynamic -Wl,--exclude-libs,ALL $(SDL_LIBS) $(AV_LIBS) $(OPUS_LIBS) -lvulkan $(SHADERC_LIBS) $(ZSTD_LIBS) -lz -lpthread -ldl -lm
 # The programs start with glibc GLIBC_MAX or later (Ubuntu 24.04, Linux Mint 22, Debian 13, SteamOS): calls to the
 # functions newer glibc versions gave a new symbol version go to the old one (runtime/platform/linux_glibc.c), and the
 # link checks that nothing newer is left.
@@ -284,8 +286,10 @@ SHADER_ID := $(shell cat $(SHADER_SRCS) | tr -d '\r' | sha256sum | cut -c1-16)
 # release built before its tag is made.
 VERSION ?= $(shell git describe --tags 2>/dev/null || echo unknown)
 
+RNNOISE_SRC := $(addprefix third_party/rnnoise/src/,denoise.c rnn.c rnn_data.c pitch.c kiss_fft.c celt_lpc.c)
+RNNOISE_OBJ := $(patsubst third_party/rnnoise/src/%.c,$(O)/rnnoise/%.o,$(RNNOISE_SRC))
 RT_OBJ   = $(patsubst runtime/%.c,$(O)/rt/%.o,$(RT_SRC)) $(RYUSRV_OBJ) $(RT_CXX) $(O)/rt/overlay.o $(O)/rt/settings_panel.o $(O)/rt/binding_view.o $(O)/rt/touch_hud.o $(IMGUI_OBJ) \
-           $(O)/updater/sha256.o $(ICON_RES) $(ENET_OBJ)
+           $(O)/updater/sha256.o $(if $(or $(ANDROID),$(OHOS)),,$(O)/updater/http.o $(O)/updater/json.o) $(RNNOISE_OBJ) $(ICON_RES) $(ENET_OBJ)
 # Runtime Mods Lua backend objects/libs (LuaJIT archive on Linux desktop; Lua 5.4 objects everywhere else/fallback)
 RT_OBJ += $(RM_LUA_OBJS)
 RT_OBJ += $(RM_WASM_OBJS)
@@ -319,7 +323,7 @@ IMGUIFLAGS := -O2 -g -fvisibility=hidden -DCIMGUI_NO_EXPORT -I$(IMGUI) -I$(IMGUI
 PANEL_OSFLAGS := $(if $(OHOS),$(OSFLAGS),$(if $(filter windows linux,$(PLATFORM)),-DMHGU_CLOUD_PC,))
 # (vendored VulkanMemoryAllocator fallback: -I on a missing dir is ignored, so MSYS2 builds
 # with the system vulkan-memory-allocator package are unaffected)
-RTFLAGS  := -O2 -g -fno-strict-aliasing -Wall -Wno-unused-function -Iruntime -Ithird_party/vk_mem_alloc -Ithird_party/nanosvg -I$(IMGUI) -Ithird_party/enet/include -Ithird_party/sgsr2/src $(OSFLAGS) $(LIB_INC) $(VK_DEFS)
+RTFLAGS  := -O2 -g -fno-strict-aliasing -Wall -Wno-unused-function -Iruntime -Ithird_party/vk_mem_alloc -Ithird_party/nanosvg -I$(IMGUI) -Ithird_party/enet/include -Ithird_party/sgsr2/src -Ithird_party/rnnoise/include -DHAVE_RNNOISE $(OSFLAGS) $(LIB_INC) $(VK_DEFS)
 # FSR 3.1 temporal upscaler (runtime/nvn/vulkan/fsr.c): third_party/fsr-vulkan = AMD FidelityFX SDK 1.1.4's FSR 3.1.4
 # upscaler and 1.1.4 frame interpolation + optical flow (host schedulers, Vulkan backend, their GLSL) + a portable C
 # wrapper, all MIT. No AMD binaries: the shaders are compiled with shaderc from the embedded GLSL when first used
@@ -871,6 +875,9 @@ $(O)/rt/nvn/vulkan/vma.o: runtime/nvn/vulkan/vma.cpp
 	$(CXX) -std=c++17 -O2 -w $(VK_DEFS) -Ithird_party/vk_mem_alloc -c $< -o $@
 
 # The SGSR 2 GLSL is data: .incbin paths are relative to where make runs, as with FSR's shaders above.
+$(O)/rnnoise/%.o: third_party/rnnoise/src/%.c
+	@mkdir -p $(dir $@)
+	$(CC) -O2 -w -Ithird_party/rnnoise/include -c $< -o $@
 $(O)/sgsr2/src/sgsr2_glsl.o: $(SGSR2)/src/sgsr2_glsl.c $(wildcard $(SGSR2_GLSL)/*.fs) third_party/sgsr2/src/sgsr2_glsl.h
 	@mkdir -p $(dir $@)
 	$(CC) -std=c11 -DSGSR2_GLSL_DIR='"$(SGSR2_GLSL)"' -c $< -o $@

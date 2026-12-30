@@ -17,6 +17,7 @@
 #include "keymap.h"
 #include "modorder.h"
 #include "net/net.h"
+#include "voice.h"
 #include "imgui_internal.h"
 #include <SDL3/SDL.h>
 #include <algorithm>
@@ -530,6 +531,7 @@ bool equal(const Config &a, const Config &b) {
     SAME(render_w);
     SAME(render_h);
     SAME(fps);
+    SAME(background_fps);
     SAME(fsr);
     SAME(accel_preset);
     SAME(upscaler_method);
@@ -617,6 +619,11 @@ bool equal(const Config &a, const Config &b) {
     SAME(combo_window);
     SAME(volume);
     SAME(mute_in_background);
+    SAME(voice_mode);
+    SAME(talk_button);
+    SAME(mic_volume);
+    SAME(noise_suppression);
+    SAME(voice_volume);
     SAME(audio_output);
     SAME(button_icons);
     SAME(menu_theme);
@@ -655,6 +662,7 @@ bool equal(const Config &a, const Config &b) {
     SAME(touch_floating_left);
     SAME(touch_camera_speed);
     SAME(updates);
+    SAME(update_notice);
     SAME(hp.village);
     SAME(hp.quests);
 #undef SAME
@@ -1393,8 +1401,8 @@ const char *const bind_titles[BINDS] = {"Move forward", "Move back", "Move left"
                                         "Y", "L", "R", "ZL", "ZR", "Plus", "Minus", "D-pad up", "D-pad down",
                                         "D-pad left", "D-pad right", "Left stick click", "Right stick click",
                                         "Item left", "Item right"};
-const int CAPTURE_CHAT = -1, CAPTURE_PAUSE = -2, CAPTURE_FORGE = -3;  // (s.capture_bind: the chat key, the pause key,
-                                                                      // the Forge menu's key)
+const int CAPTURE_CHAT = -1, CAPTURE_PAUSE = -2, CAPTURE_FORGE = -3, CAPTURE_TALK = -4;  // (s.capture_bind: the chat
+                                                                                           // key, pause, Forge, push-to-talk)
 // What else a key (or KEY_MOUSE + a mouse button) does: one of the recomp's own keys (keymap.h), a keybind other than
 // skip, the chat key, the pause key or the Forge menu's key (but skip's own: CAPTURE_*); nullptr: nothing
 const char *key_use(int code, int skip) {
@@ -1410,6 +1418,8 @@ const char *key_use(int code, int skip) {
         return tr("Pause/Suspend");
     if (skip != CAPTURE_FORGE && code == (int)SDL_GetScancodeFromName(s.draft.forge_key))
         return tr("Forge menu");
+    if (skip != CAPTURE_TALK && s.draft.voice_mode == 2 && code == (int)SDL_GetScancodeFromName(s.draft.talk_key))
+        return tr("Talk key");
     return nullptr;
 }
 // Choosing a key: for a keybind (BIND_*, add: its second key), the chat key, the pause key or the Forge menu's key
@@ -1497,6 +1507,21 @@ void chat_key_row(std::vector<Row> &rows) {
         r.warn = true;
     }
     r.activate = []() { capture(CAPTURE_CHAT, false); };
+    rows.push_back(std::move(r));
+}
+// Push-to-talk's key; red when something else already uses it
+void talk_key_row(std::vector<Row> &rows) {
+    Row r;
+    r.id = "voice.key";
+    r.title = tr("Talk key");
+    keyed(r, ini("TalkKey"));
+    SDL_Scancode key = SDL_GetScancodeFromName(s.draft.talk_key);
+    r.value = key != SDL_SCANCODE_UNKNOWN ? s.draft.talk_key : tr("None");
+    if (const char *use = key != SDL_SCANCODE_UNKNOWN ? key_use((int)key, CAPTURE_TALK) : nullptr) {
+        r.value += std::string(" (") + tr("in use:") + " " + use + ")";
+        r.warn = true;
+    }
+    r.activate = []() { capture(CAPTURE_TALK, false); };
     rows.push_back(std::move(r));
 }
 // Pause/Suspend's key (runtime/pause.h); red when something else already uses it
@@ -2675,6 +2700,7 @@ void reset_section() {
         c.show_battery = f.show_battery;
         c.show_temperature = f.show_temperature;
         c.fps = f.fps;
+        c.background_fps = f.background_fps;
         c.vsync = f.vsync;
         c.shader_prewarm = f.shader_prewarm;
         c.jit = f.jit;
@@ -2708,6 +2734,12 @@ void reset_section() {
         c.fxaa_mode = f.fxaa_mode;
         c.volume = f.volume;
         c.mute_in_background = f.mute_in_background;
+        c.voice_mode = f.voice_mode;
+        SDL_strlcpy(c.talk_key, f.talk_key, sizeof c.talk_key);
+        c.talk_button = f.talk_button;
+        c.mic_volume = f.mic_volume;
+        c.noise_suppression = f.noise_suppression;
+        c.voice_volume = f.voice_volume;
         c.audio_output = f.audio_output;
         SDL_strlcpy(c.audio_device, f.audio_device, sizeof c.audio_device);
         break;
@@ -2833,6 +2865,7 @@ void reset_section() {
         c.button_icons = f.button_icons;
         c.confirm_exit = f.confirm_exit;
         c.updates = f.updates;
+        c.update_notice = f.update_notice;
         c.bonus_content = f.bonus_content;
         break;
     }
@@ -3445,6 +3478,54 @@ std::vector<Row> main_rows() {
                        ini("Device"));
             r.back().help = tr("Where the game's sound plays. Default follows the system's default device, also when it changes while the game runs. A device chosen here is always used: while it is unplugged there is no sound, and it comes back when the device does.");
         }
+        header(r, "voice.header", tr("Voice chat"));
+        add_choice(r, "voice.mode", "Voice chat", c.voice_mode, {tr("Off"), tr("Always"), tr("Push to talk")},
+                   [](int v) { c.voice_mode = v; }, ini("VoiceChat"));
+        if (c.voice_mode == 2) {
+            talk_key_row(r);
+            add_choice(r, "voice.button", "Talk button", c.talk_button,
+                       {tr("None"), tr("Share / Capture"), "Paddle 1", "Paddle 2", "Paddle 3", "Paddle 4", tr("Touchpad"),
+                        tr("Back / View"), tr("Left stick click"), tr("Right stick click")},
+                       [](int v) { c.talk_button = v; }, ini("TalkButton"));
+        }
+        number(r, "voice.mic", "Mic volume (%)", &c.mic_volume, 0, 100, 5, ini("MicVolume"));
+        add_bool(r, "voice.noise", "Noise suppression", &c.noise_suppression, ini("NoiseSuppression"));
+        r.back().help = tr("Takes fans, keyboards and the room's noise out of your microphone before it is sent. Hear it with the microphone test.");
+        number(r, "voice.volume", "Voice volume (%)", &c.voice_volume, 0, 100, 5, ini("VoiceVolume"));
+        {  // what the microphone hears, packed and unpacked as it will be sent, back at once; its level as a bar
+            Row t;
+            t.id = "voice.test";
+            t.title = tr("Mic test");
+            t.help = tr("Plays back what your microphone hears, as the other players will hear it, with its level. Confirm again to stop; closing the menu stops it too.");
+            if (voice_test_on()) {
+                voice_preview(c.mic_volume, c.voice_volume);
+                int bars = (int)(voice_mic_level() * 12.0f + 0.5f);
+                if (bars > 12) bars = 12;
+                t.value = std::string(tr("On")) + "  " + std::string((size_t)bars, '|') + std::string((size_t)(12 - bars), '.');
+            } else {
+                t.value = *voice_error() ? tr(voice_error()) : tr("Off");
+                t.warn = *voice_error() != 0;
+            }
+            t.activate = []() { voice_test(!voice_test_on()); };
+            r.push_back(std::move(t));
+        }
+        {  // the other players now in the network: each one's volume here (or muted), until the game closes
+            uint32_t ips[8];
+            char names[8][33];
+            int n = ldn_players(ips, names, 8);
+            static const int steps[] = {0, 25, 50, 75, 100, 150, 200};
+            for (int i = 0; i < n; i++) {
+                int now = voice_player_volume(ips[i]), sel = 4;
+                for (int k = 0; k < (int)(sizeof steps / sizeof *steps); k++)
+                    if (steps[k] == now) sel = k;
+                std::vector<std::string> names_k;
+                for (int st : steps) names_k.push_back(st ? std::to_string(st) + "%" : std::string(tr("Muted")));
+                uint32_t ip = ips[i];
+                add_choice(r, ("voice.player." + std::to_string(ip)).c_str(), names[i][0] ? names[i] : "?", sel, names_k,
+                           [ip](int v) { voice_set_player_volume(ip, steps[v]); }, nullptr);
+                r.back().help = tr("This player's voice, in this game only (until it closes).");
+            }
+        }
         header(r, "graphics.header", tr("Graphics"));
         add_bool(r, "show.fps", "FPS counter", &c.show_fps, ini("ShowFPS"));
         if (phone_ui()) r.back().help = std::string(tr("Move")) + ": " + tr("Touch") + " > " + tr("Customize layout");
@@ -3477,6 +3558,8 @@ std::vector<Row> main_rows() {
                     focus("choice." + std::to_string(-1 - now));
             };
         }
+        number(r, "bgfps", "Background FPS", &c.background_fps, 0, 240, 10, ini("BackgroundFPS"));
+        r.back().help = tr("Frame rate limit while another window has focus, so the graphics card is left for it. 0: the same as the frame rate limit.");
         add_choice(r, "vsync", "VSync", c.vsync, {tr("Off"), tr("Low latency"), tr("Smooth")},
                    [](int v) { c.vsync = v; }, ini("VSync"));
         add_bool(r, "prewarm", "Shader prewarm", &c.shader_prewarm, ini("ShaderPrewarm"));
@@ -3813,6 +3896,8 @@ std::vector<Row> main_rows() {
         add_bool(r, "confirm.exit", "Confirm exit", &c.confirm_exit, ini("ConfirmExit"));
         add_choice(r, "updates", "Updates", c.updates, {tr("Ask"), tr("Auto"), tr("Off")},
                    [](int v) { c.updates = v; }, ini("Updates"));
+        add_bool(r, "update.notice", "Update notice in game", &c.update_notice, ini("UpdateNotice"));
+        r.back().help = tr("Shows a notice in game when a newer release is on GitHub. Nothing is downloaded or installed by the game.");
         if (!changelog().empty()) {
             action(r, "changelog", fmt("What's new in %s", MHGU_VERSION), []() { push(View::Changelog, "changelog.back"); });
             r.back().help = tr("This version's changes, from its release notes. The updater saved them when it installed this version.");
@@ -4152,6 +4237,18 @@ bool bind_take(int key) {
         s.error = tr("That key can't be used.");
         return false;
     }
+    if (s.capture_bind == CAPTURE_TALK && key > 0) {
+        if (reserved) {
+            s.error = fmt("That key is the recomp's own (%s).", tr(reserved));
+            return false;
+        }
+        if (*name && strlen(name) < sizeof s.draft.talk_key && !strpbrk(name, ";#")) {
+            SDL_strlcpy(s.draft.talk_key, name, sizeof s.draft.talk_key);
+            return true;
+        }
+        s.error = tr("That key can't be used.");
+        return false;
+    }
     if (key > 0 && *name && strlen(name) < sizeof s.draft.chat_key && !strpbrk(name, ";#")) {
         SDL_strlcpy(s.draft.chat_key, name, sizeof s.draft.chat_key);
         return true;
@@ -4254,6 +4351,8 @@ std::vector<Row> rows_for_view(bool *open) {
                     s.draft.pause_key[0] = 0;
                 else if (s.capture_bind == CAPTURE_FORGE)
                     s.draft.forge_key[0] = 0;
+                else if (s.capture_bind == CAPTURE_TALK)
+                    s.draft.talk_key[0] = 0;
                 else
                     s.draft.chat_key[0] = 0;
                 pop();
@@ -5017,6 +5116,7 @@ bool settings_panel_wheel(int notches) {
 }
 // Ownership has to precede NewFrame: native cancel/windowing runs there.
 void settings_panel_before_frame(bool open) {
+    if (!open && voice_test_on()) voice_test(false);  // (the mic test: only while the menu shows it)
     if (!open && !request_exit.load())
         return;
 #ifdef MHGU_CLOUD_PC
@@ -5408,6 +5508,8 @@ void settings_panel(bool *open) {
                                          ? "Press the key for Pause/Suspend (Esc: cancel)"
                                      : s.view == View::KeyCapture && s.capture_bind == CAPTURE_FORGE
                                          ? "Press the key for the Forge menu (Esc: cancel)"
+                                     : s.view == View::KeyCapture && s.capture_bind == CAPTURE_TALK
+                                         ? "Press the key for push to talk (Esc: cancel)"
                                      : s.view == View::KeyCapture ? "Press the key for chat (Esc: cancel)"
                                                                   : "Unsaved changes");
         ImGui::TextWrapped("%s", title.c_str());

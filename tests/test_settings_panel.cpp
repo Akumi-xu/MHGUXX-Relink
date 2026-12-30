@@ -78,6 +78,14 @@ extern "C" bool plat_list_dir(const char *, PlatListFn, void *) { return false; 
 extern "C" bool plat_use_begin(const char *) { return false; }
 extern "C" void plat_use_share(void) {}
 extern "C" int ldn_hub_status(const char *, const char *, int *, int *) { return 0; }
+extern "C" bool voice_test_on(void) { return false; }
+extern "C" void voice_test(bool) {}
+extern "C" void voice_preview(int, int) {}
+extern "C" float voice_mic_level(void) { return 0; }
+extern "C" const char *voice_error(void) { return ""; }
+extern "C" int voice_player_volume(uint32_t) { return 100; }
+extern "C" void voice_set_player_volume(uint32_t, int) {}
+extern "C" int ldn_players(uint32_t *, char (*)[33], int) { return 0; }
 extern "C" void ldn_hub_check(const char *, const char *) {}
 extern "C" void quest_live_join_request(void) {}  // (XTH mid-join: the row only fires the request; no game thread here)
 extern "C" bool ldn_session_code(char *, size_t) { return false; }
@@ -1330,7 +1338,7 @@ int main() {
     press(ImGuiKey_Home);
     selected("language");
     // Save folder (PC): Choose folder opens the system's picker, whose folder lands in the draft; Save keeps it
-    down(8);  // (theme, scale, detach, menu.confirm, icons, confirm.exit, updates, bonus)
+    down(9);  // (theme, scale, detach, menu.confirm, icons, confirm.exit, updates, update.notice, bonus)
     selected("bonus");
     down();
     selected("save.location");

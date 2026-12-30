@@ -184,6 +184,7 @@ int host_input_rm_key_take(void);           // first key/mouse/wheel pressed sin
 const char *host_input_key_name(int code);  // [Keybinds] name (keyboard/mouse/wheel); "" if none
 int host_input_key_code(const char *name);  // inverse; 0 if unknown
 int host_input_held(int *out, int max);     // inputs down now (runtime/host_input.c; also settings_panel.h)
+bool host_talk_held(void);                  // [Voice] TalkKey or TalkButton held (push to talk; any thread)
 int host_input_scripted_held(int *out, int max); // scripted/control-file pad buttons down now (ACT_PAD+SDL codes)
 // P4.3 input axes for Runtime Mods (runtime/forge.c: the pad's sticks / first touch, as Forge sees them)
 void forge_rm_input_sticks(int32_t out[4]);  // raw -32768..32767: left x,y, right x,y

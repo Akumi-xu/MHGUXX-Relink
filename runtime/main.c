@@ -21,6 +21,7 @@
 #include "runtime_render_hooks.h"
 #include "engine_module.h"
 #include "app_actions.h"
+#include "updatecheck.h"
 #include "net/discord.h"
 #include "net/net.h"
 #include "net/ldn_mod.h"
@@ -41,6 +42,7 @@
 #ifndef MHGU_VERSION
 #define MHGU_VERSION "unknown"  // (the Makefile gives the build's release: VERSION)
 #endif
+const char *g_port_version = MHGU_VERSION;  // (runtime/updatecheck.c)
 
 const char *g_game_dir = "game";  // folder holding exefs/ and romfs/ (the player's own dump)
 
@@ -427,6 +429,7 @@ int main(int argc, char **argv) {
         if (startup_aspect > 0.0f) config_set_startup_aspect(startup_aspect);
     }
     ui_init();
+    update_check_start();  // (a newer release noted in the game: runtime/updatecheck.c)
 #if !defined(__ANDROID__) && !defined(__OHOS__)
     engine_modules_init(MHGU_VERSION);  // (the ones engine_modules/enabled.txt lists: runtime/engine_module.c)
 #endif

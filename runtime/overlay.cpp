@@ -77,6 +77,8 @@ extern "C" {
 #endif
 #include "pause.h"
 #include "hle/chat.h"
+#include "net/net.h"
+#include "voice.h"
 #include "settings_locale.h"
 #include "settings_panel.h"
 #include "touch.h"
@@ -1250,6 +1252,34 @@ static void draw_notice(uint64_t now, float scale) {
     ImVec2 at_text(p0.x + bar + pad, p0.y + pad);
     dl->AddText(font, size, at_text, color(1, .8f, .45f, 1), title.c_str(), nullptr, wrap);
     dl->AddText(font, size, ImVec2(at_text.x, at_text.y + ts.y + gap), color(.96f, .97f, 1, 1), text.c_str(), nullptr, wrap);
+}
+
+// Voice chat (voice.c): who is talking now, by the left edge - this player ("You") while their voice is sent, the
+// others by the names the network gives them. Not a window to move or click.
+static bool voice_marks() { return voice_sending() || voice_talking() > 0; }
+static void draw_voice(float scale) {
+    uint32_t ids[8];
+    int n = voice_speakers(ids, 8);
+    bool me = voice_sending();
+    if (!n && !me) return;
+    uint32_t ips[8];
+    char names[8][33];
+    int np = ldn_players(ips, names, 8);
+    ImGui::SetNextWindowPos(ImVec2(10 * scale, ImGui::GetIO().DisplaySize.y * 0.35f), ImGuiCond_Always);
+    ImGui::SetNextWindowBgAlpha(0.55f);
+    ImGuiWindowFlags flags = ImGuiWindowFlags_NoDecoration | ImGuiWindowFlags_AlwaysAutoResize | ImGuiWindowFlags_NoInputs |
+                             ImGuiWindowFlags_NoFocusOnAppearing | ImGuiWindowFlags_NoNav | ImGuiWindowFlags_NoSavedSettings;
+    if (ImGui::Begin("Voice##talking", nullptr, flags)) {
+        const ImVec4 green(0.45f, 0.95f, 0.45f, 1.0f);
+        if (me) ImGui::TextColored(green, "%s  %s", ">>", settings_text(config_language(), "You"));
+        for (int i = 0; i < n; i++) {
+            const char *name = "?";
+            for (int k = 0; k < np; k++)
+                if (ips[k] == ids[i] && names[k][0]) name = names[k];
+            ImGui::TextColored(green, "%s  %s", "<<", name);
+        }
+    }
+    ImGui::End();
 }
 
 // The line of chat being typed ("/", runtime/hle/chat.c): where the player dragged it (at first above the game's
@@ -2487,6 +2517,7 @@ void overlay_frame(void *cpu) {
 #else
     bool fps = config_show_fps();
 #endif
+    bool voice = voice_marks();
     float loading = loading_alpha(now);
 #ifndef MHGU_NULL_BACKEND
     bool hdr_stats = vk_hdr_stats(&g_hdr_stats);
@@ -2499,7 +2530,7 @@ void overlay_frame(void *cpu) {
     host_input_mouse_motion(&streamer_mdx, &streamer_mdy);  // (drained every frame, also while off/hidden: no stale moves)
     const bool touch_game = touch_controls_active() && !open && !touch_edit_active();  // (the on-screen controls)
     const bool rm_buttons = !open && !touch_edit_active() && touch_buttons_count() > 0;  // (Runtime Mod virtual buttons)
-    if (!open && !free_render && !notice && !chat && !fps && !loading && !hdr_stats && !paused && !touch_game && !rm_buttons &&
+    if (!open && !free_render && !notice && !chat && !fps && !voice && !loading && !hdr_stats && !paused && !touch_game && !rm_buttons &&
         !streamer && rm_ui_panels == 0) {  // (nothing to draw)
         std::lock_guard<std::mutex> l(g_snap_lock);
         if (g_snap.Valid) snap_clear();
@@ -2616,6 +2647,7 @@ void overlay_frame(void *cpu) {
     if (notice) draw_notice(now, scale);
     if (chat) draw_chat(line, now, scale);
     if (fps && !(editing && TouchDisplays::phone())) draw_fps(now);
+    if (voice) draw_voice(scale);
     if (hdr_stats) draw_hdr_analysis(g_hdr_stats, scale);
     if (loading) draw_loading(now, scale, loading);
     if (rm_ui_panels > 0) {  // Phase 2 custom mod panels: drawn on top of the game; callbacks may call rm_ui_text/button

@@ -54,9 +54,10 @@
 | **触控操作（Android / 鸿蒙手机）** | 屏幕虚拟摇杆（右摇杆和十字键默认隐藏在切换按钮后）、拖动视角、面板与肩键、六个可选组合按键（可加绑手柄按键/背键或键盘按键触发，不开启触控也能按）和快捷按钮；32 套图标（每套 113 个图标），图标会随武器、完整的拔刀/收刀状态、狩猎风格和猎猫变化；支持点按狩技、滑动/点击道具栏、怪物锁定（点按/长按目标图标、R3、挂锁按钮），并带有本地化的布局编辑器；Android 上连接手柄时自动隐藏触屏、断开自动恢复（`[Touch] HideWithController`，默认开，可关）。详情见 [docs/TOUCH-CONTROLS.md](docs/TOUCH-CONTROLS.md) |
 | **云存档（Windows / Linux / Android / 鸿蒙手机）** | **MHGU CLOUD**：使用坚果云（JianguoYun / Nutstore）WebDAV 备份、上传、下载和恢复存档，保留本地 ZIP 归档，并支持 MHGU 与 3DS MHXX 存档双向转换。Windows/Linux 在设置菜单内打开面板，Android 和鸿蒙手机使用全屏页面；Android 和鸿蒙上游戏存档完成时会提示立即上传一份新的云端备份，下载的存档会暂存并在下次启动时安全应用（云存档改进与自动上传提示移植自 XTH）。详情见 [cloud/README.md](cloud/README.md) |
 | **多人游戏** | 通过「本地联机」（Local Wireless）功能进行在线游戏。预置了一台在线服务器，你也可以自己架设服务器，或者转发 39500 端口直接与好友连接。 |
+| **语音聊天** | 按键说话/常开语音，带降噪（RNNoise）、按玩家调节音量和说话者猎人名字显示；链接了 Opus 的构建可用（Windows 和 Linux；没有 Opus 的构建不可用）。 |
 | **联邦服务器** | 大厅服务器包含原版 Go 实现，以及 Go、Python、Rust 三种 **MHGF v3** 联邦实现：通过 TLS 控制面、签名服务器广告、对等发现和直连/打洞/中继，把不同服务器上的集会所连接起来。见 [server/README.md](server/README.md)、[docs/FEDERATION.md](docs/FEDERATION.md) |
 | **多人游戏选项** | 小型怪物在玩家之间同步，怪物体力可按玩家人数缩放，村任务可在多人集会所中进行，紧急任务与二名（Deviant）任务的完成记录对所有人计入。**中途加入（Mid-join）**（移植自 XTH）：已经同处一个房间的玩家可以在「网络」设置页面加入正在进行中的任务（见 [docs/MIDJOIN.md](docs/MIDJOIN.md)） |
-| **便利性改进** | 可按 A 快进无法跳过的过场动画，游戏内的 PC 设置菜单（F1 或 `Plus`+`Minus`），Discord 状态显示（Rich Presence） |
+| **便利性改进** | 可按 A 快进无法跳过的过场动画，游戏内的 PC 设置菜单（F1 或 `Plus`+`Minus`），Discord 状态显示（Rich Presence），其他窗口获得焦点时自动降低帧率（`[Performance] BackgroundFPS`），以及 GitHub 上有新版本时的游戏内提示（`[Application] UpdateNotice`） |
 | **晚加入（Late join）** | 实验性功能：集会所中的任务在发布者出发后仍可加入，前提是任务中的每位猎人都开启了此选项（跨平台联机大厅中的模拟器玩家需要安装 [Late Join 插件](https://github.com/Huss3A/MHGU-LateJoin)）。任务板会标示哪些任务可以加入。 |
 | **延迟补偿** | 网络修复和改进的联机代码，与新世代的怪物猎人作品类似。 |
 | **自定义驱动（Android）** | 设置菜单的 Android 标签页可以用你提供的 Vulkan 驱动运行游戏（例如 Mesa Turnip 构建）：`drivers/` 文件夹、导入 `.zip`、未选择时使用系统驱动。详情见 [docs/CUSTOM-DRIVERS.md](docs/CUSTOM-DRIVERS.md) |
@@ -228,7 +229,7 @@ Escape、Insert、F1 以及 F7 到 F12 被重编译层保留，无法绑定。
 - `[Upscaler]`：`FSR`（Off / On，默认 Off），`Method`（FSR3 / SGSR2，默认 FSR3），`FSRQuality`（NativeAA / Quality / Balanced / Performance / UltraPerformance），`Sharpness`，`FrameGeneration`（Off / Light / FSR，默认 Off：在每两帧游戏帧之间生成一帧；需要 FSR 开启且 HDR 关闭。`Light` 是极轻量的自研补帧；`FSR` 为 AMD FSR 3.1 帧生成，需要 Vulkan 1.2 及相应 GPU 特性）。FSR 开启时会取代 MSAA 和 FXAA。SGSR 2 是高通（Qualcomm）面向 Adreno GPU 的移动端超分辨率方案。详情：`docs/FSR-PORT.md`、`docs/SGSR2-PORT.md`
 - `[Graphics]`：`DrawDistance`（村庄和集会所中的人物在多远距离内仍会被绘制：1 = 游戏原始值，2 = 两倍距离，0.5 = 一半，0 = 无限制；最大 10）
 - `[HDR]`：`HDR`（Off / On，默认 Off：在 HDR 显示器上输出原生 HDR10 或 scRGB，移植自本游戏的 RenoDX HDR 模组；请先在系统的显示设置中开启 HDR），`PeakBrightness`、`GameBrightness`、`UIBrightness`（尼特），`ToneMapper`（Vanilla / None / RenoDRT），`GammaCorrection`（Off / 2.2 / BT.1886），`Exposure`、`Highlights`、`Shadows`、`Contrast`、`Saturation`、`HighlightSaturation`、`Flare`、`Bloom`、`UnclampedScene`，`HDRFormat`（仅限 ini）。请在关闭 FSR 时使用。详情：[docs/HDR.md](docs/HDR.md)
-- `[Performance]`：`FPS`（30 到 240），`VSync`（Off / On / Smooth。On 即设置菜单中的“低延迟”：没有撕裂，延迟也低，但帧率等于显示器刷新率时有时会卡顿。Smooth 即“流畅”：每一帧都按顺序显示，在该帧率下画面最稳定，但延迟多一帧。帧率高于显示器刷新率时请关闭 VSync），`ShaderPrewarm`（On / Off：启动时在后台转换游戏的全部着色器，这样首次出现时显示为黑色的东西会更少；首次启动时这需要约 20 秒，在 Logo 画面期间进行，缓存文件夹需要约 340 MB）。exe 旁边的 `pipelines.list` 列出了常见区域所用的着色器组合；开启预热后，它们也会在后台准备好，因此首次进入这些区域时不会再短暂出现黑色表面。该列表只在 MSAA 为 Off 时录制；其余部分仍会在首次需要时准备。录制更多组合：[docs/PIPELINE_LIST.md](docs/PIPELINE_LIST.md)。`LoadingIndicator`（On / Off：游戏启动并准备着色器期间，右下角显示的“Loading”框；仅限 ini，设置菜单中没有）
+- `[Performance]`：`FPS`（30 到 240），`BackgroundFPS`（0 到 240，默认 30：其他窗口获得焦点时的帧率上限，把显卡留给那个窗口；0 = 与 `FPS` 相同），`VSync`（Off / On / Smooth。On 即设置菜单中的“低延迟”：没有撕裂，延迟也低，但帧率等于显示器刷新率时有时会卡顿。Smooth 即“流畅”：每一帧都按顺序显示，在该帧率下画面最稳定，但延迟多一帧。帧率高于显示器刷新率时请关闭 VSync），`ShaderPrewarm`（On / Off：启动时在后台转换游戏的全部着色器，这样首次出现时显示为黑色的东西会更少；首次启动时这需要约 20 秒，在 Logo 画面期间进行，缓存文件夹需要约 340 MB）。exe 旁边的 `pipelines.list` 列出了常见区域所用的着色器组合；开启预热后，它们也会在后台准备好，因此首次进入这些区域时不会再短暂出现黑色表面。该列表只在 MSAA 为 Off 时录制；其余部分仍会在首次需要时准备。录制更多组合：[docs/PIPELINE_LIST.md](docs/PIPELINE_LIST.md)。`LoadingIndicator`（On / Off：游戏启动并准备着色器期间，右下角显示的“Loading”框；仅限 ini，设置菜单中没有）
 - `[Controls]`：`FaceButtons`（Position / Label），`MenuConfirm`（设置菜单的确认键），`BackgroundInput`（On / Off：游戏窗口位于后台时手柄仍然有效，例如前面开着 wiki 的时候；默认 On），`ComboInputWindow`（Lenient / Strict：对于像狩猎笛 X+A 这样的输入，游戏等待第二个按键的时长；默认的 Lenient 在任何帧率下都与 30 fps 时一样长，Strict 为固定帧数，帧率越高越短）
 - `[Mouse]`：`MouseSensitivity`（1 = 默认，0.1 到 10）
 - `[Multiplayer]`：`Port`，`Join`（局域网之外的主机地址），`Server`（用于互联网集会所的大厅服务器：留空 = 默认服务器 `hub.mekcck.online`，`Off` = 不使用，或 `host[:port]`），`Key`（匹配密钥：只有密钥相同的玩家才能看到彼此的集会所；留空 = 公开），`SyncSmallMonsters`，`ShareUrgentCredit`（默认 On：别人发布的紧急任务，只要你自己也已解锁，完成后对你同样计入），`ShareDeviantCredit`（默认 On：二名特殊许可任务同样如此，下一等级也会为你解锁），`AllowLiveJoin`（默认 On：允许任务中途加入/被加入），`LateJoin`（默认 On：实验性；集会所中的任务在发布者出发后仍可加入，任务中的每位猎人都需开启，跨平台联机中的模拟器玩家需安装 Late Join 插件），`AcceptModdedDamage`（默认 Off：即使本地没有对方的武器、风格、招式或伤害数据，也采用对方的命中报告，用于不同 mod 玩家同房；这会信任对方客户端，只建议在可信朋友间使用，并且请关闭 `AutokickCheaters`）
@@ -238,7 +239,8 @@ Escape、Insert、F1 以及 F7 到 F12 被重编译层保留，无法绑定。
 - `[Discord]`：`RichPresence`（默认 On：你的 Discord 个人资料会显示你所在的位置、正在狩猎的怪物和地图，以及你的集会所或任务中有几个人；Discord 必须在同一台电脑上运行），`ShowHunter`（默认 On：同时显示你的猎人名称、HR 和武器种类）
 - `[Bonus Content]`：`BonusContent`（默认 On），见下文
 - `[Audio]`：`Volume`（0 到 100：整个游戏的音量），`MuteInBackground`（On / Off，默认 Off：游戏窗口位于后台时不发声），`Output`（Stereo，默认 / 5.1：游戏本身以 5.1 混音，与 Switch 的环绕声输出相同；5.1 在环绕声系统上播放，Stereo 则合并为两个声道；按「保存」后生效），`Device`（Default，默认：系统的默认设备，游戏运行中更改也会跟随 / 设置菜单中列出的设备名称：始终使用该设备，断开期间没有声音；按「保存」后生效）
-- `[Application]`：`ConfirmExit`（关闭窗口前先询问），以及设置菜单的 `Language`（English / Spanish / 中文，即简体中文 / 한국어，即韩语 / 日本語，即日语 / Français，即法语 / Deutsch，即德语 / Русский，即俄语；新玩家会使用系统语言（如果是其中之一），否则为英语，已保存的 Language 始终保持不变。界面字体已内置在程序旁：主字体 `JetBrainsMapleMono-Regular.ttf`（拉丁、中文/日文、西里尔、Nerd 图标与符号），韩文/缺字回退 `mhguxx-relink-cjk.otf`（Noto Sans CJK 子集），单色 emoji 由 `NotoEmoji-Regular.ttf` 提供（不支持彩色 emoji）；内置字体缺失时才回退系统字体（Android：Noto Sans CJK）；Forge 模组可以以 romfs `nativeNX/forge/fonts/MHGU-CJK.ttf` 自带字体，Runtime Mod 可用 `rm.ui_font*` 为自绘 UI 加载自带或内置字体），`ButtonIcons`（Xbox / Switch / PlayStation），`Theme`（Hunter，默认 / Gold / Blue：设置菜单的配色）和 `MenuScale`（50 到 200 百分比）、`ForgeMenuScale`（50 到 300 百分比：Forge 菜单的大小；插件在游戏画面上绘制的内容大小不变），以及 `Updates`（Ask / Auto / Off：`mhguxx-relink-updater` 的行为，见“保持最新”）。使用鼠标时，拖动设置菜单顶部（标签页）可移动它，拖动右下角的手柄可调整大小；「菜单选项」>「固定菜单」（Menu Options > Attach menu）可把它放回原位。
+- `[Voice]`：`VoiceChat`（Off / Always / PushToTalk），`TalkKey`（SDL 按键名，默认 V），`TalkButton`（手柄按键，默认 None），`MicVolume`（0 到 100），`NoiseSuppression`（RNNoise，默认 On），`VoiceVolume`（0 到 100）。语音聊天需要构建时链接了 Opus；没有 Opus 时麦克风保持关闭。
+- `[Application]`：`ConfirmExit`（关闭窗口前先询问），以及设置菜单的 `Language`（English / Spanish / 中文，即简体中文 / 한국어，即韩语 / 日本語，即日语 / Français，即法语 / Deutsch，即德语 / Русский，即俄语；新玩家会使用系统语言（如果是其中之一），否则为英语，已保存的 Language 始终保持不变。界面字体已内置在程序旁：主字体 `JetBrainsMapleMono-Regular.ttf`（拉丁、中文/日文、西里尔、Nerd 图标与符号），完整的 CJK 回退字体 `mhguxx-relink-cjk.otf`（Noto Sans CJK SC），单色 emoji 由 `NotoEmoji-Regular.ttf` 提供（不支持彩色 emoji）；内置字体缺失时才回退系统字体（Android：Noto Sans CJK）；Forge 模组可以以 romfs `nativeNX/forge/fonts/MHGU-CJK.ttf` 自带字体，Runtime Mod 可用 `rm.ui_font*` 为自绘 UI 加载自带或内置字体），`ButtonIcons`（Xbox / Switch / PlayStation），`Theme`（Hunter，默认 / Gold / Blue：设置菜单的配色）和 `MenuScale`（50 到 200 百分比）、`ForgeMenuScale`（50 到 300 百分比：Forge 菜单的大小；插件在游戏画面上绘制的内容大小不变），以及 `Updates`（Ask / Auto / Off：`mhguxx-relink-updater` 的行为，见“保持最新”）和 `UpdateNotice`（GitHub 上有新版本时在游戏内提示，默认 On）。使用鼠标时，拖动设置菜单顶部（标签页）可移动它，拖动右下角的手柄可调整大小；「菜单选项」>「固定菜单」（Menu Options > Attach menu）可把它放回原位。
 
 </details>
 
@@ -454,10 +456,11 @@ assert(rm.register_content([[
      mingw-w64-ucrt-x86_64-clang mingw-w64-ucrt-x86_64-lld mingw-w64-ucrt-x86_64-pkgconf \
      mingw-w64-ucrt-x86_64-cmake mingw-w64-ucrt-x86_64-libusb mingw-w64-ucrt-x86_64-shaderc \
      mingw-w64-ucrt-x86_64-nasm mingw-w64-ucrt-x86_64-vulkan-headers mingw-w64-ucrt-x86_64-vulkan-loader \
-     mingw-w64-ucrt-x86_64-vulkan-memory-allocator
+     mingw-w64-ucrt-x86_64-vulkan-memory-allocator \
+     mingw-w64-ucrt-x86_64-opus
    ```
 
-   不需要安装 FFmpeg（用于游戏中的影片）：首次构建时会下载它的源码，只把影片所需的一小部分编译进可执行文件（见下文“FFmpeg”）。SDL3 也不需要安装：首次构建会下载 SDL 的发布版，并编译带 libusb 的 `SDL3.dll`；MSYS2 的 SDL3 软件包缺少 libusb，而 Switch 2 手柄需要它（`SDL3=system` 则改用 MSYS2 的软件包）。
+   不需要安装 FFmpeg（用于游戏中的影片）：首次构建时会下载它的源码，只把影片所需的一小部分编译进可执行文件（见下文“FFmpeg”）。SDL3 也不需要安装：首次构建会下载 SDL 的发布版，并编译带 libusb 的 `SDL3.dll`；MSYS2 的 SDL3 软件包缺少 libusb，而 Switch 2 手柄需要它（`SDL3=system` 则改用 MSYS2 的软件包）。Opus（语音聊天）是可选的：安装后构建会链接它并启用语音聊天；未安装时语音聊天关闭。
 
 3. 安装 Windows 版 [Python](https://www.python.org/) 3.10 或更高版本。然后在仓库文件夹中打开命令提示符，创建工具所用的虚拟环境（`tools\venv` 存在时 Makefile 会使用它）：
 
@@ -553,7 +556,7 @@ cd build && ./mhguxx-relink
 ```bash
 pacman -Syu --needed make git clang lld python cmake vulkan-headers vulkan-icd-loader nasm vulkan-swrast \
     libx11 libxcursor libxext libxfixes libxi libxrandr libxss libxtst wayland wayland-protocols libxkbcommon \
-    libdecor pipewire libpulse alsa-lib systemd-libs dbus libusb rust
+    libdecor pipewire libpulse alsa-lib systemd-libs dbus libusb rust opus
 mkdir -p /usr/local/include/vma && cp /mnt/c/msys64/ucrt64/include/vma/vk_mem_alloc.h /usr/local/include/vma/
 make -j16 B=build-linux O=obj-linux     # in the repository, under /mnt/c/...
 ```

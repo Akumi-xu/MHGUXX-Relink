@@ -1082,7 +1082,7 @@ mhgu.finalize()
   - `rm.ui_font(source[, size_px]) -> handle | nil, err`：`source` 为内置字体 `@jetbrains` / `@cjk` / `@emoji`，或模组目录下字体路径（通常放 `assets/`，如 `"assets/fonts/my.ttf"`；相对模组目录、TTF/OTF、≤64 MiB）；`size_px` 6..128，省略/0 = 宿主 UI 字号（Forge `font_size`，默认 12）。返回本模组拥有的句柄 1..16。
   - `rm.ui_font_raw(bytes[, size_px]) -> handle | nil, err`：从内存字节加载字体（如内嵌/`rm.asset_read` 读出的字体）。
   - `rm.ui_font_use(handle)`：本模组后续 `rm.ui_*` / HUD 绘制使用该字体；`0` 恢复宿主默认；未知/他人的句柄报错。字体应在 `rmod_init`/顶层或 `host.frame` 回调加载，**不要在面板/HUD 的 draw 回调里加载**（ImGui 正在建帧；会报 `load fonts in rmod_init or host.frame...`）。
-  - 回退：自定义字体自身字形优先 → 内置 CJK 子集 → 内置单色 emoji → ImGui 默认拉丁字体；因此自定义字体缺中文/韩文/emoji 时通常不会变问号（四者都缺才缺）。句柄/字体进程内常驻、最多 16 个；模组关闭或重启后重新加载；`runtime_mods_shutdown` 清空归属。
+  - 回退：自定义字体自身字形优先 → 内置 CJK 字体 → 内置单色 emoji → ImGui 默认拉丁字体；因此自定义字体缺中文/韩文/emoji 时通常不会变问号（四者都缺才缺）。句柄/字体进程内常驻、最多 16 个；模组关闭或重启后重新加载；`runtime_mods_shutdown` 清空归属。
 - **native**：可选导出 `rm_native_ui_font_v1`（`RmNativeUiFontV1`，`dlsym`/`GetProcAddress` 或 `rm_native_lookup(api, "rm_native_ui_font_v1")` 解析）：
   - `load_asset(api, path, size_px, &handle)`（模组目录相对路径，通常 `assets/...`）、`load_builtin(api, "jetbrains"|"cjk"|"emoji", size_px, &handle)`、`load_memory(api, data, len, size_px, &handle)`；成功返回 0 并写 1..16；
   - `use(api, handle)`：0 恢复宿主默认；成功 0/失败 -1（`api->last_error(api)` 取原因）。
@@ -1945,7 +1945,7 @@ See `RUNTIME-MODS-NATIVE-ABI-POLICY.md` for limits, lifetime, fallback and a min
 Resolve with `rm_native_lookup(api, "rm_native_ui_font_v1")` or `dlsym`/`GetProcAddress`; verify `abi == 1` and `size >= sizeof(RmNativeUiFontV1)`.
 Loads a font for this mod's Runtime Mods custom UI (`rm.ui_*` panels/pages/HUD); handles 1..16 are owned by the calling mod, `use(api, 0)` resets to
 the host font. `load_asset` reads a path relative to the mod directory (usually `assets/...`, like `ui_texture_file`), `load_builtin` accepts `"jetbrains"`, `"cjk"` or `"emoji"`,
-`load_memory` takes host-readable font bytes. Missing glyphs fall back to the bundled CJK subset, monochrome emoji and ImGui's Latin default.
+`load_memory` takes host-readable font bytes. Missing glyphs fall back to the bundled CJK font, monochrome emoji and ImGui's Latin default.
 Load in `rmod_init` or a `host.frame` callback, not inside a panel/HUD draw. Full table/limits: §3.6.1. The host check covered **63** exports after PR #77 (52 after run201 + `rm_native_hit_detail_v1`, `rm_native_monster_world_v1` from #47/#48 + `rm_native_monster_combat_v1` from PR #49 + `rm_native_monster_pose_v1` from PR #54 + `rm_native_register_style_module_v1` from PR #57 + `rm_native_register_controller_v1` from PR #61 + `rm_native_monster_op_v1` from PR #62 + `rm_native_net_ldn_status_v1` from PR #75 + `rm_native_quest_party_v1` from PR #76 + `rm_native_style_query_v1` and `rm_native_style_filter_v1` from PR #77; the two `rm_native_magnet_spike_*` exports from #48 were removed in run205; STATUS 顶部快照时点为 59，PR #75 后为 60，PR #76/#77 后为 63); see [the export checker](../tools/check_host_symbols.py) for the current list. Tested headlessly (`test_ui_font_api`) and in the real game (run187).
 ### `rm_native_touch_button_v2` (virtual on-screen buttons with pointer trajectory, run201)
 

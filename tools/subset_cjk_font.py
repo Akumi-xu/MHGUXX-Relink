@@ -1,5 +1,6 @@
 #!/usr/bin/env python3
-"""Make extras/mhguxx-relink-cjk.otf, the glyphs the menus' font (ImGui's ProggyVector: ASCII and Latin-1) lacks, shipped
+"""Make a smaller subset for extras/mhguxx-relink-cjk.otf (the repository ships the complete Noto Sans CJK SC face; running
+this replaces it with a subset and requires updating tests/test_bundled_fonts.py and the notices). The glyphs the menus' font (ImGui's ProggyVector: ASCII and Latin-1) lacks, shipped
 beside the program and merged into the menus' font from the start (runtime/overlay.cpp), from Noto Sans CJK SC.
 
 It is for the menu's own translations (runtime/settings_locale.h and runtime/settings_locale_{ja,fr,de,ru}.h: Chinese,

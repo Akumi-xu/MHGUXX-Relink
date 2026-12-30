@@ -166,7 +166,7 @@ local mem = rm.ui_font_raw(rm.asset_read('assets/fonts/my.ttf'), 16)
 rm.ui_font_use(h)  -- 该模组后续 rm.ui_* / HUD 用此字体；rm.ui_font_use(0) 恢复宿主默认
 ```
 - 在 `rmod_init`/顶层或 `host.frame` 回调加载；不要在面板/HUD 的 draw 回调里加载（ImGui 正在建帧）。句柄 1..16 归属本模组，进程内常驻。
-- 回退链：自定义字体 → 内置 CJK 子集 → 内置单色 emoji → ImGui 默认拉丁字体；颜色 emoji 不支持，ZWJ 序列不整形。
+- 回退链：自定义字体 → 内置 CJK 字体 → 内置单色 emoji → ImGui 默认拉丁字体；颜色 emoji 不支持，ZWJ 序列不整形。
 - native 可选导出 `rm_native_ui_font_v1`（`RmNativeUiFontV1`）；WASM `rm_ui_font*`/`rm_ui_font_use`；完整 API/边界见 [`RUNTIME-MODS-API.md`](RUNTIME-MODS-API.md) §3.6.1 与示例 [`examples/ui-font`](../sdk/runtime-mod/examples/ui-font)。
 
 ### 7.4.3 代理模型/资源 API（`rm.proxy_*`，run192，帕利科副本已可见）

@@ -9,7 +9,7 @@ ROOT = Path(__file__).resolve().parents[1]
 FONTS = {
     "extras/fonts/JetBrainsMapleMono-Regular.ttf": "b9cf7294ca847f94f9d02c78b0efc1a7ac1c7ee498c195b6970fcdbba26d1f0b",
     "extras/fonts/NotoEmoji-Regular.ttf": "41e75495bcde337078522e70c49e304df62f0caf905432c5b72ef95d632f44a7",
-    "extras/mhguxx-relink-cjk.otf": "5905a0d8fee7d804e8889a0828b12c96e40c6c2b9af5cd073d06997447396dd3",
+    "extras/mhguxx-relink-cjk.otf": "05f93a8ee3e2bc25ea9c5b2350dda0bc45669d9f42ec8de179a0836f9f800922",
 }
 LICENSES = {
     "extras/fonts/LICENSE-JetBrainsMapleMono.txt": ("JetBrains Mono Project Authors", "Maple Mono Project Authors", "Space Time"),
