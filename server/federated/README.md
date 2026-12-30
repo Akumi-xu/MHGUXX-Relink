@@ -36,7 +36,8 @@ them apart by the lobby and link protocols in the request header:
 
 Hubs of each game and region are kept in their own link-protocol groups, so none
 appears in another's list. MH Rise hosts and searches under both of its link
-protocols itself; the server needs no pool for them. The MHXX, MH Rise, MH3U and MH4U protocol details were checked against
+protocols itself; the server needs no pool for them. The vendored MHXXRecomp runtime in this repository defaults its
+hub server to `hub.mekcck.online`; `F1 → Network → Hub server` overrides it. The MHXX, MH Rise, MH3U and MH4U protocol details were checked against
 [SDK1175/MHXXRecomp](https://github.com/SDK1175/MHXXRecomp) (MIT),
 [MHRelink/MHRise-Relink](https://github.com/MHRelink/MHRise-Relink),
 [MHRelink/MH3G-Relink](https://github.com/MHRelink/MH3G-Relink) and
