@@ -89,6 +89,7 @@ typedef struct {
     int button_icons;         // 0: Xbox, 1: Switch, 2: PlayStation (visual guides only)
     int language;             // 0: English, 1: Spanish, 2: Korean (host menu only)
     int menu_scale;           // host UI text/layout scale, 50..200 percent
+    int forge_scale;          // [Application] ForgeMenuScale: Forge's window (runtime/overlay.cpp), 50..300 percent
     int menu_confirm;         // independent confirmation policy for the host settings menu
     int confirm_exit;         // ask before closing the application
     int title_back_exit;      // B on the title's Main Menu asks to quit (runtime/hle/title_exit.c)
@@ -120,6 +121,7 @@ typedef struct {
                               // name for it ("/", "Y"...); "" none
     char forge_key[32];       // [Controls] ForgeMenuKey: the key that opens Forge's menu (runtime/overlay.cpp), by
                               // SDL's name; "" none
+    char pause_key[32];       // [Controls] PauseKey: Pause/Suspend's key (runtime/pause.h), by SDL's name; "" none
     int fxaa_mode;            // [Anti-aliasing] FXAAMode: FXAA_*, which FXAA draws while FXAA is on
     int texture_dump;         // [Graphics] TextureDump: textures saved to textures/dump/ (nvn/vulkan/texpack.c)
     int texture_pack;         // [Graphics] TexturePack: TEXPACK_*, which of textures/load/ is used (nvn/vulkan/texpack.c)
@@ -229,6 +231,7 @@ int config_live_background_input(void);
 int config_live_combo_window(void);
 int config_live_chat_key(void);  // [Controls] ChatKey as an SDL scancode (0: none)
 int config_live_forge_key(void); // [Controls] ForgeMenuKey as an SDL scancode (0: none)
+int config_live_pause_key(void); // [Controls] PauseKey as an SDL scancode (0: none)
 int config_live_bind(int bind, int slot);  // [Keybinds]: one of BIND_*'s keys (Config.binds)
 int config_live_pad_bind(int pad);         // [Controller]: PAD_*'s PAD_SRC_* (Config.pad_binds)
 int config_live_fxaa_mode(void);

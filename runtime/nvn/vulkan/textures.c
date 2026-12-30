@@ -463,6 +463,7 @@ void backend_texture_destroyed(NvnTexture *t) {
     }
     TexBackend *b = t->backend;
     if (b) {
+        buttonicons_forget(b);
         destroy_image(b);
         free(b->pending_rgba);
         free(b);

@@ -66,6 +66,7 @@
     .combo_window = COMBO_LENIENT,                                                                  \
     .chat_key = "/",                                                                                \
     .forge_key = "Insert",                                                                          \
+    .pause_key = "Pause",                                                                           \
     .menu_chord = 1,                                                                                \
     .gyro = 1,                                                                                \
     /* [Mouse] */                                                                                   \
@@ -110,6 +111,7 @@
     .button_icons = 0,                                                                              \
     .menu_theme = THEME_HUNTER,                                                                     \
     .menu_scale = 100,                                                                              \
+    .forge_scale = 100,                                                                             \
     .updates = UPDATES_ASK,                                                                         \
     .save_location = "",                                                                            \
 
@@ -323,6 +325,10 @@ static const char DEFAULT_INI[] =
     "; The key that opens Forge's menu, by the name the settings menu shows it (Insert by default); none: \"\"\n"
     "; Default: Insert\n"
     "ForgeMenuKey = Insert\n"
+    "\n"
+    "; Pause/Suspend key (offline only), by the name the settings menu shows it (Pause by default); none: \"\"\n"
+    "; Default: Pause\n"
+    "PauseKey = Pause\n"
     "\n"
     "[Mouse]\n"
     "; Mouse sensitivity\n"
@@ -557,6 +563,11 @@ static const char DEFAULT_INI[] =
     "; Default: 100\n"
     "MenuScale = 100\n"
     "\n"
+    "; Size of the Forge menu (its window, text and popups), in percent\n"
+    "; Between 50 and 300\n"
+    "; Default: 100\n"
+    "ForgeMenuScale = 100\n"
+    "\n"
     "; While the game runs, a small note at the bottom left when a newer release is out on GitHub (checked a minute\n"
     "; after the start, then every 30 minutes; nothing is downloaded: update from the launcher)\n"
     "; On, Off\n"
@@ -736,6 +747,7 @@ const ConfigSetting g_settings[] = {
     {"Controls", "ComboInputWindow", SET_CHOICE, F(combo_window), 0, 0, 0, "Lenient,Strict", NULL, false, ERR_MISC},
     {"Controls", "ChatKey", SET_TEXT, F(chat_key), sizeof g_config.chat_key, 0, 0, NULL, NULL, false, ERR_MISC},
     {"Controls", "ForgeMenuKey", SET_TEXT, F(forge_key), sizeof g_config.forge_key, 0, 0, NULL, NULL, false, ERR_MISC},
+    {"Controls", "PauseKey", SET_TEXT, F(pause_key), sizeof g_config.pause_key, 0, 0, NULL, NULL, false, ERR_MISC},
     {"Mouse", "MouseSensitivity", SET_FLOAT, F(mouse_sensitivity), 0, 0.1f, 10.0f, NULL, NULL, false, ERR_VIEW},
     KEYS("MoveUp", BIND_MOVE_UP), KEYS("MoveDown", BIND_MOVE_DOWN), KEYS("MoveLeft", BIND_MOVE_LEFT),
     KEYS("MoveRight", BIND_MOVE_RIGHT), KEYS("Walk", BIND_WALK), KEYS("A", BIND_A), KEYS("B", BIND_B), KEYS("X", BIND_X),
@@ -786,6 +798,7 @@ const ConfigSetting g_settings[] = {
     {"Application", "ButtonIcons", SET_CHOICE, F(button_icons), 0, 0, 0, "Xbox,Switch,PlayStation", NULL, false, ERR_ICONS},
     {"Application", "Theme", SET_CHOICE, F(menu_theme), 0, 0, 0, "Gold,Blue,Hunter,DoubleCross", NULL, false, ERR_MISC},
     {"Application", "MenuScale", SET_INT, F(menu_scale), 0, 50, 200, NULL, NULL, false, ERR_SCALE},
+    {"Application", "ForgeMenuScale", SET_INT, F(forge_scale), 0, 50, 300, NULL, NULL, false, ERR_SCALE},
     ON_OFF("Application", "UpdateNotice", update_notice, false),
     {"Application", "Updates", SET_CHOICE, F(updates), 0, 0, 0, "Ask,Auto|automatic,Off|never", NULL, false, ERR_UPDATES},
     {"Application", "SaveLocation", SET_TEXT, F(save_location), sizeof g_config.save_location, 0, 0, NULL, NULL, true, ERR_FOLDER},

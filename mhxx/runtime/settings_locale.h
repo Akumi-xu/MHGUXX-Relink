@@ -725,6 +725,14 @@ static inline const char *settings_text_ko(const char *english) {
         {"NativeAA, Quality, Balanced, Performance, UltraPerformance", "NativeAA, Quality(품질), Balanced(균형), Performance(성능), UltraPerformance(최고 성능)"},
         {"NativeAA", "네이티브 AA"},
         {"Press the key for the Forge menu (Esc: cancel)", "Forge 메뉴의 키를 누르세요 (Esc: 취소)"},
+        {"Forge menu scale (%)", "Forge 메뉴 크기 (%)"},
+        {"Size of the Forge menu (its window, text and popups), in percent. Takes effect at once while the menu is open.", "Forge 메뉴(창, 글자, 팝업)의 크기(%)입니다. 메뉴가 열려 있을 때 바로 적용됩니다."},
+        {"PAUSED", "일시 정지"},
+        {"Can't pause", "일시 정지할 수 없습니다"},
+        {"Pausing works only offline: not in a hub or with Hunter Search.", "일시 정지는 오프라인에서만 됩니다. 집회소에 있거나 헌터 검색 중에는 안 됩니다."},
+        {"The game is saving. Try again in a moment.", "게임을 저장하는 중입니다. 잠시 후 다시 시도하세요."},
+        {"Pause/Suspend", "일시 정지/절전"},
+        {"Press the key for Pause/Suspend (Esc: cancel)", "일시 정지/절전 키를 누르세요 (Esc: 취소)"},
     };
     for (unsigned i = 0; i < sizeof messages / sizeof *messages; ++i)
         if (!strcmp(english, messages[i].en)) return messages[i].ko;
@@ -1165,6 +1173,14 @@ static inline const char *settings_text(int language, const char *english) {
         {"Invalid FSR quality, sharpness or reactive mask.", "Calidad, nitidez o máscara reactiva de FSR no válidas."},
         {"Off (FSR)", "No (FSR)"},
         {"Press the key for the Forge menu (Esc: cancel)", "Pulsa la tecla para el menú de Forge (Esc: cancelar)"},
+        {"Forge menu scale (%)", "Escala del menú de Forge (%)"},
+        {"Size of the Forge menu (its window, text and popups), in percent. Takes effect at once while the menu is open.", "Tamaño del menú de Forge (su ventana, texto y ventanas emergentes), en porcentaje. Se aplica al instante con el menú abierto."},
+        {"PAUSED", "EN PAUSA"},
+        {"Can't pause", "No se puede pausar"},
+        {"Pausing works only offline: not in a hub or with Hunter Search.", "Solo se puede pausar sin conexión: no en una sala ni con la Búsqueda de cazadores."},
+        {"The game is saving. Try again in a moment.", "El juego está guardando. Inténtalo de nuevo en un momento."},
+        {"Pause/Suspend", "Pausa/Suspender"},
+        {"Press the key for Pause/Suspend (Esc: cancel)", "Pulsa la tecla para Pausa/Suspender (Esc: cancelar)"},
     };
     for (unsigned i = 0; i < sizeof messages / sizeof *messages; ++i)
         if (!strcmp(english, messages[i].en)) return messages[i].es;

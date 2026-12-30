@@ -1,6 +1,7 @@
 // fsp-srv: the RomFS as a (virtual) storage image, save data and SD card backed by host directories.
 #include <dirent.h>
 #include <errno.h>
+#include <stdatomic.h>
 #include <fcntl.h>
 #include <stdlib.h>
 #include <string.h>
@@ -67,8 +68,11 @@ static Service *open_romfs_storage(void) {
 #define MAX_PENDING 16
 typedef struct { char path[1100]; bool deleted, created; } Pending;  // created: the new content is in path + TMP_EXT
 typedef struct { char root[1024]; bool journal; int npending; Pending pending[MAX_PENDING]; } HostFs;
-typedef struct { int fd; char path[1100]; } HostFile;
+typedef struct { int fd; char path[1100]; bool write; } HostFile;
 typedef struct { DIR *d; char path[1024]; int mode; } HostDir;
+
+static atomic_int g_writes, g_pending;
+bool fs_writing(void) { return atomic_load(&g_writes) != 0 || atomic_load(&g_pending) != 0; }
 
 static const char *in_path(IpcReq *req, int i) {
     if (i < req->nx) return gstr((uint32_t)req->x[i].addr);
@@ -146,6 +150,7 @@ static Pending *pending_add(HostFs *fs, const char *p) {
     Pending *q = pending(fs, p);
     if (q || fs->npending == MAX_PENDING) return q;
     q = &fs->pending[fs->npending++];
+    atomic_fetch_add(&g_pending, 1);
     memset(q, 0, sizeof *q);
     snprintf(q->path, sizeof q->path, "%s", p);
     return q;
@@ -173,6 +178,7 @@ static bool fs_commit(HostFs *fs) {
             LOG("[fs] commit: deleting %s: %s\n", q->path, strerror(errno));
         }
     }
+    atomic_fetch_sub(&g_pending, fs->npending);
     fs->npending = 0;
     return ok;
 }
@@ -184,6 +190,7 @@ static void fs_discard(HostFs *fs) {
         tmp_path(fs->pending[i].path, TMP_EXT, tmp, sizeof tmp);
         if (fs->pending[i].created) unlink(tmp);
     }
+    atomic_fetch_sub(&g_pending, fs->npending);
     fs->npending = 0;
 }
 
@@ -262,6 +269,7 @@ static void file(Service *s, IpcReq *req, IpcResp *resp) {
 
 static void file_close(Service *s) {
     HostFile *f = s->state;
+    if (f->write) atomic_fetch_sub(&g_writes, 1);
     if (f->fd >= 0) close(f->fd);
     free(f);
 }
@@ -394,6 +402,8 @@ static void filesystem(Service *s, IpcReq *req, IpcResp *resp) {
         if (fd < 0) { resp->result = errno_result(); break; }
         HostFile *f = calloc(1, sizeof *f);
         f->fd = fd;
+        f->write = (mode & 2) != 0;
+        if (f->write) atomic_fetch_add(&g_writes, 1);
         strlcpy(f->path, p, sizeof f->path);
         Service *fsvc = service_new("IFile", file, f);
         fsvc->on_close = file_close;

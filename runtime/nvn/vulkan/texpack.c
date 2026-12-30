@@ -302,7 +302,8 @@ static void pack_scan(void) {
 
 bool texpack_replace(NvnTexture *t, TexBackend *b, const uint8_t *mem, VkFormat vf, bool linear) {
     if (pack_state < 0) pack_scan();
-    if (pack_state != 1 || linear) return false;
+    bool buttons = !linear && buttonicons_size(t->width, t->height) && buttonicons_enabled();
+    if ((pack_state != 1 && !buttons) || linear) return false;
     const FormatInfo *fi = t->layout.fmt;
     if (!fi || t->target != 1 || t->depth > 1 || (t->layout.layers && t->layout.layers > 1)) return false;
     if (t->width < MIN_SIDE || t->height < MIN_SIDE || t->samples > 1) return false;
@@ -318,6 +319,19 @@ bool texpack_replace(NvnTexture *t, TexBackend *b, const uint8_t *mem, VkFormat 
     tegra_deswizzle(mem + l.offset, lin, l.wb, l.hb, 1, fi->bpb, l.block_height_log2, l.block_depth_log2);
     uint64_t key = texpack_key(lin, size, l.w, l.h, t->format);
     const char *path = pack_state == 1 ? pack_find(key) : NULL;
+    int button_target = -1;
+    if (buttons) {  // the game's picture, decoded: one with button pictures? (then painted with the controller's)
+        Job j = {.data = lin, .size = size, .w = l.w, .h = l.h, .kind = (uint32_t)kind_of(vf, &srgb), .nvn_format = t->format,
+                 .srgb = srgb};
+        uint8_t *px = j.kind != K_NONE && j.kind != K_ASTC ? decode(&j) : NULL;
+        button_target = buttonicons_target(key, px, l.w, l.h);
+        if (button_target >= 0 && !path) {
+            bool ok = buttonicons_apply(b, button_target, px, l.w, l.h, srgb, t->levels ? t->levels : 1);  // (its own levels)
+            free(px), free(lin);
+            return ok;
+        }
+        free(px);
+    }
     free(lin);
     if (!path) return false;
     SDL_Surface *s = SDL_LoadPNG(path);
@@ -340,7 +354,8 @@ bool texpack_replace(NvnTexture *t, TexBackend *b, const uint8_t *mem, VkFormat 
                 for (uint32_t y = 0; y < h; y++) memcpy(tight + (uint64_t)y * w * 4, px + (uint64_t)y * c->pitch, (size_t)w * 4);
             px = tight;
         }
-        ok = px && vk_tex_replace(b, px, w, h, srgb, 0);
+        ok = px && ((button_target >= 0 && buttonicons_apply(b, button_target, px, w, h, srgb, 0)) ||
+                    vk_tex_replace(b, px, w, h, srgb, 0));  // (the button prompts are painted on a pack's picture too)
         free(tight);
         if (ok && replaced_n++ < 20) LOG("[texpack] %016llx %ux%u -> %ux%u\n", (unsigned long long)key, l.w, l.h, w, h);
         if (ok && !(replaced_n % 500)) LOG("[texpack] %u textures replaced\n", replaced_n);

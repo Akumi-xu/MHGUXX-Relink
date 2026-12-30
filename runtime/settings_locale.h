@@ -1142,6 +1142,8 @@ static inline const char *settings_text_zh(const char *english) {
         {"Saves every texture the game loads to textures/dump/ as PNG, for making a high-resolution pack. Takes effect after a restart.", "将游戏加载的每个纹理保存为 textures/dump/ 下的 PNG，用于制作高清纹理包。重启后生效。"},
         {"Motion sensors", "动作感应器"},
         {"The controller's gyro and accelerometer as the game's six-axis sensor, for mods. Off: always at rest.", "将手柄的陀螺仪和加速度计作为游戏的六轴传感器，供模组使用。关闭：始终静止。"},
+        {"Game button prompts", "游戏按键提示图标"},
+        {"The controller pictures the game's prompts show: Switch, Xbox or PlayStation. Auto picks by the controller in use. Keyboard uses the keyboard and mouse prompts.", "游戏提示中显示的手柄按键图标：Switch、Xbox 或 PlayStation。自动按当前使用的手柄选择。键盘则使用键盘鼠标提示。"},
     };
     for (unsigned i = 0; i < sizeof zh / sizeof *zh; i++)
         if (!strcmp(zh[i].en, english)) return zh[i].zh;
@@ -2282,6 +2284,8 @@ static inline const char *settings_text_ko(const char *english) {
         {"Saves every texture the game loads to textures/dump/ as PNG, for making a high-resolution pack. Takes effect after a restart.", "게임이 불러오는 모든 텍스처를 textures/dump/에 PNG로 저장하여 고해상도 팩을 만들 수 있게 합니다. 재시작 후 적용됩니다."},
         {"Motion sensors", "모션 센서"},
         {"The controller's gyro and accelerometer as the game's six-axis sensor, for mods. Off: always at rest.", "컨트롤러의 자이로와 가속도계를 게임의 6축 센서로 사용합니다(모드용). 끄기: 항상 정지 상태."},
+        {"Game button prompts", "게임 버튼 표시"},
+        {"The controller pictures the game's prompts show: Switch, Xbox or PlayStation. Auto picks by the controller in use. Keyboard uses the keyboard and mouse prompts.", "게임 표시에 나오는 컨트롤러 버튼 그림입니다: Switch, Xbox, PlayStation. 자동은 사용 중인 컨트롤러에 따라 고릅니다. 키보드는 키보드/마우스 표시를 사용합니다."},
     };
     for (unsigned i = 0; i < sizeof ko / sizeof *ko; i++)
         if (!strcmp(ko[i].en, english)) return ko[i].ko;
@@ -3431,6 +3435,8 @@ static inline const char *settings_text(int language, const char *english) {
         {"Saves every texture the game loads to textures/dump/ as PNG, for making a high-resolution pack. Takes effect after a restart.", "Guarda cada textura que carga el juego en textures/dump/ como PNG, para hacer un paquete de alta resolución. Se aplica tras reiniciar."},
         {"Motion sensors", "Sensores de movimiento"},
         {"The controller's gyro and accelerometer as the game's six-axis sensor, for mods. Off: always at rest.", "El giroscopio y el acelerómetro del mando como el sensor de seis ejes del juego, para mods. Desactivado: siempre en reposo."},
+        {"Game button prompts", "Indicaciones de botones del juego"},
+        {"The controller pictures the game's prompts show: Switch, Xbox or PlayStation. Auto picks by the controller in use. Keyboard uses the keyboard and mouse prompts.", "Los iconos de botones del mando que muestran las indicaciones del juego: Switch, Xbox o PlayStation. Automático elige según el mando en uso. Teclado usa las indicaciones de teclado y ratón."},
     };
     for (unsigned i = 0; i < sizeof messages / sizeof *messages; ++i)
         if (!strcmp(english, messages[i].en)) return messages[i].es;

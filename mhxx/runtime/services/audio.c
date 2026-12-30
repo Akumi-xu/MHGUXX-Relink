@@ -10,6 +10,7 @@
 #include "../hle.h"
 #include "../ipc.h"
 #include "../config.h"
+#include "../pause.h"
 
 // ------------------------------------------------------------------ audren: a CPU mixer modelled on
 // Ryujinx's AudioRenderer (VoiceState / DataSourceHelper / StateUpdater, copies in notes/ryujinx_audio).
@@ -1170,7 +1171,8 @@ static void *renderer_tick(void *arg) {
         }
         int64_t queued = r->stream && r->vt ? SDL_GetAudioStreamQueued(r->stream) / (2 * (int)sizeof(float)) : -1;
         pthread_mutex_lock(&r->lock);
-        if (r->state == 0) {
+        bool held = pause_held();  // (Pause/Suspend: silence, every voice where it is until the game runs again)
+        if (r->state == 0 && !held) {
             double t0 = r->vt ? now_ms() : 0;
             render_frame(r, out);
             r->elapsed_frames++;

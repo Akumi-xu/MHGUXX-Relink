@@ -64,6 +64,7 @@ static SDL_AtomicInt live_fps;
 static SDL_AtomicInt live_vsync = {1};
 // [Controls]
 static SDL_AtomicInt live_face;
+static SDL_AtomicInt live_game_buttons = {GAME_BUTTONS_AUTO};
 static SDL_AtomicInt live_stick_deadzone[2] = {{39}, {39}};
 static SDL_AtomicInt live_camera_key_speed = {165};
 static SDL_AtomicInt live_stick_camera_smoothing = {1};
@@ -233,6 +234,7 @@ static void publish_live(const Config *c, bool all) {
     if (all || c->msaa != saved.msaa) SDL_SetAtomicInt(&live_msaa, c->msaa);
     if (all || c->vsync != saved.vsync) SDL_SetAtomicInt(&live_vsync, c->vsync);
     if (all || c->face_buttons != saved.face_buttons) SDL_SetAtomicInt(&live_face, c->face_buttons);
+    if (all || c->game_buttons != saved.game_buttons) SDL_SetAtomicInt(&live_game_buttons, c->game_buttons);
     for (int i = 0; i < 2; i++)
         if (all || c->stick_deadzone[i] != saved.stick_deadzone[i]) SDL_SetAtomicInt(&live_stick_deadzone[i], c->stick_deadzone[i]);
     if (all || c->camera_key_speed != saved.camera_key_speed) SDL_SetAtomicInt(&live_camera_key_speed, c->camera_key_speed);
@@ -383,6 +385,7 @@ int config_live_msaa(void) { return runtime_fsr ? 1 : SDL_GetAtomicInt(&live_msa
 int config_live_vsync(void) { return SDL_GetAtomicInt(&live_vsync); }
 int config_live_menu_confirm(void) { return SDL_GetAtomicInt(&live_menu_confirm); }
 int config_live_face_buttons(void) { return SDL_GetAtomicInt(&live_face); }
+int config_live_game_buttons(void) { return SDL_GetAtomicInt(&live_game_buttons); }
 int config_live_camera_key_speed(void) { return SDL_GetAtomicInt(&live_camera_key_speed); }
 int config_live_stick_camera_smoothing(void) { return SDL_GetAtomicInt(&live_stick_camera_smoothing); }
 int config_live_stick_deadzone(int stick) { return SDL_GetAtomicInt(&live_stick_deadzone[stick != 0]); }

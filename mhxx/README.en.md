@@ -33,9 +33,9 @@ Korean.
 | **High-resolution rendering** | Any resolution and aspect ratio (ultrawide included), field of view, AMD FSR 3.1 upscaling, 16x anisotropic filtering |
 | **High frame rate** | Up to 240 fps, with monster movement, jumps, simultaneous inputs and more corrected for high frame rates |
 | **High-resolution textures** | The launcher makes them on your PC from your own game files with AI upscaling (Real-ESRGAN): equipment 4x, monsters 2x. It measures your graphics memory and suggests fitting settings |
-| **Quality of life** | Mouse camera, mouse-wheel item bar, keyboard and controller rebinding, faster loading, skippable village events, lower FPS while another window has focus, in-game update notice |
+| **Quality of life** | Mouse camera, mouse-wheel item bar, keyboard and controller rebinding, faster loading, skippable village events, lower FPS while another window has focus, in-game update notice, Pause/Suspend (offline) |
 | **Button prompts** | In-game button prompts (hints, HUD, item bar, lobby) as Xbox / PlayStation / keyboard, following your bindings live |
-| **Settings menu (F1)** | Opens any time in game. 4 themes (Double Cross included). Exit to the launcher or the desktop. The Forge menu key is configurable (`[Controls] ForgeMenuKey`, default Insert) |
+| **Settings menu (F1)** | Opens any time in game. 4 themes (Double Cross included). Exit to the launcher or the desktop. The Forge menu key is configurable (`[Controls] ForgeMenuKey`, default Insert) and its size (`[Application] ForgeMenuScale`) |
 | **Mods and cheats** | Mod folder (load order, conflict check), cheat files. **English-version (MHGU) mods** work without changes: Forge plugins, texture / model / sound mods, code patches (`.ips`, `.pchtxt`) and cheats are translated to MHXX's addresses ([checked list](docs/gu-plugins.md)). Text and data-table mods are not supported yet |
 | **Multiplayer** | Virtual LAN (Radmin, Hamachi) or direct connection by address, version check. **Voice chat** (push-to-talk / always on, noise suppression, per-player volume, the speaker's hunter name shown) |
 

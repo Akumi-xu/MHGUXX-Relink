@@ -1132,6 +1132,8 @@ static inline const char *settings_text_ja(const char *english) {
         {"Saves every texture the game loads to textures/dump/ as PNG, for making a high-resolution pack. Takes effect after a restart.", "ゲームが読み込むすべてのテクスチャを textures/dump/ に PNG で保存し、高解像度パック作成に使います。再起動後に有効です。"},
         {"Motion sensors", "モーションセンサー"},
         {"The controller's gyro and accelerometer as the game's six-axis sensor, for mods. Off: always at rest.", "コントローラーのジャイロと加速度計をゲームの6軸センサーとして使います（MOD向け）。オフ：常に静止状態。"},
+        {"Game button prompts", "ゲームのボタン表示"},
+        {"The controller pictures the game's prompts show: Switch, Xbox or PlayStation. Auto picks by the controller in use. Keyboard uses the keyboard and mouse prompts.", "ゲームの表示に出るコントローラーのボタン絵：Switch、Xbox、PlayStation。自動は使用中のコントローラーで選びます。キーボードはキーボードとマウスの表示を使います。"},
     };
     for (unsigned i = 0; i < sizeof ja / sizeof *ja; i++)
         if (!strcmp(ja[i].en, english)) return ja[i].ja;

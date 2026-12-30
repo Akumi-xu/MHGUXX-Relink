@@ -620,6 +620,7 @@ bool equal(const Config &a, const Config &b) {
     SAME(background_input);
     SAME(combo_window);
     SAME(gyro);
+    SAME(game_buttons);
     SAME(volume);
     SAME(mute_in_background);
     SAME(voice_mode);
@@ -2761,6 +2762,7 @@ void reset_section() {
         c.title_back_exit = f.title_back_exit;
         c.combo_window = f.combo_window;
         c.gyro = f.gyro;
+        c.game_buttons = f.game_buttons;
         c.mouse_sensitivity = f.mouse_sensitivity;
         c.mouse_sensitivity_y = f.mouse_sensitivity_y;
         c.mouse_invert_y = f.mouse_invert_y;
@@ -3690,6 +3692,9 @@ std::vector<Row> main_rows() {
                (int)hi("CameraKeySpeed"), 5, ini("CameraKeySpeed"));
         add_bool(r, "background", "Background input", &c.background_input, ini("BackgroundInput"));
         add_bool(r, "kbm.prompts", "Keyboard button prompts", &c.kbm_prompts, ini("KeyboardPrompts"));
+        add_choice(r, "gamebuttons", "Game button prompts", c.game_buttons, {tr("Auto"), "Switch", "Xbox", "PlayStation", tr("Keyboard")},
+                   [](int v) { c.game_buttons = v; }, ini("GameButtons"));
+        r.back().help = tr("The controller pictures the game's prompts show: Switch, Xbox or PlayStation. Auto picks by the controller in use. Keyboard uses the keyboard and mouse prompts.");
         add_choice(r, "combo", "Combo input window", c.combo_window, {tr("Lenient"), tr("Strict")},
                    [](int v) { c.combo_window = v; }, ini("ComboInputWindow"));
         add_bool(r, "gyro", "Motion sensors", &c.gyro, ini("Gyro"));

@@ -834,7 +834,7 @@ void prompts_frame(void) {
     static int shown[16 + 4];
     static bool shown_kbm, any_shown;
     static int shown_view = -1;
-    bool kbm = config_live_kbm_prompts() && host_input_last_device() == 1;
+    bool kbm = (config_live_kbm_prompts() && host_input_last_device() == 1) || config_live_game_buttons() == GAME_BUTTONS_KEYS;
     int want[16 + 4], view = -1;  // (each Switch button's input now; 0: the game's glyph; then the three Arts' keys,
     memset(want, 0, sizeof want);  // and the chat key's prompt's, whatever the device: CHAT_CELL)
     int chat_key = chat_key_prompt();

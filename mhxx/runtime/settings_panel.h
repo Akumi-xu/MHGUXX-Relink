@@ -10,6 +10,7 @@ void settings_panel_before_frame(bool open); // Own navigation keys before ImGui
 void settings_panel_request_back(void); // F1 / chord: same one-level back route.
 bool settings_panel_dirty(void); // Atomic for the host close-event handler.
 int settings_panel_theme(void); // THEME_*: the one picked in the menu while it is open, else the saved one (game frame).
+int settings_panel_forge_scale(void); // [Application] ForgeMenuScale, in percent: as set in the menu while open, else saved (game frame).
 bool settings_panel_key(int scancode); // Choosing a key (keybind, chat): takes the key pressed (host event thread).
 bool settings_panel_mouse(int button); // Choosing a keybind: takes the mouse button pressed away from the menu's rows.
 bool settings_panel_pad_capturing(void); // Choosing a controller button ([Controller]): waiting for one.

@@ -232,6 +232,15 @@ void texpack_first_upload(NvnTexture *t, const uint8_t *mem, VkFormat vf, bool l
 uint64_t texpack_key(const uint8_t *level0, uint64_t size, uint32_t w, uint32_t h, uint32_t nvn_format);
 bool texpack_replace(NvnTexture *t, TexBackend *b, const uint8_t *mem, VkFormat vf, bool linear);
 bool vk_tex_replace(TexBackend *b, const uint8_t *rgba, uint32_t w, uint32_t h, bool srgb, uint32_t max_levels);
+// The game's button prompts painted as the chosen controller (buttonicons.c)
+bool buttonicons_enabled(void);
+bool buttonicons_size(uint32_t w, uint32_t h);
+int buttonicons_style(void);
+int buttonicons_face_label(int g);
+int buttonicons_target(uint64_t key, const uint8_t *rgba, uint32_t w, uint32_t h);
+bool buttonicons_apply(TexBackend *b, int target, const uint8_t *rgba, uint32_t w, uint32_t h, bool srgb, uint32_t max_levels);
+void buttonicons_forget(TexBackend *b);
+void buttonicons_frame(void);
 uint64_t vk_frame_counter(void);
 // Guest memory [addr, addr + size) (guest addresses) changed since generation `since`? 0 no, 1 yes, -1 unknown.
 int vk_pages_changed(uint64_t addr, uint64_t size, uint32_t since, uint32_t *now);

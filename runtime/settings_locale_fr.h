@@ -1132,6 +1132,8 @@ static inline const char *settings_text_fr(const char *english) {
         {"Saves every texture the game loads to textures/dump/ as PNG, for making a high-resolution pack. Takes effect after a restart.", "Enregistre chaque texture chargée par le jeu dans textures/dump/ en PNG, pour fabriquer un pack haute résolution. Prend effet après un redémarrage."},
         {"Motion sensors", "Capteurs de mouvement"},
         {"The controller's gyro and accelerometer as the game's six-axis sensor, for mods. Off: always at rest.", "Le gyroscope et l'accéléromètre de la manette comme capteur six axes du jeu, pour les mods. Désactivé : toujours au repos."},
+        {"Game button prompts", "Indications des boutons du jeu"},
+        {"The controller pictures the game's prompts show: Switch, Xbox or PlayStation. Auto picks by the controller in use. Keyboard uses the keyboard and mouse prompts.", "Les images des boutons de manette affichées dans les indications du jeu : Switch, Xbox ou PlayStation. Auto choisit selon la manette utilisée. Clavier utilise les indications clavier et souris."},
     };
     for (unsigned i = 0; i < sizeof fr / sizeof *fr; i++)
         if (!strcmp(fr[i].en, english)) return fr[i].fr;

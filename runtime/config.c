@@ -172,6 +172,7 @@
     .kbm_prompts = 1,                                                                               \
     .combo_window = COMBO_LENIENT,                                                                  \
     .gyro = 1,                                                                                      \
+    .game_buttons = GAME_BUTTONS_AUTO,                                                              \
     .chat_key = "/",                                                                                \
     .pause_key = "Pause",                                                                           \
     .forge_key = "Insert",                                                                          \
@@ -675,6 +676,11 @@ static const char DEFAULT_INI[] =
     "; The controller's motion sensors (gyro, accelerometer) as the game's six-axis sensor, for mods\n"
     "; Default: On\n"
     "Gyro = On\n"
+    "\n"
+    "; The controller pictures in the game's own prompts: Auto (by the controller in use), Switch, Xbox, PlayStation,\n"
+    "; or Keyboard (the keyboard and mouse prompts, also controlled by KeyboardPrompts)\n"
+    "; Default: Auto\n"
+    "GameButtons = Auto\n"
     "\n"
     "; Pause/Suspend: the key that pauses the game and resumes it (Esc and Enter resume it too). Offline only: not in a\n"
     "; hub or with Hunter Search, and not while the game saves. A key's name as the settings menu shows it, or nothing\n"
@@ -1411,6 +1417,7 @@ const ConfigSetting g_settings[] = {
     ON_OFF("Controls", "TitleBackExit", title_back_exit, false),
     {"Controls", "ComboInputWindow", SET_CHOICE, F(combo_window), 0, 0, 0, "Lenient,Strict", NULL, false, ERR_MISC},
     ON_OFF("Controls", "Gyro", gyro, false),
+    {"Controls", "GameButtons", SET_CHOICE, F(game_buttons), 0, 0, 0, "Auto,Switch|nintendo,Xbox,PlayStation|ps|playstation,Keyboard|keys", NULL, false, ERR_MISC},
     {"Controls", "ChatKey", SET_TEXT, F(chat_key), sizeof g_config.chat_key, 0, 0, NULL, NULL, false, ERR_MISC},
     {"Controls", "PauseKey", SET_TEXT, F(pause_key), sizeof g_config.pause_key, 0, 0, NULL, NULL, false, ERR_MISC},
     {"Controls", "ForgeMenuKey", SET_TEXT, F(forge_key), sizeof g_config.forge_key, 0, 0, NULL, NULL, false, ERR_MISC},

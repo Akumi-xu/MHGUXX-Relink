@@ -10,6 +10,7 @@ extern "C" {
 
 enum { DISPLAY_WINDOWED, DISPLAY_FULLSCREEN, DISPLAY_BORDERLESS };
 enum { FACE_POSITION, FACE_LABEL };
+enum { GAME_BUTTONS_AUTO, GAME_BUTTONS_SWITCH, GAME_BUTTONS_XBOX, GAME_BUTTONS_PS, GAME_BUTTONS_KEYS };
 enum { COMBO_LENIENT, COMBO_STRICT };  // [Controls] ComboInputWindow (runtime/hle/combowin.c)
 enum { MENU_CONFIRM_ORIGINAL, MENU_CONFIRM_SOUTH, MENU_CONFIRM_EAST };
 enum { FXAA_ORIGINAL, FXAA_311 };  // [Anti-aliasing] FXAAMode (runtime/nvn/vulkan/exec.c)
@@ -153,6 +154,7 @@ typedef struct {
                               // default, followed when it changes (runtime/services/audio.c)
     int combo_window;        // [Controls] ComboInputWindow: COMBO_*, how long a press waits for a second button
     int gyro;                 // [Controls] Gyro: the controller's motion sensors as the six-axis sensor, for mods (runtime/motion.c)
+    int game_buttons;         // [Controls] GameButtons: the controller pictures in the game's own prompts (Auto / Switch / Xbox / PlayStation / Keyboard)
     char ldn_server[256];     // [Multiplayer] Server: hub server for internet hubs (host[:port]); "" the default, "Off" none
     char ldn_key[64];         // [Multiplayer] Key: matchmaking key, hubs seen only by players with the same; "" public
     int ldn_direct;           // [Multiplayer] Direct: in an internet hub, game packets go straight between the players when
@@ -386,6 +388,7 @@ int config_live_fxaa(void);
 int config_live_msaa(void);
 int config_live_vsync(void);
 int config_live_face_buttons(void);
+int config_live_game_buttons(void);
 int config_live_camera_key_speed(void);     // [Controls] CameraKeySpeed (degrees a second)
 int config_live_stick_camera_smoothing(void);  // [Controls] StickCameraSmoothing
 int config_live_stick_deadzone(int stick);  // [Controls] Left/RightStickDeadzone (0 left, 1 right; percent)

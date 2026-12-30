@@ -43,6 +43,7 @@ static SDL_AtomicInt live_background = {1};
 static SDL_AtomicInt live_combo;
 static SDL_AtomicInt live_chat_key;
 static SDL_AtomicInt live_forge_key = {SDL_SCANCODE_INSERT};
+static SDL_AtomicInt live_pause_key = {SDL_SCANCODE_PAUSE};
 static SDL_AtomicInt menu_chord = {1};
 // [Controller]
 static SDL_AtomicInt live_pad[PAD_BINDS];
@@ -105,6 +106,8 @@ static void publish_live(const Config *c, bool all) {
         SDL_SetAtomicInt(&live_chat_key, *c->chat_key ? (int)SDL_GetScancodeFromName(c->chat_key) : 0);
     if (all || strcmp(c->forge_key, saved.forge_key))
         SDL_SetAtomicInt(&live_forge_key, *c->forge_key ? (int)SDL_GetScancodeFromName(c->forge_key) : 0);
+    if (all || strcmp(c->pause_key, saved.pause_key))
+        SDL_SetAtomicInt(&live_pause_key, *c->pause_key ? (int)SDL_GetScancodeFromName(c->pause_key) : 0);
     if (all || c->fxaa_mode != saved.fxaa_mode) SDL_SetAtomicInt(&live_fxaa_mode, c->fxaa_mode);
     if (all || c->smooth_gradients != saved.smooth_gradients) SDL_SetAtomicInt(&live_smooth, c->smooth_gradients);
     if (all || c->discord != saved.discord) SDL_SetAtomicInt(&live_discord, c->discord);
@@ -184,6 +187,7 @@ int config_live_background_input(void) { return SDL_GetAtomicInt(&live_backgroun
 int config_live_combo_window(void) { return SDL_GetAtomicInt(&live_combo); }
 int config_live_chat_key(void) { return SDL_GetAtomicInt(&live_chat_key); }
 int config_live_forge_key(void) { return SDL_GetAtomicInt(&live_forge_key); }
+int config_live_pause_key(void) { return SDL_GetAtomicInt(&live_pause_key); }
 int config_live_fxaa_mode(void) { return SDL_GetAtomicInt(&live_fxaa_mode); }
 int config_live_smooth_gradients(void) { return SDL_GetAtomicInt(&live_smooth); }
 float config_live_fsr_sharpness(void) { return get_float(&live_fsr_sharpness); }

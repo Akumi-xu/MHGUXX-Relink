@@ -10,6 +10,7 @@
 #include "kernel.h"
 #include "forge.h"
 #include "platform.h"
+#include "pause.h"
 
 // ------------------------------------------------------------------ results
 #define R_OK_ 0
@@ -79,7 +80,7 @@ void kernel_signal(KObject *o) {
 
 // ------------------------------------------------------------------ time
 uint64_t rt_ticks(void) {  // 19.2 MHz system tick
-    uint64_t ns = plat_now_ns();  // (ns * 12 / 625 without a 128-bit division: called all the time)
+    uint64_t ns = pause_clock_ns();  // (ns * 12 / 625 without a 128-bit division: called all the time; stopped while paused)
     return ns / 625 * 12 + ns % 625 * 12 / 625;
 }
 
