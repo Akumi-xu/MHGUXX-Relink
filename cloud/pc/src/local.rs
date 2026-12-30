@@ -22,6 +22,7 @@ pub(crate) fn layout(bytes: &[u8]) -> Result<()> {
     let (start, offsets) = match bytes.len() {
         save::GU_SIZE => (36, [0xb281u32, 0x18cc78, 0x2ac53c, 0x3cbe00]),
         save::XX_SIZE => (0, [0xb280u32, 0x126474, 0x244c34, 0x3633f4]),
+        save::XXS_SIZE => (36, [0xb280u32, 0x126474, 0x244c34, 0x3633f4]),
         _ => return Err(Error::new("存档长度不正确。")),
     };
     let b = &bytes[start..];

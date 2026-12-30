@@ -27,6 +27,8 @@ pub const DAV_ROOT: &str = "https://dav.jianguoyun.com/dav";
 pub const FOLDER_GU: &str = "MHGU";
 /// Cloud folder for 3DS saves.
 pub const FOLDER_XX: &str = "MHXX";
+/// Cloud folder for Switch MHXX saves.
+pub const FOLDER_XXS: &str = "MHXXS";
 
 /// An error whose message is suitable for the C UI (Chinese, UTF-8, no credentials).
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -59,7 +61,8 @@ pub(crate) fn folder_path(folder: &str) -> Result<&'static str> {
     match folder {
         FOLDER_GU => Ok("/MH存档/MHGU"),
         FOLDER_XX => Ok("/MH存档/MHXX"),
-        _ => Err(Error::new("云存档文件夹必须是 MHGU 或 MHXX。")),
+        FOLDER_XXS => Ok("/MH存档/MHXXS"),
+        _ => Err(Error::new("云存档文件夹必须是 MHGU、MHXX 或 MHXXS。")),
     }
 }
 

@@ -8,7 +8,7 @@
 //! deadline for the whole user operation.
 
 use crate::xml::RemoteFile;
-use crate::{convert, folder_path, save, xml, zip, Error, Result, DAV_ROOT, FOLDER_XX};
+use crate::{convert, folder_path, save, xml, zip, Error, Result, DAV_ROOT, FOLDER_XX, FOLDER_XXS};
 use base64::Engine as _;
 use std::fmt::Write as _;
 use std::io::Read;
@@ -154,17 +154,21 @@ impl Cloud {
     ) -> Result<()> {
         let _ = folder_path(folder)?;
         validate_name(name)?;
-        let gu = save::read_gu(save_path)?;
-        let payload = if folder == FOLDER_XX {
-            let template = template
-                .filter(|path| !path.as_os_str().is_empty())
-                .ok_or_else(|| Error::new("MHXX 上传需要 3DS 模板存档路径。"))?;
-            let template = save::read_xx(template)?;
-            let converted = convert::gu_to_xx(&gu, &template)?;
-            save::validate_xx(&converted)?;
-            converted
+        let payload = if folder == FOLDER_XXS {
+            save::read_xxs(save_path)?
         } else {
-            gu
+            let gu = save::read_gu(save_path)?;
+            if folder == FOLDER_XX {
+                let template = template
+                    .filter(|path| !path.as_os_str().is_empty())
+                    .ok_or_else(|| Error::new("MHXX 上传需要 3DS 模板存档路径。"))?;
+                let template = save::read_xx(template)?;
+                let converted = convert::gu_to_xx(&gu, &template)?;
+                save::validate_xx(&converted)?;
+                converted
+            } else {
+                gu
+            }
         };
         let archive = zip::pack_system(&payload)?;
         let url = file_url(folder, name)?;
@@ -198,9 +202,19 @@ impl Cloud {
         };
         let url = file_url(folder, remote_name)?;
         let archive = self.get(&url)?;
-        let expected = if folder == FOLDER_XX { save::XX_SIZE } else { save::GU_SIZE };
+        let expected = if folder == FOLDER_XX {
+            save::XX_SIZE
+        } else if folder == FOLDER_XXS {
+            save::XXS_SIZE
+        } else {
+            save::GU_SIZE
+        };
         let payload = zip::extract_system(&archive, expected)?;
         crate::local::layout(&payload)?;
+        if folder == FOLDER_XXS {
+            save::validate_xxs(&payload)?;
+            return save::write_atomic_xxs(save_path, &payload);
+        }
         let gu = if folder == FOLDER_XX {
             let template = template_data
                 .as_deref()

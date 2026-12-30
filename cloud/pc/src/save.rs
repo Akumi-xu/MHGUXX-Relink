@@ -14,6 +14,9 @@ use std::sync::atomic::{AtomicU64, Ordering};
 pub const GU_SIZE: usize = 5_159_100;
 /// A 3DS MHXX `system` file.
 pub const XX_SIZE: usize = 4_726_152;
+/// A Switch MHXX `system` file: the 3DS save with the Switch's 36-byte header.
+pub const XXS_SIZE: usize = XX_SIZE + 36;
+pub const XXS_HEAD: usize = 36;
 /// Offset of the MHGU save marker.
 pub const GU_MARK_OFFSET: usize = 0x14;
 /// The bytes a valid MHGU save has at [`GU_MARK_OFFSET`].
@@ -45,6 +48,27 @@ pub fn validate_xx(data: &[u8]) -> Result<()> {
             "存档大小不正确：MHXX 存档需要 {XX_SIZE} 字节，实际是 {} 字节。",
             data.len()
         )));
+    }
+    Ok(())
+}
+
+/// Fail unless `data` is exactly one Switch MHXX save: the Switch header and the 3DS body's partition table.
+pub fn validate_xxs(data: &[u8]) -> Result<()> {
+    if data.len() != XXS_SIZE {
+        return Err(Error::new(format!(
+            "存档大小不正确：MHXX Switch 存档需要 {XXS_SIZE} 字节，实际是 {} 字节。",
+            data.len()
+        )));
+    }
+    let body = &data[XXS_HEAD..];
+    let want = [0xb280u32, 0x126474, 0x244c34, 0x3633f4];
+    if body.len() < 28
+        || want
+            .iter()
+            .enumerate()
+            .any(|(i, v)| body[12 + 4 * i..16 + 4 * i] != v.to_le_bytes())
+    {
+        return Err(Error::new("存档标记不正确：这不是 MHXX Switch 存档。"));
     }
     Ok(())
 }
@@ -88,6 +112,13 @@ pub fn read_gu(path: &Path) -> Result<Vec<u8>> {
 pub fn read_xx(path: &Path) -> Result<Vec<u8>> {
     let data = read_sized(path, XX_SIZE, "MHXX 模板")?;
     validate_xx(&data)?;
+    Ok(data)
+}
+
+/// Read and validate a Switch MHXX save.
+pub fn read_xxs(path: &Path) -> Result<Vec<u8>> {
+    let data = read_sized(path, XXS_SIZE, "MHXX Switch 存档")?;
+    validate_xxs(&data)?;
     Ok(data)
 }
 
@@ -169,6 +200,12 @@ pub fn write_atomic_gu(target: &Path, data: &[u8]) -> Result<()> {
     write_atomic(target, data)
 }
 
+/// Write a validated Switch MHXX save atomically.
+pub fn write_atomic_xxs(target: &Path, data: &[u8]) -> Result<()> {
+    validate_xxs(data)?;
+    write_atomic(target, data)
+}
+
 #[cfg(not(windows))]
 fn replace_file(from: &Path, to: &Path) -> std::io::Result<()> {
     fs::rename(from, to)
@@ -237,6 +274,25 @@ mod tests {
 
     fn xx() -> Vec<u8> {
         (0..XX_SIZE).map(|i| (i as u8).wrapping_mul(3)).collect()
+    }
+
+    fn xxs() -> Vec<u8> {
+        let mut data = vec![0u8; XXS_SIZE];
+        let body = &mut data[XXS_HEAD..];
+        for (i, v) in [0xb280u32, 0x126474, 0x244c34, 0x3633f4].iter().enumerate() {
+            body[12 + 4 * i..16 + 4 * i].copy_from_slice(&v.to_le_bytes());
+        }
+        data
+    }
+
+    #[test]
+    fn xxs_requires_the_switch_size_and_partition_table() {
+        let data = xxs();
+        validate_xxs(&data).unwrap();
+        assert!(validate_xxs(&data[..XXS_SIZE - 1]).is_err());
+        let mut bad = data.clone();
+        bad[XXS_HEAD + 12] ^= 1;
+        assert!(validate_xxs(&bad).is_err());
     }
 
     #[test]

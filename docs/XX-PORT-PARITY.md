@@ -29,8 +29,9 @@ not a promise that every feature can be shared unchanged.
 
 - **Touch controls**: Android/OHOS only; needs `touch.c`, `touch_hud.cpp`, icon sets and the action/input-view layer.
   Large and platform-specific; port after the desktop features.
-- **Cloud saves**: needs the desktop `cloud/` Rust crate, `cloud_panel.cpp` and a save validation/conversion path for
-  MHXX Switch saves (the existing code validates MHGU Switch and 3DS MHXX saves). Large but self-contained.
+- **Cloud saves**: in progress. The Rust crate is ported to `mhxx/cloud/pc` and now validates MHXX Switch saves
+  (`MHXXS`, 4,726,188 bytes); `make cloud` builds `libmhxx_cloud.so` / `mhxx_cloud.dll`. The settings-panel UI and
+  F1 integration are next.
 - **Streamer mode**: ported (see above); the privacy mask covers save/game folder paths (XX has no friend/session-code rows or cloud panel).
 - **Runtime Mods (Lua/WASM/native)**: large API and loader; separate project-sized effort.
 - **Network extras**: hitsync/partsync/latejoin/mid-join/crossplay/federated hubs. Some need MHXX game addresses;

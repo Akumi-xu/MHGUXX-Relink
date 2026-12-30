@@ -225,6 +225,30 @@ endif
 all: $(EXE) $(if $(GEN_SRC),$(GAMELIB)) $(if $(filter windows,$(PLATFORM)),bundle) \
      $(if $(ANDROID),apk,data licenses pipelist launcher texextract)
 
+# MHXX cloud saves (cloud/pc, Rust; loaded at run time by the settings panel): make cloud. Optional so the normal
+# build still works without a Rust toolchain.
+ifeq ($(PLATFORM),windows)
+CLOUD_LIB := $(B)/mhxx_cloud.dll
+else ifeq ($(filter android,$(PLATFORM)),)
+CLOUD_LIB := $(B)/libmhxx_cloud.so
+else
+CLOUD_LIB :=
+endif
+.PHONY: cloud test-cloud
+cloud: $(CLOUD_LIB)
+test-cloud:
+	cargo test --manifest-path cloud/pc/Cargo.toml --locked
+$(B)/mhxx_cloud.dll: cloud/pc/Cargo.toml cloud/pc/Cargo.lock $(wildcard cloud/pc/src/*.rs) cloud/licenses/PC-dependencies.txt
+	@mkdir -p $(B)/licenses
+	cargo build --manifest-path cloud/pc/Cargo.toml --target-dir $(O)/cloud --locked --release
+	cp cloud/licenses/PC-dependencies.txt $(B)/licenses/MHXXCloud-ThirdParty.txt
+	cp $(O)/cloud/release/mhxx_cloud.dll $@
+$(B)/libmhxx_cloud.so: cloud/pc/Cargo.toml cloud/pc/Cargo.lock $(wildcard cloud/pc/src/*.rs) cloud/licenses/PC-dependencies.txt
+	@mkdir -p $(B)/licenses
+	cargo build --manifest-path cloud/pc/Cargo.toml --target-dir $(O)/cloud --locked --release
+	cp cloud/licenses/PC-dependencies.txt $(B)/licenses/MHXXCloud-ThirdParty.txt
+	cp $(O)/cloud/release/libmhxx_cloud.so $@
+
 # Host-only INI/settings regression test: no game dump or generated code required.
 .PHONY: test-settings
 test-settings: $(LIB_STAMPS)

@@ -262,3 +262,7 @@ OF THIS SOFTWARE, EVEN IF ADVISED OF THE POSSIBILITY OF SUCH DAMAGE.
 - Streamer mode (runtime/binding_view.cpp/.h, the streamer parts of runtime/overlay.cpp, runtime/streamer_codes.h,
   runtime/streamer_input.h and the related config/settings): ported from MHGUXX-Relink, Copyright (c) 2026 MEKCCK
   and MHRelink, MulanPSL-2.0.
+
+- Cloud saves (cloud/pc): the desktop WebDAV cloud-save crate ported from MHGUXX-Relink, Copyright (c) 2026 MEKCCK
+  and MHRelink, MulanPSL-2.0. Its Rust dependencies keep their own licenses; cloud/licenses/PC-dependencies.txt lists
+  them and the build copies it to build/licenses/MHXXCloud-ThirdParty.txt.

@@ -1,0 +1,18 @@
+[package]
+name = "mhxx-cloud"
+version = "0.1.0"
+edition = "2021"
+license = "MulanPSL-2.0"
+description = "JianguoYun WebDAV cloud saves for MHXXRecomp: blocking HTTPS, safe ZIP packing, C ABI."
+
+[lib]
+name = "mhxx_cloud"
+crate-type = ["staticlib", "cdylib", "rlib"]
+
+[dependencies]
+base64 = "0.22"
+crc32fast = "1"
+flate2 = "1"
+httpdate = "1"
+quick-xml = "0.30"
+ureq = { version = "2.12", default-features = false, features = ["tls"] }
