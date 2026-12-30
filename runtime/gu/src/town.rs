@@ -276,7 +276,7 @@ unsafe fn destinations(panel: u32) -> u32 {
         let game: u32 = read(text(), GAME);
         if game != 0 && read::<u8>(game, 0x4c) == entry.carrier && read::<u8>(game, 0x4d) == 0
             && read::<u32>(panel, 100) == panels[usize::from(entry.carrier - 1)]
-            && read::<u8>(panel, 104) == 0 && !online()
+            && read::<u8>(panel, 104) == 0 && can_move(read(text(), LOBBY))
         {
             let label: u32 = read(panel, 80);
             if label != 0 {
@@ -312,7 +312,7 @@ unsafe fn walk(area: u32) -> u32 {
     });
     let active = unsafe { ROUTE.load(Ordering::Acquire).as_ref() };
     if (request.is_some() || active.is_some())
-        && let Some((source, from, _)) = position()
+        && let Some((source, from, 0)) = position()
         && area == source
     {
         let lobby: u32 = unsafe { read(text(), LOBBY) };

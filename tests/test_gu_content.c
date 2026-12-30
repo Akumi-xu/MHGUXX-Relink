@@ -32,8 +32,12 @@ static unsigned gather_hooks, ground_hooks;
 static unsigned enemy_updates, enemy_destroys, reward_hooks;
 static uint32_t update_enemy, destroy_enemy, request_action, update_original, destroy_original, request_original;
 static unsigned observed[RM_HOOK_HIT_ACCEPTED + 1];
-enum { CREDIT, RATE, ACCUMULATE, REACT, LOOK, CONTACT, RECV_ACTION, RECV_SNAPSHOT, INIT_ACTOR, SEND_ACTION, ALLOC_NODE, RESET_NODE, EMC_EXEC, QUEUE_DAMAGE, SETTLE, PHASES };
-static const uint32_t phases[PHASES] = {0x9dd40, 0xc0528, 0x9a34c, 0x9a828, 0xa79f8, 0x178b00, 0xcc154, 0x1f51f4, 0x6fb14, 0x1eb1e8, 0x31b6e0, 0x3186d4, 0x82f80, 0x9d6f8, 0x97ddc};
+enum { CREDIT, RATE, ACCUMULATE, REACT, LOOK, CONTACT, RECV_ACTION, RECV_SNAPSHOT, INIT_ACTOR, SEND_ACTION,
+       ALLOC_NODE, RESET_NODE, EMC_EXEC, QUEUE_DAMAGE, SETTLE, TOWN_WALK, TOWN_CHANGE, TOWN_ENTER, ARC_PATH, PHASES };
+static const uint32_t phases[PHASES] = {
+    0x9dd40, 0xc0528, 0x9a34c, 0x9a828, 0xa79f8, 0x178b00, 0xcc154, 0x1f51f4, 0x6fb14, 0x1eb1e8,
+    0x31b6e0, 0x3186d4, 0x82f80, 0x9d6f8, 0x97ddc, 0x6bd0fc, 0x6bdfd0, 0x6bcae8, 0x15339c
+};
 static uint32_t handler[PHASES], phase_original[PHASES], chosen_group, selected_ai, ai_before, ai_after;
 static unsigned requests, paints, schedules, scoped_requests, direct_packets, pose_packets;
 static bool bad_reply;
@@ -218,6 +222,12 @@ static void sweep_floor(Cpu *c) {
 }
 void rt_dispatch(Cpu *c) {
     if (interp_owns(c->pc)) interp_run(c);
+    else if (c->pc == MAIN_BASE + 0x6bff98 || c->pc == MAIN_BASE + 0x5088e0) c->r[0] = 1;
+    else if (c->pc == MAIN_BASE + 0x50adfc) { assert(c->r[1] == 10); c->r[0] = 1; }
+    else if (c->pc == MAIN_BASE + 0x7c8ce0) { // capture the unprefixed ARC path
+        assert(!strcmp(G2H(c->r[1]), "%s"));
+        ST32(c->r[0], c->r[2]);
+    }
     else if (c->pc && c->pc == art_previous) { ++count_calls; c->r[0] = equipped_arts; }
     else if (c->pc && c->pc == save_previous) { ST32(c->r[0]+60, 17); c->r[0] = 1; }
     else if (c->pc == phase_original[QUEUE_DAMAGE]) { queued+=c->r[2]; c->r[0]=c->r[2]; }
@@ -2003,6 +2013,39 @@ static void test_town_guards(Cpu *cpu) {
     ST32(selector + 0xd68, 0);
     assert(!gu_town_call(cpu, 1, 0, NULL) && !LD32(lobby + 920));
     assert(gu_town_call(cpu, 2, 0, NULL) == -1);
+    // A world-map selection between the request and the next tick has priority.
+    ST32(lobby + 920, 13);
+    invoke(cpu, handler[TOWN_WALK], area, 0, 0, 0, 0);
+    assert(LD32(lobby + 920) == 13 && LD32(area + 0xb8) == 1);
+    ST32(lobby + 920, 0);
+
+    // Start on retail Bherna, enter one/port, return via the original Bherna row.
+    // The physical village stays 1. The route switches only on a committed move.
+    const uint32_t out = area + 0x300;
+    assert(!gu_town_call(cpu, 1, 0, NULL));
+    invoke(cpu, handler[ARC_PATH], 0, out, 63, 1, 0);
+    assert(!LD32(out));
+    for (unsigned step = 0; step < 2; ++step) {
+        if (step) ST32(lobby + 920, 5);
+        invoke(cpu, handler[TOWN_WALK], area, 0, 0, 0, 0);
+        assert(LD32(lobby + 920) == 5 && LD32(area + 0xb8) == 4);
+        assert(gu_town_call(cpu, 0, 0, &row) == -1);
+        ST32(area + 0xcc, 1);
+        ST32(area + 0xc8, 1);
+        invoke(cpu, handler[TOWN_CHANGE], area, 0, 0, 0, 0);
+        ST32(lobby + 920, 0);
+        ST32(area + 0xb8, 1);
+        invoke(cpu, handler[TOWN_ENTER], area, 0, 0, 0, 0);
+        assert(!gu_town_call(cpu, 0, 0, &row) && row.generation == step + 1);
+        assert(row.retail == 1 && row.slot == 1 - step);
+        invoke(cpu, handler[ARC_PATH], 0, out, 63, 2, 0); // unrelated village
+        invoke(cpu, handler[ARC_PATH], 0, out, 63, 1, 1); // home
+        assert(!LD32(out));
+        invoke(cpu, handler[ARC_PATH], 0, out, 63, 1, 0);
+        if (!step) assert(LD32(out) && !strcmp(G2H(LD32(out)), "rtown\\one\\port\\a00"));
+        else assert(!LD32(out));
+        ST32(out, 0);
+    }
     ST32(MAIN_BASE + 0x2126498, 0);
     ST32(MAIN_BASE + 0x188ca48, 0);
     ST32(MAIN_BASE + 0x18979f0, 0);
