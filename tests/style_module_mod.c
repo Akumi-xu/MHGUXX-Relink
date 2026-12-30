@@ -12,7 +12,9 @@ RM_EXPORT("rmod_init") int rmod_init(void) {
 RM_NATIVE_EXPORT int rmod_init(const RmHostApi *api) {
     RmNativeRegisterStyleModuleV1 send_style = (RmNativeRegisterStyleModuleV1)
         rm_native_lookup(api, "rm_native_register_style_module_v1");
-    if (!send_style) return -1;
+    RmNativeStyleQueryV1 query = (RmNativeStyleQueryV1)rm_native_lookup(api, "rm_native_style_query_v1");
+    RmNativeStyleFilterV1 filter = (RmNativeStyleFilterV1)rm_native_lookup(api, "rm_native_style_filter_v1");
+    if (!send_style || !query || !filter || query(api, 0) || filter(api, 0, 59271, 0) != -1) return -1;
 #endif
     if (submit(style_code, 4) != -1 || submit(style_code, sizeof style_code) ||
         submit(style_code, sizeof style_code) != -1) return -1;

@@ -277,6 +277,39 @@ assert(rm.register_style_module_v1([[{"id":59271,"weapon":7,"name":"Probe","deta
 
 也可从文件读取清单；逐模块分发 `romfs/` 资源。查看[三端入口与生命周期](../../docs/RUNTIME-MODS-API.md#外部武器风格模块-rms1)、[公共头文件](style/rm_style.h)和 [Native/WASM 双目标测试](../../tests/style_module_mod.c)。
 
+**按风格共享入口 / Style-filtered hooks**
+
+两个模组可以挂同一个函数，各自只处理本风格。以下辅助函数在初始化时调用，要求已确认 `r0` 是猎人地址。未匹配时仍执行原调用链。
+
+Register during init. Use a verified hunter argument, here `r0`. Check the result so a missing filter cannot leave a global callback active.
+
+```lua
+local function observe_style(entry, style_id, callback)
+    assert(rm.style_filter, "style routing required")
+    local h = assert(rm.hook(entry, rm.BEFORE, 0, callback))
+    assert(rm.style_filter(h, style_id, 0))
+    return h
+end
+```
+
+**私有动作库 / Private motion banks**
+
+```json
+{"id":59271,"weapon":7,"name":"Probe","details":"Private LMT","art_slots":1,"motion_banks":["player\\mot\\probe_a_0"]}
+```
+
+仅在声明 `motion_banks` 的模块内使用下列代码。`api` 为初始化时保存的接口。在当前任务猎人的控制回调中解析资源，失败时放行。不要把返回值当作组 16 的私有动作请求号。
+
+Only read the extended table when your manifest declares `motion_banks`. On the active hunter, resolve a clip before using it. The result is a GU motion ID, distinct from an RMS1 action request.
+
+```c
+uint32_t packed = api->motion(actor, 59271, 0, 3);
+if (packed == UINT32_MAX) return RM_STYLE_PASS;
+/* Use packed with the current model's motion playback code. */
+```
+
+详见[分发规则与三端接口](../../docs/RUNTIME-MODS-API.md#按猎人风格共享函数-hook)。Use distinct resource paths per mod. Existing direct patches need explicit migration.
+
 ### 8.1 内置内容 port 已移除（run205）
 
 PR #41 引入的内置内容 port（`tonfa`、`magnet-spike`、`accel-axe`、`tarnished`、6 个极之型、6 个怪物包、`frontier-maps`/`mh4u-maps`、`frontier-equipment`、`mhgu-utilities`）与 PR #48 的磁斩锤专用 API/事件/导出已按通用模组 API 原则移除；`ports` 不再是 content 批次字段，`sdk/runtime-mod/converters/` 离线 port 转换器也一并删除。武器的自定义风格/招式走[§8 的通用内容注册](#8-注册-gu-140-原生内容)（`styles`/`controllers`/`moves`/`hunter_arts` 等）；怪物走通用控制器与[怪物文档](../../docs/RUNTIME-MODS-MONSTERS.md)；不再有内置具体武器/怪物 port 或按 `Cargo.toml` feature 重编的方式。`magnet-spike` 专用接口已从导出中移除（run205 当时保留 55 项）。

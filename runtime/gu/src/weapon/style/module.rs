@@ -1,12 +1,24 @@
 //! RMS1. The host validates, relocates and pins the controller. JSON never contains code addresses.
 use crate::host;
-use alloc::{boxed::Box, ffi::CString, format, string::String};
+use alloc::{boxed::Box, collections::BTreeMap, ffi::CString, format, string::String, vec::Vec};
 use core::ffi::{CStr, c_char, c_void};
-use gu_bindings::weapon::{
-    controller::{self, ControllerGroup, HunterController},
-    style::{self, Style, action::Actions, guard, remote},
+use gu_bindings::{
+    service::on_game_thread,
+    sync::Shared,
+    weapon::{
+        controller::{self, ControllerGroup, HunterController},
+        style::{
+            self, Style,
+            action::{Actions, MotionBanks},
+            guard, remote,
+        },
+    },
 };
-use serde::Deserialize;
+use serde::{Deserialize, Deserializer, de::Error};
+
+const MAX_BANKS: usize = 8;
+type Banks = MotionBanks<MAX_BANKS>;
+static BANKS: Shared<BTreeMap<u32, (usize, &'static Banks)>> = Shared::new(BTreeMap::new());
 
 #[derive(Deserialize)]
 #[serde(deny_unknown_fields)]
@@ -16,6 +28,28 @@ struct Manifest {
     name: CString,
     details: CString,
     art_slots: u8,
+    #[serde(default, deserialize_with = "read_motion_banks")]
+    motion_banks: Vec<CString>,
+}
+
+// Only omission selects the original API. A present field must be a nonempty string array.
+fn read_motion_banks<'de, D: Deserializer<'de>>(d: D) -> Result<Vec<CString>, D::Error> {
+    let paths = Vec::<String>::deserialize(d)?;
+    if !(1..=MAX_BANKS).contains(&paths.len()) {
+        return Err(D::Error::custom("motion_banks requires 1..=8 paths"));
+    }
+    let mut banks = Vec::with_capacity(paths.len());
+    for path in paths {
+        let path = CString::new(path).map_err(D::Error::custom)?;
+        if !path.as_bytes().starts_with(b"player\\mot\\")
+            || !crate::registry::valid_path(&path)
+            || banks.contains(&path)
+        {
+            return Err(D::Error::custom("invalid or duplicate private motion bank"));
+        }
+        banks.push(path);
+    }
+    Ok(banks)
 }
 
 #[repr(C)]
@@ -35,6 +69,7 @@ struct Module {
 const _: () = {
     assert!(size_of::<Module>() == 44 && size_of::<style::Input>() == 40);
     assert!(size_of::<style::ActionRequest>() == 8 && controller::ExitReason::Retired as u32 == 5);
+    assert!(core::mem::offset_of!(Api, motion) == 20);
 };
 
 #[repr(C)]
@@ -50,6 +85,7 @@ struct Api {
     warning: unsafe extern "C" fn(*const c_char),
     rect: extern "C" fn(Point, Point, u32, f32),
     label: unsafe extern "C" fn(Point, u32, *const c_char, f32),
+    motion: Option<extern "C" fn(u32, u32, u32, u32) -> u32>,
 }
 static API: Api = Api {
     selected,
@@ -57,9 +93,38 @@ static API: Api = Api {
     warning,
     rect,
     label,
+    motion: None,
+};
+static API_WITH_MOTION: Api = Api {
+    motion: Some(motion),
+    ..API
 };
 extern "C" fn selected(actor: u32, id: u32) -> bool {
     gu_bindings::hunter::party::controls_style(actor, id)
+}
+extern "C" fn motion(actor: u32, id: u32, bank: u32, slot: u32) -> u32 {
+    if !on_game_thread() {
+        return u32::MAX;
+    }
+    // Copy the published reference before any GU calls, which may re-enter this service.
+    let Some((count, banks)) = BANKS.with(|all| all.get(&id).copied()) else {
+        return u32::MAX;
+    };
+    let bank = bank as usize;
+    if bank >= count
+        || slot >= u32::from(Banks::VARIANT_BIT)
+        || !selected(actor, id)
+        || unsafe { crate::gu::read::<u32>(actor, 240) } == 0
+    {
+        return u32::MAX;
+    }
+    // GU's bind routine returns void. Verify that the live slot really maps to this LMT.
+    unsafe {
+        banks
+            .encode(actor, bank, slot as u8)
+            .filter(|&packed| banks.group(actor, packed) == Some(bank))
+            .map_or(u32::MAX, u32::from)
+    }
 }
 unsafe extern "C" fn warning(message: *const c_char) {
     if !message.is_null() {
@@ -119,7 +184,12 @@ pub(crate) unsafe fn apply(bytes: &[u8], address: usize) -> Result<(), String> {
         return Err(format!("invalid, mismatched or duplicate style {id}"));
     }
     if address & 1 != 0 {
-        return unsafe { (module.init)(&API, gu_bindings::memory::text()) }
+        let api = if m.motion_banks.is_empty() {
+            &API
+        } else {
+            &API_WITH_MOTION
+        };
+        return unsafe { (module.init)(api, gu_bindings::memory::text()) }
             .then_some(())
             .ok_or_else(|| format!("style {id} rejected game ABI"));
     }
@@ -160,6 +230,15 @@ pub(crate) unsafe fn apply(bytes: &[u8], address: usize) -> Result<(), String> {
         if !unsafe { remote::bind_playback(id, playback) } {
             return Err("style playback service unavailable".into());
         }
+    }
+    if !m.motion_banks.is_empty() {
+        let count = m.motion_banks.len();
+        let mut names = [c""; MAX_BANKS];
+        for (name, path) in names.iter_mut().zip(m.motion_banks) {
+            *name = Box::leak(path.into_boxed_c_str());
+        }
+        let banks = Box::leak(Box::new(Banks::new(names)));
+        BANKS.with(|all| all.insert(id, (count, banks)));
     }
     Ok(())
 }

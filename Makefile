@@ -435,6 +435,11 @@ test-runtime-pcm:
 	$(CC) -std=gnu11 -O2 -Iruntime tests/test_runtime_pcm.c -lm -pthread -o $(O)/runtime-mod-test/test-runtime-pcm$(if $(filter windows,$(PLATFORM)),.exe)
 	$(O)/runtime-mod-test/test-runtime-pcm$(if $(filter windows,$(PLATFORM)),.exe)
 
+# On Windows, inlined UI fixtures in main and a nested test can each keep
+# a 1024-row buffer on the stack, exceeding MinGW's default 2 MiB reserve.
+ifeq ($(PLATFORM),windows)
+test-runtime-mod: private RTFLAGS += -Wl,--stack,8388608
+endif
 .PHONY: test-runtime-mod
 test-runtime-mod: test-runtime-pcm $(LIB_STAMPS) $(RM_LUA_OBJS) $(RM_WASM_OBJS)
 	@rm -rf $(O)/runtime-mod-test/mods && mkdir -p $(O)/runtime-mod-test/mods/native-test $(O)/runtime-mod-test/mods/native-p4 $(O)/runtime-mod-test/mods/native-weapon $(O)/runtime-mod-test/mods/native-hit $(O)/runtime-mod-test/mods/native-content

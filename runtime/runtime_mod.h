@@ -12,6 +12,7 @@ struct Cpu;
 
 // RMS1 frame and foreground drawing callbacks run on the game thread.
 typedef uint32_t (*GuStyleDraw)(unsigned op, const void *data, unsigned count, uint32_t value, float width);
+uint32_t gu_actor_style(struct Cpu *cpu, uint32_t actor);
 int gu_styles_have_hud(void);
 void gu_styles_update(void *cpu, float dt);
 void gu_styles_draw(void *cpu, GuStyleDraw draw, float w, float h);

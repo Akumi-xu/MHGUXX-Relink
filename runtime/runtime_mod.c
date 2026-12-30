@@ -90,6 +90,7 @@ typedef struct {
     void *nuser;
     void *wfn;
     int reported_short;
+    uint32_t style_filter;  // optional (registered style id << 2) | entry actor register
     struct RmHookStats *stats;
 } RmHook;
 
@@ -1990,6 +1991,23 @@ int rm_host_hook_add_addr(RmMod *mod, uint32_t addr, int phase, int priority, in
     return hook_add_common(mod, addr, 0, NULL, phase, priority, fn_ref, flags, 0, NULL, NULL, 0, NULL, out_handle);
 }
 
+uint32_t rm_host_style_query(uint32_t actor) {
+    return gu_actor_style(guest_current(), actor);
+}
+
+// Bind once, during registration. Filtering is opt-in and never makes a REPLACE
+// composable. Only an owner may narrow its own function hook.
+int rm_host_style_filter(RmMod *mod, int handle, uint32_t style_id, uint32_t actor_arg) {
+    RmHook *hk = mod && handle > 0 && handle <= H->nhooks ? H->hooks[handle-1] : NULL;
+    if (!hk || mod->active || !hk->active || hk->mod != mod || hk->phase == RM_HOOK_REPLACE ||
+        style_id < 10 || style_id > 65535 || actor_arg > 3 || hk->style_filter) {
+        set_error("style_filter: during init only, expected owned, unfiltered BEFORE/AROUND/AFTER hook, style 10..65535 and actor r0..r3");
+        return -1;
+    }
+    hk->style_filter = (style_id << 2) | actor_arg;
+    return 0;
+}
+
 int rm_host_hook_remove(RmMod *mod, int handle) {
     if (handle < 1 || handle > H->nhooks) { set_error("invalid hook handle"); return -1; }
     RmHook *hk = H->hooks[handle - 1];
@@ -3423,13 +3441,34 @@ void runtime_mod_hook_enter(Cpu *c, uint32_t addr) {
     RmHook **all = __builtin_alloca((total ? total : 1) * sizeof *all);
     RmHook **lists[3] = {all, all + counts[0], all + counts[0] + counts[1]};
     int fill[3] = {0, 0, 0};
+    bool filtered = false;
     for (int i = 0; i < H->nhooks; i++) {
         RmHook *hk = H->hooks[i];
         if (!hook_eligible(hk, addr, is_apply, apply_pending)) continue;
+        filtered |= hk->style_filter != 0;
         if (hk->phase == RM_HOOK_BEFORE) lists[0][fill[0]++] = hk;
         else if (hk->phase == RM_HOOK_AROUND) lists[1][fill[1]++] = hk;
         else if (hk->phase == RM_HOOK_AFTER) lists[2][fill[2]++] = hk;
         else if (hk->phase == RM_HOOK_REPLACE && !call.replace) call.replace = hk;
+    }
+    if (filtered) {
+        // Querying GU can re-enter RM and register hooks. Filter the completed
+        // snapshot in place. Use entry arguments even for AFTER callbacks.
+        uint32_t styles[4] = {UINT32_MAX, UINT32_MAX, UINT32_MAX, UINT32_MAX};
+        for (int phase = 0; phase < 3; phase++) {
+            int kept = 0;
+            for (int i = 0; i < fill[phase]; i++) {
+                RmHook *hk = lists[phase][i];
+                if (hk->style_filter) {
+                    if (!hk->mod->style_hooks_ready) continue;
+                    unsigned arg = hk->style_filter & 3;
+                    if (styles[arg] == UINT32_MAX) styles[arg] = gu_actor_style(c, rargs[arg]);
+                    if (styles[arg] != (hk->style_filter >> 2)) continue;
+                }
+                lists[phase][kept++] = hk;
+            }
+            counts[phase] = kept;
+        }
     }
     if (counts[0] > 1) qsort(lists[0], counts[0], sizeof(RmHook *), cmp_before);
     if (counts[1] > 1) qsort(lists[1], counts[1], sizeof(RmHook *), cmp_before);
@@ -5978,8 +6017,10 @@ int rm_host_register_controller(RmMod *m, const RmControllerV1 *s) {
     return 0;
 }
 
-static void activate_controller(RmMod *m) {
-    if (!m->controller.version || mod_skip(m) || m->rollback_done) return;
+static void activate_content_callbacks(RmMod *m) {
+    if (mod_skip(m) || m->rollback_done) return;
+    m->style_hooks_ready = true;
+    if (!m->controller.version) return;
     m->controller_ready = true;
     if (m->controller_panel) H->panels[m->controller_panel - 1]->active = 1;
 }
@@ -6331,6 +6372,14 @@ static int n_hook_add_addr(const RmHostApi *api, uint32_t addr, int phase, int p
     if (addr >= HLE_BASE || !dispatch_lookup(addr)) { set_error("hook address %08x is not a recompiled function entry", addr); return -1; }
     return hook_add_common(m, addr, 0, NULL, phase, priority, 0, flags, 1, (void *)fn, user, 0, NULL, out_handle);
 }
+RM_NATIVE_EXPORT int rm_native_style_query_v1(const RmHostApi *api, uint32_t actor) {
+    return native_api_mod(api) ? (int)rm_host_style_query(actor) : 0;
+}
+
+RM_NATIVE_EXPORT int rm_native_style_filter_v1(const RmHostApi *api, int handle, uint32_t style_id, uint32_t actor_arg) {
+    return rm_host_style_filter(native_api_mod(api), handle, style_id, actor_arg);
+}
+
 static int n_hook_remove(const RmHostApi *api, int handle) {
     RmMod *m = native_api_mod(api);
     return m ? rm_host_hook_remove(m, handle) : -1;
@@ -8222,7 +8271,7 @@ void runtime_mods_content_drain(struct Cpu *cpu, uint32_t (*send)(struct Cpu *, 
                 if (!rc && think) m->monster_ready = true;
                 if (rc && j) LOG("[rm] %s: batch %u rejected; %u earlier batches remain registered\n", m->id, j+1, j);
             }
-            if (!rc) activate_controller(m);
+            if (!rc) activate_content_callbacks(m);
             if (k) {
                 k->batch_rc = rc;
                 atomic_store(&k->batch, !send ? BATCH_UNAVAILABLE : rc ? BATCH_REJECTED : BATCH_REGISTERED);
@@ -8270,7 +8319,7 @@ void runtime_mods_init(const char *port_version) {
     H->plans = NULL;
     for (int i = 0; i < H->nmods; ++i) {
         RmMod *m = H->mods[i];
-        if (m->active && !m->batch_count) activate_controller(m);
+        if (m->active && !m->batch_count) activate_content_callbacks(m);
         if (m->active && m->batch_count) {
             RmKnown *k = known_find(m->id);
             if (k) atomic_store(&k->batch, BATCH_PENDING);

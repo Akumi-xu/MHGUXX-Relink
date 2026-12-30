@@ -105,6 +105,7 @@ RM_EXPORT("rmod_init") int rmod_init(void) {
     if (rm_guest_read_bytes(rm_point_addr(RM_STR("game.hit")), gb, 4) != 0) return 19;
     int th = rm_hook_add(RM_STR("game.update"), RM_BEFORE, 0, RM_STR("on_nop"), 0);
     if (rm_registration_error_v1(0, 0) != 0) return 50;
+    if (rm_style_query_v1(0) || rm_style_filter_v1(th, 59271, 0) || !rm_style_filter_v1(th, 59272, 0)) return 70;
     if (th < 1 || rm_hook_remove(th) != 0) return 20;
     int ah = rm_hook_add_addr(0x33C208, RM_BEFORE, 0, RM_STR("on_nop"), 0);
     if (ah < 1 || rm_hook_remove(ah) != 0) return 26;
