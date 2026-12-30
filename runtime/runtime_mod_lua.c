@@ -1517,6 +1517,31 @@ static int l_net_close(lua_State *L) {
     lua_pushboolean(L, 1);
     return 1;
 }
+static int l_quest_party(lua_State *L) {
+    RmQuestPartyV1 s = {.size = sizeof s};
+    int rc = rm_host_quest_party(lua_mod(L), &s);
+    if (rc < 0) return api_err(L, "%s", rm_host_last_error());
+    if (rc > 0) { lua_pushnil(L); return 1; }
+    lua_createtable(L, 0, 5);
+    lua_pushinteger(L, s.quest_id); lua_setfield(L, -2, "quest_id");
+    lua_pushinteger(L, s.local_seat); lua_setfield(L, -2, "local_seat");
+    lua_pushinteger(L, s.connected_mask); lua_setfield(L, -2, "connected_mask");
+    lua_pushinteger(L, s.ready_mask); lua_setfield(L, -2, "ready_mask");
+    lua_createtable(L, 4, 0);
+    for (unsigned i = 0; i < 4; i++) {
+        const RmQuestMemberV1 *m = &s.members[i];
+        lua_createtable(L, 0, 5);
+        lua_pushinteger(L, m->member_id); lua_setfield(L, -2, "member_id");
+        lua_pushinteger(L, m->actor); lua_setfield(L, -2, "actor");
+        lua_pushinteger(L, m->weapon); lua_setfield(L, -2, "weapon");
+        lua_pushinteger(L, m->area); lua_setfield(L, -2, "area");
+        lua_pushboolean(L, m->alive); lua_setfield(L, -2, "alive");
+        lua_rawseti(L, -2, (int)i + 1);
+    }
+    lua_setfield(L, -2, "members");
+    return 1;
+}
+
 static int l_net_ldn_status(lua_State *L) {
     RmNetLdnStatusV1 s = {.size = sizeof s};
     if (rm_host_net_ldn_status(lua_mod(L), &s)) return api_err(L, "%s", rm_host_last_error());
@@ -2770,6 +2795,7 @@ static void open_libs(lua_State *L, const char *mod_dir) {
         {"net_recvfrom", l_net_recvfrom},
         {"net_close", l_net_close},
         {"net_resolve", l_net_resolve},
+        {"quest_party", l_quest_party},
         {"net_ldn_status", l_net_ldn_status},
         {"net_ldn_open", l_net_ldn_open},
         {"net_ldn_send", l_net_ldn_send},

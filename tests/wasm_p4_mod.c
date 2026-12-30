@@ -1,6 +1,7 @@
 // P4.3 WASM parity probe: input / keybind / TCP+UDP / HUD panel via rm_* imports.
 #include "rmod_wasm.h"
 #include "mod_ldn_status.h"
+#include "mod_quest_party.h"
 #define S(x) (x), (int)(sizeof(x) - 1)
 
 typedef struct { double x, y, dx, dy; unsigned int buttons; int inside; } MouseOut;
@@ -39,6 +40,14 @@ RM_EXPORT("on_frame") void on_frame(int kind) {
     if (kind != 1 || g_done) return;
     if (rm_hud_circle(5, 6, 7, 0x12345678) != -1) return;
     g_done = 1;
+    RmQuestPartyV1 party = {.size = sizeof party - 1, .quest_id = 7};
+    if (rm_quest_party_v1(0) != -1 || rm_quest_party_v1((void *)0xfffffffcu) != -1 ||
+        rm_quest_party_v1((void *)((char *)&party + 1)) != -1 ||
+        rm_quest_party_v1(&party) != -1 || party.quest_id != 7) return;
+    party.size = sizeof party;
+    if (rm_quest_party_v1(&party) || party.quest_id != 12345 || party.local_seat != 2 ||
+        party.connected_mask != 15 || party.ready_mask != 15 || party.members[0].area != 4 ||
+        party.members[2].member_id != 102 || !party.members[2].actor || party.members[3].alive) return;
     RmNetLdnStatusV1 status = {.size = sizeof status - 1, .connected = 9};
     if (rm_net_ldn_status_v1(0) != -1 ||
         rm_net_ldn_status_v1((void *)0xfffffffcu) != -1 ||

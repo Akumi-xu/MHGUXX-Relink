@@ -118,10 +118,14 @@ static void on_page(const RmHostApi *api, void *user) {
     api->ui_text(api, ok ? "native page" : "panel focus failed");
 }
 
+static int (*quest_party)(const RmHostApi *, RmQuestPartyV1 *);
 static void on_frame(const RmHostApi *api, void *user, const char *name, double dt) {
     (void)user; (void)name; (void)dt;
     if (g_frame_done) return;
     g_frame_done = 1;
+    RmQuestPartyV1 party = {.size = sizeof party};
+    if (quest_party(api, &party) || party.quest_id != 12345 || party.local_seat != 2 ||
+        party.ready_mask != 15 || party.members[2].member_id != 102 || party.members[3].alive) return;
     char key[64] = "";
     int kp = api->input_key_pressed(api, key, (int)sizeof key);
     float x = 0, y = 0, dx = 0, dy = 0; uint32_t btn = 0; int inside = 0;
@@ -261,6 +265,14 @@ RM_NATIVE_EXPORT int rmod_init(const RmHostApi *api) {
 #else
     const RmNativeNetLdnV1 *(*get_ldn)(void) = (const RmNativeNetLdnV1 *(*)(void))dlsym(RTLD_DEFAULT, RM_NATIVE_NET_LDN_V1_NAME);
 #endif
+    typedef int (*PartyFn)(const RmHostApi *, RmQuestPartyV1 *);
+#ifdef _WIN32
+    quest_party = (PartyFn)GetProcAddress(GetModuleHandleW(NULL), RM_NATIVE_QUEST_PARTY_V1_NAME);
+#else
+    quest_party = (PartyFn)dlsym(RTLD_DEFAULT, RM_NATIVE_QUEST_PARTY_V1_NAME);
+#endif
+    RmQuestPartyV1 snapshot = {.size = sizeof snapshot, .quest_id = 7};
+    if (!quest_party || quest_party(api, &snapshot) != -1 || snapshot.quest_id != 7) return __LINE__;
     typedef int (*StatusFn)(const RmHostApi *, RmNetLdnStatusV1 *);
 #ifdef _WIN32
     StatusFn status = (StatusFn)GetProcAddress(GetModuleHandleW(NULL), RM_NATIVE_NET_LDN_STATUS_V1_NAME);
