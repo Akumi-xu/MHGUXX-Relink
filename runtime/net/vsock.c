@@ -148,6 +148,13 @@ static void send_tcp(VSock *s, int kind, const void *data, uint32_t len) {  // (
 
 // ---- from the network
 void vsock_deliver(const VPacket *p, const void *data, uint32_t len) {
+    // B4-min handshake: every UDP datagram to 47360 belongs to the runtime handshake (reserved port). Consumed before
+    // the XTH sidecars, the B-entry native quarantine and every game/mod socket, so HELLO exchange keeps working while
+    // a joining player's native protocol is quarantined; the game never sees this port and returns no error to it.
+    if (p->proto == VPROTO_UDP && p->dst_port == RM_HANDSHAKE_UDP_PORT) {
+        handshake_udp_received(p->src_ip, data, len);
+        return;
+    }
     // XTH mid-quest join sidecar (UDP 47322) and the retired trial protocol are consumed before any game socket;
     // while a joining player's native protocol is quarantined, nothing else reaches its sockets either.
     if (quest_live_join_receive(p, data, len)) return;

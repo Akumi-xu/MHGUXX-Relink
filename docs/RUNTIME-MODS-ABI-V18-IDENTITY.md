@@ -1,6 +1,6 @@
 # Runtime Mods ABI V18：内容身份规则与机器可读诊断（B1.2b 已实现）
 
-- 状态：**B1.2b 身份映射已实现（2026-12-31，Linux 无头/CI；真实游戏、Windows、Android、联机未实机）**：逻辑键声明、`runtime_mods/.identity/mapping.json`、`mapping_version`/`digest`/`content_hash`、预留（`id`+`legacy_ids`）、逻辑键冲突（`RM_CONFLICT_IDENTITY`）与兼容性报告 `identity` 扩展；不改公共 ABI/API/导出（仍 v18 1016 B、v17 992 B、69 项导出）。**仍未实现**：effects owner 计数/失败回滚（B1.2b/U32 follow-up）、B4-min 握手（`handshake:null`）、B2 格式 v2/U28b/U29、B4 完整握手；`legacy_ids` 迁移/孤儿清理/跨端合并/回滚工具均未做（见 §2.2/§7）。U28a（8 个 catalog-only kind host 侧 u32）与 B1.2 报告 schema 2 已先行合入；B1.1 已交付 v18 表、能力查询、生命周期/就绪、环境查询、manifest 能力协商。证据：[B1.2b 身份映射](evidence/2026-12-31-abi-v18-b12-identity.md)、[B1.2 报告](evidence/2026-12-31-abi-v18-b12-report.md)、[U28a](evidence/2026-12-31-u28a-content32.md)、[B1.1](evidence/2026-12-31-abi-v18-b1.md)。
+- 状态：**B1.2b 身份映射已实现（2026-12-31，Linux 无头/CI；真实游戏、Windows、Android、联机未实机）**：逻辑键声明、`runtime_mods/.identity/mapping.json`、`mapping_version`/`digest`/`content_hash`、预留（`id`+`legacy_ids`）、逻辑键冲突（`RM_CONFLICT_IDENTITY`）与兼容性报告 `identity` 扩展；不改公共 ABI/API/导出（仍 v18 1016 B、v17 992 B、69 项导出）。**B4-min 接线 Slice 1（2026-12-31）** 已把映射版本/digest 前 16 字节经 `runtime_mods_identity_snapshot()` 接入 HELLO 与 `handshake.peers[]`（不可用→version 0 + 全零 digest；映射语义不变），并输出 `compatibility.json.handshake` 对象（未初始化/关闭后仍 `null`）；QUERY/ANSWER 判定/门禁/UX 与 T14 双实例未做，**B4-min 门禁未达成**。**仍未实现**：effects owner 计数/失败回滚（B1.2b/U32 follow-up）、QUERY/ANSWER 与门禁/UX、B2 格式 v2/U28b/U29、B4 完整握手；`legacy_ids` 迁移/孤儿清理/跨端合并/回滚工具均未做（见 §2.2/§7）。U28a（8 个 catalog-only kind host 侧 u32）与 B1.2 报告 schema 2 已先行合入；B1.1 已交付 v18 表、能力查询、生命周期/就绪、环境查询、manifest 能力协商。证据：[B1.2b 身份映射](evidence/2026-12-31-abi-v18-b12-identity.md)、[B1.2 报告](evidence/2026-12-31-abi-v18-b12-report.md)、[B4-min 核心](evidence/2026-12-31-abi-v18-b4min-core.md)、[B4-min 接线 Slice 1](evidence/2026-12-31-abi-v18-b4min-wiring.md)、[U28a](evidence/2026-12-31-u28a-content32.md)、[B1.1](evidence/2026-12-31-abi-v18-b1.md)。
 - 依据：issue [#85](https://github.com/MHRelink/MHGUXX-Relink/issues/85) 评论（Akumi-xu、XiaoWoNiubBo、slamacraft、CDD0321，2026-12-31）与维护者 B1 设计回复；[B1 RFC](RUNTIME-MODS-ABI-V18-RFC.md)、[握手门禁](RUNTIME-MODS-ABI-V18-HANDSHAKE.md)、[注册表上限评估](evidence/2026-12-30-registry-limits.md)、[兼容性报告](RUNTIME-MODS-COMPAT.md)。
 - 基线：`5cbe6218`（U28a 合并后 master；含 B1.1、B1.2 报告 schema 2、U28a）；B1.2b 在 `feat/abi-v18-b12-identity`。源码行号会漂移，以符号为准。
 
@@ -165,7 +165,7 @@
 | `identity` | `mapping_version`、`digest`、`implemented`、`entries`（映射 entries + 未被映射覆盖的活动 unkeyed claims）、`conflicts`（numeric + identity）、`unresolved: []` | **B1.2b 已实现**（见下） |
 | `resources` | `effects_owners: []`、`guest_blocks`、`ldn_sockets: []`、`claims`、`instances`、`stage_hooks`、`content_batches` | **B1.2 静态子集**；`effects_owners`/`ldn_sockets` 待后续；`claims` 始终是活动 claim 数（映射 entries 可多于 claims） |
 | `formats` | `{content:1, wid:2}`（静态当前值，非格式 v2 能力信号） | **B1.2 仅静态当前值**；save/icon/迁移/回滚摘要属 B2 |
-| `handshake` | `null` | B4-min 未实现 |
+| `handshake` | `null`（未初始化/关闭后）或 `{enabled, protocol:1, instance, peers[], stats}`；`peers[]` 含各 HELLO 对端的 `mapping_version`/`mapping_digest`（32 hex）、`abi`、`formats`、`lag_comp`、`age_ms`；禁用时 `enabled:false`+空 peers | **B4-min 接线 Slice 1 已实现**（HELLO 传输/开关/报告；QUERY/ANSWER 的 `verdict/missing/conflicts` 未实现；T14 未做；B4-min 门禁未达成） |
 
 `identity`（B1.2b 已实现）：
 - `mapping_version`：加载的映射版本；映射不可用或空映射为 `0`。
@@ -207,7 +207,13 @@ Schema 2 示例（节选，当前已实现输出；示意包含映射 entry、un
     "unresolved": []
   },
   "resources": {"effects_owners": [], "guest_blocks": 0, "ldn_sockets": [], "claims": 2, "instances": 0, "stage_hooks": 0, "content_batches": 0},
-  "formats": {"content": 1, "wid": 2}, "handshake": null
+  "formats": {"content": 1, "wid": 2}, "handshake": {
+    "enabled": true, "protocol": 1, "instance": "0x1111111111111111",
+    "peers": [{"ip": "10.0.0.242", "instance": "0x2222222222222222", "mapping_version": 1,
+               "mapping_digest": "4f53cda18c2baa0c0354bb5f9a3ecbe5", "abi_actual": 18, "abi_min": 13, "abi_max": 18,
+               "formats": {"content": 1, "wid": 2, "save": 3, "icon": 8}, "lag_comp": "on", "age_ms": 500}],
+    "stats": {"hello_tx": 1, "hello_rx": 1, "drops": 0, "malformed": 0}
+  }
 }
 ```
 
@@ -218,8 +224,8 @@ Schema 2 示例（节选，当前已实现输出；示意包含映射 entry、un
 {"kind":"identity","earlier":"ident-b","owner":"ident-b","type":"item","id":3543,"class":"identity","key":"ident-b/item/other","owners":["ident-b"]}
 ```
 
-- **消费者**：`MHGUXX-Mod-Compatibility` 用 `modules`/`identity`/`hooks` 做跨版本/双加载顺序/主客端比对，并关联登记库规则（报告里的“同址注册/写冲突/登记库阻断”含义不同，见 COMPAT）；RM-Tools 用 `host/modules/hook_order/resources` 做诊断/展示/校验，不依赖未导出字段。**B1.2b 起 `identity` 的 `key`/`aliases`/`content_hash`/`digest`/`mapping_version`/`status`/`conflicts` 可用于跨端映射与内容一致性比对**；但 B1.2b 自身不做跨端合并/握手（B4-min 未实现），`content_hash` 只覆盖 meta 原始字节（不含资源/定义文件/版本；见 §7）。报告仍为本地显式导出、不上传；`identity` 的键/别名/摘要可分享，路径/日志/存档/字节不出现；`handshake.peers` 的 IP 默认脱敏或省略。
-- **范围与状态**：**B1.2 报告部分（已实现）** = `host`/`modules` 扩展（不含 dependencies/error/rolled_back/mapped）/`hook_order`/`resources` 静态子集/`identity`/`formats` 静态当前值/`handshake:null`。**B1.2b（已实现）** = 逻辑键/映射/`mapping_version`/`digest`/`content_hash`/预留/`status`/identity 冲突/`identity` 完整视图/顶层 identity 行；**未实现** = `identity.mapped`、`unresolved` 语义、effects owner 计数/回滚、B4-min 握手（`handshake`）、B2 `formats`。schema 只在破坏性变更时递增；新增可选字段保持 2。
+- **消费者**：`MHGUXX-Mod-Compatibility` 用 `modules`/`identity`/`hooks` 做跨版本/双加载顺序/主客端比对，并关联登记库规则（报告里的“同址注册/写冲突/登记库阻断”含义不同，见 COMPAT）；RM-Tools 用 `host/modules/hook_order/resources` 做诊断/展示/校验，不依赖未导出字段。**B1.2b 起 `identity` 的 `key`/`aliases`/`content_hash`/`digest`/`mapping_version`/`status`/`conflicts` 可用于跨端映射与内容一致性比对**；但 B1.2b 自身不做跨端合并/握手，`content_hash` 只覆盖 meta 原始字节（不含资源/定义文件/版本；见 §7）。**B4-min 接线 Slice 1** 起 `handshake.peers[]` 的 `mapping_version`/`mapping_digest` 可用于对比两端映射差异；但 QUERY/ANSWER 判定/门禁/UX 未实现，`handshake` 不含 `verdict/missing/conflicts`，不表示兼容判定。报告仍为本地显式导出、不上传；`identity` 的键/别名/摘要可分享，路径/日志/存档/字节不出现；**`handshake.peers[].ip` 目前是明文虚拟 IPv4、`instance` 为随机会话值**（非账号/非真实身份），公开分享前请复核；是否默认脱敏/省略仍是开放问题。
+- **范围与状态**：**B1.2 报告部分（已实现）** = `host`/`modules` 扩展（不含 dependencies/error/rolled_back/mapped）/`hook_order`/`resources` 静态子集/`identity`/`formats` 静态当前值。**B1.2b（已实现）** = 逻辑键/映射/`mapping_version`/`digest`/`content_hash`/预留/`status`/identity 冲突/`identity` 完整视图/顶层 identity 行。**B4-min 接线 Slice 1（已实现）** = `handshake` 对象（未初始化/关闭后 `null`；禁用 `enabled:false`+空 peers；HELLO peer 行含映射/格式/ABI/lag/age；stats）。**未实现** = `identity.mapped`、`unresolved` 语义、effects owner 计数/回滚、QUERY/ANSWER 判定/门禁/UX（`handshake` 的 `mapping`/`quest`/`verdict`/`missing`/`conflicts`）、T14 双实例、B2 `formats`。schema 只在破坏性变更时递增；新增可选字段保持 2。
 
 ## 5. 验证/失败矩阵（当前实现状态）
 
@@ -233,16 +239,17 @@ Schema 2 示例（节选，当前已实现输出；示意包含映射 entry、un
 | 迁移/回滚（mapping + 存档） | 映射保存失败时原子回滚（旧文件保留、内存/版本恢复）；跨版本备份/迁移/存档回滚未实现 | **B1.2b 无头覆盖**（J1 创建失败、J2 更新失败回滚）；迁移/备份/回滚工具与 B2 存档未实现 |
 | 宽度边界（0x10000、0xffff 哨兵、>0xffff catalog-only、guest 类 >0xffff） | U28a 已实现：catalog-only 8 类可接收 `0x10000..0xffffffff` 且不截断（`0xffff` 仍是合法显式/旧号）；guest 类仍拒绝 >0xffff / icon >255；映射 entry 的 id/legacy 也按 kind 范围严格校验 | U28a 已由 Linux 无头验证；B1.2b 映射加载范围校验；U28b 待办 |
 | 映射文件损坏/摘要不符/重复/越界/非法别名/越界 kind 等 | 映射 unavailable（文件不改写、日志 `[rm] identity: ...`）；unkeyed claim/meta 照常；keyed meta 失败 `identity: mapping unavailable: ...`；报告 `implemented:false`/`mapping_version:0`/`digest:""`/entries 仅 unkeyed/numeric 冲突 | **B1.2b 无头覆盖**（I1 损坏 JSON、I2 digest 不符、I3 重复 (kind,id)、I4 重复 key；非法声明 E）；其它校验项代码覆盖，未逐项单测 |
-| 同号异物/单端缺地图/仅表现不同/旧端混房 | 握手给出 BLOCK/DEGRADE/OK；旧端不收到 v2 | **未实现**（B4-min；[握手门禁](RUNTIME-MODS-ABI-V18-HANDSHAKE.md)） |
+| 同号异物/单端缺地图/仅表现不同/旧端混房 | 握手给出 BLOCK/DEGRADE/OK；旧端不收到 v2 | **未实现**（B4-min 核心离线判定已实现；Slice 1 仅接 HELLO 传输/开关/报告；门禁/UX 与 T14 待做；[握手门禁](RUNTIME-MODS-ABI-V18-HANDSHAKE.md)） |
 | 混合实机（三种眠鸟地图 78、司银龙两形态、太刀/盾斧/双刀/斩斧、RP5 Android ARM64） | 队列/柜台/出发/结算/回城/清理与内容归属正确 | 未实机（Akumi-xu；B2/B4 实机） |
 | 特效 owner（A 取得 owner 后失败、B 继续播放、最后客户端退出排空） | 按 owner 撤回 A、B 不受影响；未完整回滚不换 ABI；报告 `resources.effects_owners` 可见 | **未实现**（CDD；B1.2b/U32 follow-up；Linux 无 effects 构建） |
 
-**当前状态（2026-12-31）**：B1.1 已合入；B1.2 报告 schema 2、U28a 已合入；**B1.2b 身份映射已在本分支实现并由 `test_identity_mapping` 无头覆盖**（Linux；仅离线）。**未实现**：`legacy_ids` 自动创建/迁移、换号/存档迁移/备份回滚、孤儿清理/`unresolved` 引用解析、F1 映射/身份展示、跨端映射合并、effect owner 计数/回滚、B4-min 握手，以及 U28b/U29/B2 格式/宽度的任何改动。真实游戏/Windows/Android/联机仍未实机。
+**当前状态（2026-12-31）**：B1.1 已合入；B1.2 报告 schema 2、U28a 已合入；**B1.2b 身份映射已在本分支实现并由 `test_identity_mapping` 无头覆盖**（Linux；仅离线）；**B4-min 接线 Slice 1** 已把映射版本/digest 快照接入 HELLO 与 `compatibility.json.handshake` 对象（`runtime_mods_identity_snapshot`；无头覆盖 `test_compat_report_handshake` 与 `test-handshake-host`）。**未实现**：`legacy_ids` 自动创建/迁移、换号/存档迁移/备份回滚、孤儿清理/`unresolved` 引用解析、F1 映射/身份展示、跨端映射合并、effect owner 计数/回滚、QUERY/ANSWER 门禁/UX、T14 双实例，以及 U28b/U29/B2 格式/宽度的任何改动。真实游戏/Windows/Android/联机仍未实机；**B4-min 门禁未达成，B2 格式 v2 仍禁用**。
 
 ## 6. 阶段记录（历史与 B1.2b 更新）
 
 - **B1.1 明确不实现（历史）**：逻辑键 API/`mapping.json`/预留/冲突新类/报告 schema 2；不改 `RmClaim`/`RmInstance`/`content_kind` 宽度（U28a 由独立 PR 交付）；不实现 U28b/U29/`WID3`/存档新版本/迁移回滚/握手。
-- **B1.2 报告部分（2026-12-31，PR #89）**：只做 `compatibility.json` schema 2 诊断输出（`host`/`modules` 扩展/`hook_order`/`identity` unkeyed/`resources` 静态子集/`formats` 静态值/`handshake:null`）；不改变数字 ID/first-claim-wins/mapping。
+- **B1.2 报告部分（2026-12-31，PR #89）**：只做 `compatibility.json` schema 2 诊断输出（`host`/`modules` 扩展/`hook_order`/`identity` unkeyed/`resources` 静态子集/`formats` 静态值/`handshake:null`）；不改变数字 ID/first-claim-wins/mapping。（后续 **B4-min 接线 Slice 1** 把 `handshake` 从 `null` 扩展为运行时对象/未初始化 `null`，并接入映射版本/digest 快照；见上文与 [HANDSHAKE](RUNTIME-MODS-ABI-V18-HANDSHAKE.md) §5.4。）
+- **B4-min 接线 Slice 1（2026-12-31，`feat/abi-v18-b4min-wiring`）**：`runtime_mods_identity_snapshot()`（`sha256:<32hex>` 前 16 B；不可用→version 0+全零；不改变映射语义/文件）经 `runtime/net/handshake.c` 进入 HELLO 与 `compatibility.json.handshake.peers[].mapping_version/mapping_digest`；仅 Linux 无头/假传输；QUERY/ANSWER 判定、门禁/UX、T14 双实例未做，B4-min 门禁未达成。
 - **U28a（2026-12-31，PR #90）**：8 个 catalog-only kind host 侧 u32；`RmClaim.id`/`RmInstance.content_id` → `uint32_t`；`0x0006 content32.catalog` = 1/1/0。
 - **B1.2b（2026-12-31，本分支）**：实现 §2 全部契约 + §4 报告完整 `identity` + 顶层 identity/预留冲突行；新增 `runtime/runtime_mod_identity.h`/`runtime_mod_identity.inc`，接入 `runtime_mod.c`（claim/meta/init/shutdown）、`runtime_mod_report.inc`、`runtime_mod.h`（`RM_CONFLICT_IDENTITY = 7`）、`tests/test_runtime_mod.c`（`test_identity_mapping`）、`Makefile`（`runtime_mod.o` 依赖 + 测试/bench 链接 `updater/sha256.o`）。**不改** ABI/导出/API、`mhgu.lua`、guest/存档/网络、U28a 宽度。effects owner、B4-min、B2、F1 展示、迁移/清理工具仍待后续。
 
@@ -256,7 +263,7 @@ Schema 2 示例（节选，当前已实现输出；示意包含映射 entry、un
 6. **U28a 能力信号（已定/已实现）**：`0x0006 content32.catalog` = 1/1/0；`0x0003` 保留 U28b；`rmod_check` 已把 `0x0006` 记为 v1；`rmod_check` 仍不静态校验 `content_id` 数值范围，也不静态校验 `logical_key`（运行时校验）。
 7. **U28b 触发与设计**：未定/延后；`WID3`、`mAttr` 新编码、`style_id`/`weapon_piece` 同步、存档迁移/回滚与旧端拒写策略待 B2 设计。
 8. **U29**：未定；`mhgu_register_icon_v2` vs `WPN10`；`icon16` 能力何时置 1。
-9. **报告**：已定并实现：`identity` 逻辑键/映射版本/digest/content_hash/status/conflicts、顶层 identity 行与预留冲突行；`identity.mapped`（模块级映射摘要）仍未实现；`unresolved` 恒 `[]`；F1 是否直接展示身份/映射未做；`formats`/`handshake` 仍待 B2/B4-min。
+9. **报告**：已定并实现：`identity` 逻辑键/映射版本/digest/content_hash/status/conflicts、顶层 identity 行与预留冲突行；`identity.mapped`（模块级映射摘要）仍未实现；`unresolved` 恒 `[]`；F1 是否直接展示身份/映射未做；`handshake` 已由 Slice 1 输出 HELLO/peer 映射快照（未初始化/关闭后 `null`）；`formats` 的 save/icon/迁移摘要仍待 B2；`handshake` 的 `verdict/missing/conflicts` 与 peer IP 脱敏仍待 QUERY/ANSWER/后续。
 10. **旧内容/旧档**：未定：未提供 key 的已发布内容如何补 key 而不改号（B1.2b 不自动派生 key）；`legacy_ids` 手工/工具预置；已存在 `.v2.bak` 的迁移链；多人共享存档/多机映射不同步的恢复流程（无跨端合并）。
 
 ## 8. 参考

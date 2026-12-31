@@ -7,8 +7,13 @@
 //      registration + reason + identity count, hook_order, identity (unkeyed claims + numeric conflicts),
 //      resources (static subset), formats (static current formats), handshake: null. Every schema-1 key
 //      keeps its name, order and meaning.
+// B4-min wiring slice 1 (2026-12-31): handshake is null while no host is bound (headless/unit reports and after
+// handshake_shutdown); otherwise it is the deterministic host object from mod_handshake_host.c (enabled false with
+// empty peers when MHGU_RM_HANDSHAKE=0, or enabled true with fresh HELLO peers). Schema stays 2 (additive value only).
 // Text policy: mod-supplied strings are limited to validated machine tokens (report_token / content notes).
 // No paths, logs, settings, user data, free-form error text, raw bytes or absolute addresses are written.
+#include "mod_handshake_host.h"
+
 typedef struct RmContentNote {
     uint32_t kind, id;
     char bank[64];
@@ -802,6 +807,21 @@ static void report_resources(FILE *f, const ReportIdentity *id) {
             H->nguest_blocks, (unsigned)id->nclaims, H->ninstances, stage_hook_count(), pending);
 }
 
+// B4-min handshake section (schema 2 additive; deterministic). Uses the process-wide report binding from
+// mod_handshake_host.c: null while no host is initialized (headless/unit tests and after handshake_shutdown),
+// otherwise the host object (enabled:false/peers:[] when MHGU_RM_HANDSHAKE=0, or enabled:true with fresh HELLO
+// peers). The bound lock callbacks make the snapshot consistent with the adapter's tick/receive mutex.
+static bool report_handshake(FILE *f) {
+    char json[RM_HS_HOST_REPORT_MAX];
+    size_t n = rm_hs_host_report_json(json, sizeof json);
+    if (n >= sizeof json) {
+        fputs("null", f);
+        return false;
+    }
+    fputs(json, f);
+    return true;
+}
+
 static int export_compat_report(void) {
     if (!H->initialized || !H->active || H->shutting_down) return 0;
     char dest[PATH_MAX], tmp[PATH_MAX];
@@ -829,7 +849,9 @@ static int export_compat_report(void) {
     ok = report_hook_order(f) && ok;
     report_identity(f, &identity);
     report_resources(f, &identity);
-    fputs(",\n\"formats\":{\"content\":1,\"wid\":2},\n\"handshake\":null\n}\n", f);
+    fputs(",\n\"formats\":{\"content\":1,\"wid\":2},\n\"handshake\":", f);
+    ok = report_handshake(f) && ok;
+    fputs("\n}\n", f);
     report_identity_free(&identity);
     if (ferror(f)) ok = false;
     if (fclose(f) || !ok || rm_replace_file(tmp, dest)) {

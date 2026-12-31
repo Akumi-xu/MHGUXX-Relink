@@ -2,6 +2,7 @@
 #ifndef MHGU_RUNTIME_MOD_H
 #define MHGU_RUNTIME_MOD_H
 
+#include <stdbool.h>
 #include <stddef.h>
 #include <stdint.h>
 
@@ -149,6 +150,14 @@ int rm_nvn_draw_get(RmNvnDrawInfo *out);  // 1 when a draw was seen; out->genera
 #define RM_NVN_DRAW_RING 16
 int rm_nvn_draws(RmNvnDrawInfo *out, int max);  // newest-first ring copy; returns count (0..min(max,16))
 void rm_nvn_draw_clear(void);
+
+// B4-min handshake identity snapshot (host-side, read-only; mapping semantics unchanged): copy the current B1.2b
+// mapping version and the first 16 bytes of the mapping digest ("sha256:" + 32 lowercase hex, e.g. the empty
+// mapping digest sha256:4f53cda18c2baa0c0354bb5f9a3ecbe5 -> 4f53cda18c2baa0c0354bb5f9a3ecbe5). When the mapping
+// layer is unavailable (or the stored digest is malformed): *out_available = false, version 0 and an all-zero
+// digest; the values are safe to put on the wire (HELLO advertises version 0 + zero digest for "unavailable").
+// Output pointers may be NULL. Safe to call before runtime_mods_init (returns unavailable) and from any thread.
+void runtime_mods_identity_snapshot(uint32_t *out_version, uint8_t out_digest[16], bool *out_available);
 
 // Introspection for tests/logs.
 int runtime_mods_loaded_count(void);

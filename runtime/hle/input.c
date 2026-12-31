@@ -82,6 +82,7 @@ static void fill_state(Cpu *c) {
     hpscale_tick();  // (the hub host's [Monster HP] settings to the others)
     latejoin_tick(c);  // (a quest joined after its host departed: runtime/hle/latejoin.c)
     hitsync_tick();  // (multiplayer: tells the others this game reports its hunter's hits)
+    handshake_tick();  // (B4-min handshake HELLO keepalive/changes: runtime/net/handshake.c; no-op offline/disabled)
     chat_tick(c);  // (a line typed after "/": sent as a shoutout is, runtime/hle/chat.c)
     villagehub_tick(c);  // (the Village quest text bundle held at the Hub / Pub, let go when leaving: villagehub.c)
     presence_tick(c);  // (Discord Rich Presence, once a second: runtime/hle/presence.c)

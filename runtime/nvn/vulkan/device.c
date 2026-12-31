@@ -26,6 +26,7 @@ void vk_scene_present(void);  // exec.c
 #include "../../platform/ohos_perf.h"
 #endif
 #include "../../engine_module.h"
+#include "../../net/net.h"
 #include "../../hud_touch.h"
 #include "../../overlay.h"
 #include "../../romfs.h"
@@ -1570,6 +1571,7 @@ static void exit_handler(void) {
         }
         pipeline_cache_save();
     }
+    handshake_shutdown();  // (close the B4-min handshake's virtual UDP socket; a later report formats handshake:null)
     runtime_mods_shutdown();  // (close Lua states, clear RM hook bits; before the engine modules)
     engine_modules_shutdown();  // (its own atexit handler was registered before this one, so it would never run)
     fflush(stdout);

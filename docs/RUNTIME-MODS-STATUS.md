@@ -6,7 +6,7 @@
 > [`RUNTIME-MODS-GUIDE.md`](RUNTIME-MODS-GUIDE.md)，路线图见 [`RUNTIME-MODS-ROADMAP.md`](RUNTIME-MODS-ROADMAP.md)，
 > 实机证据见 [`evidence/README.md`](evidence/README.md)。
 
-> **2026-12-31 最新（V18 B4-min 核心，纯协议库 + 离线测试；未接线）**：冻结 wire format/离线判定/peer-ANSWER 缓存状态机已落地（`runtime/mod_handshake.{h,c}`、`tests/test_handshake.c` 1380 checks、`make test-handshake` 接入 `make ci`）；**未接入 LDN/UDP/游戏/UI/报告，T14 未做，B4-min 门禁未达成**；`handshake` 仍 `null`、ABI/导出（69）不变。详见下文「V18 B4-min 最小握手核心」节与 [证据](evidence/2026-12-31-abi-v18-b4min-core.md)。
+> **2026-12-31 最新（V18 B4-min 接线 Slice 1，`feat/abi-v18-b4min-wiring`；HELLO UDP 47360 + 开关 + `compatibility.json.handshake`）**：HELLO 已接入 LDN 虚拟网络 UDP 47360 广播/端口拦截、`MHGU_RM_HANDSHAKE=0` 开关、游戏线程逐帧 tick、B1.2b 映射版本/digest 与 LagCompensation 快照；`compatibility.json.handshake` 在运行时宿主初始化后输出对象（禁用 `enabled:false`+空 peers；未初始化/关闭后仍 `null`）；`tests/test_handshake_host.c` 472 checks（`make test-handshake-host` 接入 `make ci`）、`test-runtime-mod` 3247/0 双后端（+77，含 `test_compat_report_handshake`）、leak 3247/0 & skip-WASM 2803/0（0/0）、`make ci` 通过；**QUERY/ANSWER 门禁/UX/F1、T14 双实例/真实联机、F_AUX、`MHGU_RM_HANDSHAKE_LOG`、真实游戏回滚/报告、B2 格式 v2、effects owner 仍未做；B4-min 门禁未达成、B2 格式 v2 仍禁用**；不改 ABI/导出（v18 1016 B、69 项）/claim/identity 语义。详见下文「V18 B4-min 接线 Slice 1」节与 [证据](evidence/2026-12-31-abi-v18-b4min-wiring.md)。
 
 ## 1.1-preview 预览版（2026-12-31，run225）
 
@@ -183,6 +183,44 @@
 - **未实现**：effects owner 计数/回滚（`resources.effects_owners` 恒 `[]`）、映射迁移/`legacy_ids` 自动创建或换号工具、孤儿清理与 `unresolved` 引用解析（恒 `[]`）、F1 身份/映射展示、`identity.mapped`、跨端映射合并/同步、per-mod 版本、多存档目录隔离、映射备份/恢复工具、B4-min 握手（`handshake:null`）、B2 `formats`/格式 v2、U28b/U29。
 - **语义边界**：`content_hash` 只覆盖 `content_meta` 原始字节（不含资源/定义文件/mod 版本）；`mapping_version` 全局单版本；`legacy_ids`/`status` 只来自预置/加载，B1.2b 不自动写；报告有效状态按加载情况计算、不改写文件；未映射内容的数字 ID 首次归属仍受加载顺序/first-claim-wins/自动分配影响；`.identity` 单进程写，无 fsync/掉电/并发启动保证；映射损坏/越界/上限等校验分支仅 I1–I4 有独立用例，其余由代码路径与审核覆盖。
 - **旧行为保持**：无 `logical_key` 的旧/私有/`mhgu` meta 行为不变（unkeyed，不建文件）；v17/v13、ABI、导出、U28a 宽度、guest/存档/网络未动。
+
+## V18 B4-min 接线 Slice 1：HELLO UDP 47360 传输 + 开关 + `compatibility.json.handshake`（2026-12-31，`feat/abi-v18-b4min-wiring`；门禁未达成）
+
+**范围**：issue [#85](https://github.com/MHRelink/MHGUXX-Relink/issues/85) 的 **B4-min 接线 Slice 1**——把纯协议核心（`runtime/mod_handshake.{h,c}`）的 **HELLO** 接到真实 LDN 虚拟网络（UDP 47360 广播/端口拦截）、`MHGU_RM_HANDSHAKE=0` 开关、游戏线程逐帧 tick、B1.2b 身份/格式/LagCompensation 快照与 `compatibility.json.handshake` 对象。基线：`origin/master` `0dc8cedf`（含 B1.1 + B1.2 报告 schema 2 + U28a + B1.2b 身份映射 + B4-min 核心）；分支：`feat/abi-v18-b4min-wiring`。**仅离线/无头验证（Linux 无头 + 纯 C 测试；`make ci` 通过）**；**不改 ABI（v18 1016 B、v17 992 B）/导出（仍 69 项）/claim/identity 映射语义/`rm_native_*`/Lua/WASM 入口/游戏行为**。**QUERY/ANSWER 门禁/UX/F1、T14 双实例/真实联机、F_AUX、`MHGU_RM_HANDSHAKE_LOG`、真实游戏回滚/报告、B2 格式 v2、effects owner 未做；B4-min 门禁未达成、B2 格式 v2 仍不得启用。** 依据：[HANDSHAKE](RUNTIME-MODS-ABI-V18-HANDSHAKE.md) §3.1/§3.3/§5.4/§7.1/§8.1、[COMPAT](RUNTIME-MODS-COMPAT.md)、[IDENTITY](RUNTIME-MODS-ABI-V18-IDENTITY.md) §4、API §11.7/§11.9；证据 [`evidence/2026-12-31-abi-v18-b4min-wiring.md`](evidence/2026-12-31-abi-v18-b4min-wiring.md)。
+
+**交付**：
+
+- **纯宿主层** `runtime/mod_handshake_host.{h,c}`：`RmHsHost`（核心 `RmHsState` + 开关/实例/格式/ABI/发送快照/限速日志时钟/计数）；所有外部效果经 `RmHsHostOps` 注入（`net_up`/`own_ip`/`now_ms`/`send_broadcast`/可选 `log`/`identity`/`lag_comp`）；HELLO 构造/编码/发送节奏（首 tick、每 2000 ms、映射/格式/本机 ip/lag/ABI 变化立即重发）、离线清 peer、发送失败下一 tick 重试、接收经核心 `rm_hs_state_ingest`、限速日志（5 s）、报告 JSON 格式化 + `rm_hs_host_report_bind()`/`rm_hs_host_report_json()`（未绑定→`null`）；无 OS/网络/文件/环境/时钟读取、无堆分配；C99 严格编译。
+- **适配层** `runtime/net/handshake.c`（API 声明在 `runtime/net/net.h`）：`getenv("MHGU_RM_HANDSHAKE")` + `rm_hs_enabled_from_env`（仅精确 `"0"` 关闭；启动读一次）；`ldn_net_up`/`ldn_own_ip`；`plat_now_ns` 毫秒；`runtime_mods_identity_snapshot`；`config_runtime_ready`/`config_live_lag_compensation`（未就绪→unknown，不写 TLV）；`vsock_host_open_udp(RM_HANDSHAKE_UDP_PORT)`/`sendto(...,0xFFFFFFFF,47360)`/`close`；进程随机实例（`plat_now_ns`/pid/own_ip/地址/`arc4random` + splitmix64；非零、不落盘）；递归互斥锁（广播回送同步重入接收）；日志 `[rm] handshake: …`。
+- **接收/接线**：`vsock_deliver` 最前拦截 `VPROTO_UDP && dst_port==47360` → `handshake_udp_received()` 并 return（先于 XTH sidecar/`quest_B_entry_blocks_native()`/游戏 socket；游戏不感知）；`main.c` 在 `runtime_mods_init` 后 `handshake_init()`；`hle/input.c::fill_state` 每帧 `handshake_tick()`（同 `hitsync_tick`）；`nvn/vulkan/device.c::exit_handler` 在 `runtime_mods_shutdown` 前 `handshake_shutdown()`；无新线程。
+- **HELLO 字段**：`instance` 如上；`ip=ldn_own_ip()`；`mapping_version`/`mapping_digest`=B1.2b 快照（`sha256:<32hex>` 前 16 B；不可用→version 0 + 全零 digest）；`abi=18/13/18`；`content_fmt=1, wid_ver=2, save_ver=3, icon_bits=8`；`supports_v2=false`、header flags bit0=**0**（B2 关闭）；`LAG_COMP` TLV on/off/unknown。
+- **身份快照** `runtime_mods_identity_snapshot()`（`runtime/runtime_mod.h` 内部声明，非 ABI/导出；实现 `runtime/runtime_mod_identity.inc`）：`identity_mu` 下读映射版本 + 解析 digest 前 16 B；不可用/未初始化/关闭后→available=false、version 0、全零 digest；空映射→version 0、digest `4f53cda18c2baa0c0354bb5f9a3ecbe5`；不改变映射语义/文件/版本。
+- **报告**（`runtime/runtime_mod_report.inc`）：`handshake` 由恒 `null` 改为加法取值：未绑定/未初始化/`handshake_shutdown()` 后→`null`（现有 headless `test-runtime-mod` 断言保持）；运行时宿主初始化后→`{"enabled":bool,"protocol":1,"instance":"0x<16hex>","peers":[{"ip":"a.b.c.d","instance":"0x<16hex>","mapping_version":N,"mapping_digest":"<32hex>","abi_actual":18,"abi_min":13,"abi_max":18,"formats":{"content":1,"wid":2,"save":3,"icon":8},"lag_comp":"on|off|unknown","age_ms":N}],"stats":{"hello_tx":N,"hello_rx":N,"drops":N,"malformed":N}}`；禁用→`enabled:false`、`peers:[]`；`peers` 仅 TTL 5 s 内、按数值 IP 升序（并列 instance 升序）；`age_ms` 为导出时 `now-now_seen`（回退按 0）；`drops`=全部被拒入站（disabled/self/限速/畸形/伪造/stale/离线，含 `malformed`）；`malformed`=畸形/未知 type/超长；合法 QUERY 被核心计数并忽略（不计 `drops`）；不写路径/句柄/原始字节；**不含**本地映射/quest/verdict/missing/conflicts（QUERY/ANSWER 未实现，不伪造）；`peers[].ip` 为明文虚拟 IPv4（脱敏策略未定）。schema 仍 2。
+- **测试**：`tests/test_handshake_host.c`（`make test-handshake-host`，严格 `-std=c99 -O2 -g -Wall -Wextra -Werror`，只链接 `mod_handshake_host.c`+`mod_handshake.c`；假 ops/时钟/发送/日志/身份）：开关（仅精确 `"0"`；禁用报告/入站）、禁用无发送、离线无发送/入站丢弃/清 peer、HELLO 节奏 0/2000/4000 ms、映射 version/digest/可用性/格式/本机 ip/lag 变化立即重发、2 peer 报告精确 JSON/排序/age/TTL 5 s（边界 4999/5000 ms）、重复/变更/换实例/迁 ip、自 ip 回送/自 instance/伪造、畸形/超长/未知 type/未知 TLV 跳过/QUERY 忽略、限速 16 burst/8 per s（124/125 ms、畸形扣 token、self 不扣）、发送失败重试+限速日志、在线 ip 变化清 peer、离线清 peer/恢复、满 4 淘汰、报告 `null`/对象/禁用/绑定锁/测量/截断、身份不可用归一化、实例 0→1、格式 setter 校验、关闭后 no-op；**472 checks**。`tests/test_runtime_mod.c::test_compat_report_handshake`（+77）：`runtime_mods_identity_snapshot` 未初始化/空映射/关闭后；未绑定→`handshake:null`；绑定假宿主+1 peer→精确对象+严格 JSON 合法+重复导出逐字节一致；解绑→`null`；禁用→`enabled:false`+空 peers。
+- **构建/文档**：`Makefile` `test-handshake-host` 接入 `make ci`；`test-runtime-mod`/`bench-runtime-mod` 链接 `mod_handshake_host.c`+`mod_handshake.c`；HANDSHAKE（状态/§3.1/§3.3/§5.1–5.4/§6/§7/§7.1/§8.1/§9/§10）、COMPAT（`handshake` 节/消费者/限制）、IDENTITY（§4/状态）、API（顶部/§11.7/§11.8/§11.9）、RFC/ROADMAP/README/docs README/evidence README、本 STATUS、新证据。
+
+**本机验证（Linux 无头，`O=obj`，`TMPDIR=$PWD/.work/tmp`；精确输出见 [`evidence/2026-12-31-abi-v18-b4min-wiring.md`](evidence/2026-12-31-abi-v18-b4min-wiring.md)）**：
+
+| 检查 | 结果 |
+| --- | --- |
+| `make test-handshake` | 通过：`handshake: 1380 checks, 0 failures` / `OK`（核心未改） |
+| `make test-handshake-host` | 通过：`handshake-host: 472 checks, 0 failures`（严格 C99；valgrind `0 errors`、`0 bytes in 0 blocks`、1 alloc/1 free 4,096 B） |
+| `make test-runtime-mod`（LuaJIT / Lua54） | 通过：各 **3247 checks, 0 failures**（基线 3170，**+77**；`test_compat_report_handshake` 全过；现有 `handshake:null` 断言保持） |
+| `make leak-runtime-mod`（valgrind） | 通过：正常 **3247/0**；skip-WASM **2803/0**（基线 2726，+77）；valgrind `ERROR SUMMARY: 0 errors from 0 contexts`、definitely/indirectly/possibly lost **0** |
+| `make ci` | 通过（`CI_EXIT=0`）：native-abi、test-handshake 1380/0、**test-handshake-host 472/0**、layering、license-bundle、docs-links **124/0**、audio-pack、rmod-sdk、effects、xianjue-fx、sdk-helpers、test-runtime-mod LuaJIT+Lua54 各 3247/0、mod-shaders、touch-buttons、settings-locale、roomkind |
+| `make -j12`（主运行时） | 通过：`build/mhguxx-relink` 链接成功（cargo GU/cloud 与 WAMR 缓存因绝对路径重建；修改的 runtime/rt 对象按新源码重建；无新增告警；**未运行真实游戏**） |
+| `python3 tools/check_docs_links.py` / `git diff --check` | 通过：`docs-links: 124 files, 0 broken`；`git diff --check` 无输出 |
+
+**诚实边界/未做（不宣称完成）**：
+
+- **未实机/未联机**：仅 Linux 无头 + 假 ops/假发送；真实 UDP 广播、真实 LDN 双实例（T14）、Windows/Android/OHOS、Ryu/room crossplay、原生 LDN hub、旧端混房、真实广播回送/伪造/重放压力均未验证；`make -j12` 只验证编译链接，未启动游戏。
+- **QUERY/ANSWER 未实现**：不发送 QUERY、不回 ANSWER、不判定/不拦任务/无 F1/无超时重试/无 `to_hub`/无中途加入/无换区重聚清缓存；`handshake` 没有 `verdict/missing/conflicts`；收到 QUERY 仅 `query_rx++` 并限速记日志；合法 QUERY 不计 `drops`。
+- **B-entry 隔离**：接收拦截在隔离门之前；但 `ldn_send` 隔离门仍只放行 47321/47322 → 隔离期本机 HELLO 出站被抑制（mid-join 后续处理）。
+- **端口/开关/日志**：47360 写死保留（全部目的 47360 UDP 被握手消费；同端口游戏/mod 套接字收不到；`rm.net_ldn_open(47360)` 被遮蔽）；`MHGU_RM_HANDSHAKE` 启动读一次、无 ini/运行时切换；无 `MHGU_RM_HANDSHAKE_LOG` 明细；真实回滚演练未做。
+- **报告隐私**：`peers[].ip` 明文虚拟 IPv4、`instance` 随机会话值、`mapping_digest` 映射摘要；报告本地显式导出、不上传；公开分享前复核；脱敏未定。
+- **身份/格式**：映射不可用→HELLO 0/全零 digest（无可用位）；B2 格式 v2 仍未实现/未启用（`content_fmt=1`、flags bit0=0）；`formats` 顶层仍 `{content:1,wid:2}`；`handshake` 的 peer `formats` 为 1/2/3/8 能力上界。
+- **门禁**：HANDSHAKE §1 五条门禁未全部满足（QUERY/ANSWER/UX、T14、真实回滚/旧端混房未做）；**B4-min 门禁未达成，B2 格式 v2 仍不得启用**；不宣称可联机/已实机/稳定。
+- **平台/CI**：仅 Linux 无头；Windows/Android/OHOS 未编译未运行；GitHub Actions 当前禁用，无远端 checks。
 
 ## 联机任务队员快照
 

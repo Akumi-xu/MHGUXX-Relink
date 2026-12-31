@@ -1328,3 +1328,45 @@ done:
     pthread_mutex_unlock(&identity_mu);
     return rc;
 }
+
+// ---- B4-min handshake identity snapshot ----------------------------------------------------------------------------
+// Read-only view of the mapping version/digest for HELLO. Kept in the identity layer so the mapping remains the single
+// source of truth; it never modifies the mapping, entries or file. The 16-byte digest is the first 16 bytes of the
+// SHA-256 hex string stored in "sha256:<32 lowercase hex>" (the same 16 bytes already shortened for mapping.json).
+// Unavailable mapping (or a malformed stored digest) yields available=false with version 0 + all-zero digest.
+static int identity_hexval(char c) {
+    if (c >= '0' && c <= '9') return c - '0';
+    if (c >= 'a' && c <= 'f') return c - 'a' + 10;
+    return -1;
+}
+
+void runtime_mods_identity_snapshot(uint32_t *out_version, uint8_t out_digest[16], bool *out_available) {
+    uint32_t ver = 0;
+    uint8_t dig[16] = {0};
+    bool avail = false;
+    pthread_mutex_lock(&identity_mu);
+    if (H->identity_ok && identity_hash_ok(H->identity_digest)) {
+        uint8_t tmp[16];
+        int ok = 1;
+        for (int i = 0; i < 16; i++) {
+            int hi = identity_hexval(H->identity_digest[7 + 2 * i]);
+            int lo = identity_hexval(H->identity_digest[7 + 2 * i + 1]);
+            if (hi < 0 || lo < 0) {
+                ok = 0;
+                break;
+            }
+            tmp[i] = (uint8_t)((hi << 4) | lo);
+        }
+        if (ok) {
+            avail = true;
+            memcpy(dig, tmp, sizeof dig);
+            if (H->identity_version < 0) ver = 0;
+            else if ((uint64_t)H->identity_version > 0xffffffffu) ver = 0xffffffffu;
+            else ver = (uint32_t)H->identity_version;
+        }
+    }
+    pthread_mutex_unlock(&identity_mu);
+    if (out_version) *out_version = ver;
+    if (out_digest) memcpy(out_digest, dig, sizeof dig);
+    if (out_available) *out_available = avail;
+}

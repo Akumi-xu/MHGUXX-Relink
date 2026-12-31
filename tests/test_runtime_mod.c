@@ -36,6 +36,7 @@ static int set_env(const char *k, const char *v) { return setenv(k, v, 1); }
 #include "runtime_mod_scene.h"
 #include "nvn/scene_pass.h"
 #include "runtime_mod.h"
+#include "mod_handshake_host.h"
 #include <pthread.h>
 #include "runtime_mod_internal.h"
 #include "runtime_mod_wasm.h"
@@ -4097,6 +4098,162 @@ static void test_compat_report_schema2(void) {
     }
 }
 
+
+// ---- B4-min handshake report wiring (slice 1): bound host -> compatibility.json.handshake ---------------------
+
+typedef struct HsReportFake {
+    uint64_t now_ms;
+    bool net_up;
+    uint32_t own_ip;
+    uint32_t mapping_version;
+    uint8_t mapping_digest[16];
+    bool mapping_available;
+    uint8_t lag_comp;
+    int sent;
+} HsReportFake;
+
+static bool hr_net_up(void *ctx) { return ((HsReportFake *)ctx)->net_up; }
+static uint32_t hr_own_ip(void *ctx) { return ((HsReportFake *)ctx)->own_ip; }
+static uint64_t hr_now_ms(void *ctx) { return ((HsReportFake *)ctx)->now_ms; }
+static bool hr_send(void *ctx, const uint8_t *frame, size_t len) {
+    (void)frame;
+    (void)len;
+    ((HsReportFake *)ctx)->sent++;
+    return true;
+}
+static void hr_identity(void *ctx, uint32_t *out_version, uint8_t out_digest[16], bool *out_available) {
+    HsReportFake *f = (HsReportFake *)ctx;
+    *out_version = f->mapping_version;
+    memcpy(out_digest, f->mapping_digest, 16);
+    *out_available = f->mapping_available;
+}
+static uint8_t hr_lag_comp(void *ctx) { return ((HsReportFake *)ctx)->lag_comp; }
+static const RmHsHostOps HR_OPS = {hr_net_up, hr_own_ip, hr_now_ms, hr_send, NULL, hr_identity, hr_lag_comp};
+
+static void test_compat_report_handshake(void) {
+    printf("\n== compatibility report: handshake object via host report binding (B4-min slice 1) ==\n");
+    const char *ids[] = {"report-good"};
+    HsReportFake f;
+    RmHsHost h;
+    RmHsHostConfig cfg;
+    RmHsHello peer;
+    uint8_t frame[RMHS_MAX_FRAME];
+    char obj[1024], want[1200];
+    uint32_t iv = 99;
+    uint8_t idg[16];
+    bool iav = true;
+    static const uint8_t empty_digest[16] = {0x4f, 0x53, 0xcd, 0xa1, 0x8c, 0x2b, 0xaa, 0x0c,
+                                            0x03, 0x54, 0xbb, 0x5f, 0x9a, 0x3e, 0xcb, 0xe5};
+    int fn;
+
+    /* Identity snapshot helper: unavailable before init, available empty mapping after init, unavailable after stop. */
+    rm_hs_host_report_bind(NULL, NULL, NULL, NULL);
+    runtime_mods_identity_snapshot(&iv, idg, &iav);
+    CHECK(!iav && iv == 0);
+    for (int i = 0; i < 16; i++) CHECK(idg[i] == 0);
+
+    set_env("MHGU_RM_HOOK_STATS", "0");
+    start(ids, 1);
+    runtime_mods_identity_snapshot(&iv, idg, &iav);
+    CHECK(iav && iv == 0);
+    for (int i = 0; i < 16; i++) CHECK(idg[i] == empty_digest[i]);
+
+    /* Unbound (headless/unit default): report keeps handshake:null. */
+    save_report();
+    CHECK(strstr(report_json, "\"formats\":{\"content\":1,\"wid\":2},\n\"handshake\":null\n}") != NULL);
+    CHECK(json_valid(report_json));
+
+    /* Initialised + enabled host with one fresh peer: exact deterministic object in the report. */
+    memset(&f, 0, sizeof f);
+    f.now_ms = 1000;
+    f.net_up = true;
+    f.own_ip = 0x0A0000F1u;
+    f.mapping_version = 7;
+    for (int i = 0; i < 16; i++) f.mapping_digest[i] = (uint8_t)i;
+    f.mapping_available = true;
+    f.lag_comp = RMHS_LAG_ON;
+    memset(&cfg, 0, sizeof cfg);
+    cfg.env_value = "1";
+    cfg.instance = 0x1111111111111111ULL;
+    cfg.abi_actual = RM_HS_HOST_ABI_ACTUAL;
+    cfg.abi_min = RM_HS_HOST_ABI_MIN;
+    cfg.abi_max = RM_HS_HOST_ABI_MAX;
+    cfg.content_fmt = RM_HS_HOST_CONTENT_FMT;
+    cfg.wid_ver = RM_HS_HOST_WID_VER;
+    cfg.save_ver = RM_HS_HOST_SAVE_VER;
+    cfg.icon_bits = RM_HS_HOST_ICON_BITS;
+    CHECK(rm_hs_host_init(&h, &HR_OPS, &f, &cfg) == 0);
+    rm_hs_host_tick(&h);
+    CHECK(f.sent == 1);
+    memset(&peer, 0, sizeof peer);
+    peer.instance = 0x2222222222222222ULL;
+    peer.ip = 0x0A0000F2u;
+    peer.mapping_version = 7;
+    for (int i = 0; i < 16; i++) peer.mapping_digest[i] = (uint8_t)(0x10 + i);
+    peer.abi_actual = 18;
+    peer.abi_min = 13;
+    peer.abi_max = 18;
+    peer.content_fmt = 1;
+    peer.wid_ver = 2;
+    peer.save_ver = 3;
+    peer.icon_bits = 8;
+    peer.supports_v2 = false;
+    peer.lag_comp = RMHS_LAG_ON;
+    fn = rm_hs_encode_hello(frame, sizeof frame, &peer);
+    CHECK(fn > 0);
+    rm_hs_host_receive(&h, peer.ip, frame, (size_t)fn);
+    f.now_ms = 1500; /* peer age 500 at export time */
+    rm_hs_host_report_bind(&h, NULL, NULL, NULL);
+    save_report();
+    CHECK(json_valid(report_json));
+    snprintf(obj, sizeof obj,
+             "{\"enabled\":true,\"protocol\":1,\"instance\":\"0x1111111111111111\",\"peers\":["
+             "{\"ip\":\"10.0.0.242\",\"instance\":\"0x2222222222222222\",\"mapping_version\":7,"
+             "\"mapping_digest\":\"101112131415161718191a1b1c1d1e1f\",\"abi_actual\":18,\"abi_min\":13,"
+             "\"abi_max\":18,\"formats\":{\"content\":1,\"wid\":2,\"save\":3,\"icon\":8},"
+             "\"lag_comp\":\"on\",\"age_ms\":500}],"
+             "\"stats\":{\"hello_tx\":1,\"hello_rx\":1,\"drops\":0,\"malformed\":0}}");
+    snprintf(want, sizeof want, ",\n\"formats\":{\"content\":1,\"wid\":2},\n\"handshake\":%s\n}", obj);
+    CHECK(strstr(report_json, want) != NULL);
+    CHECK(strstr(report_json, "\"schema\":2") != NULL);
+    CHECK(strstr(report_json, "\"handshake\":null") == NULL);
+    /* Repeat export with unchanged state is byte-identical. */
+    memcpy(report_json2, report_json, strlen(report_json) + 1);
+    save_report();
+    CHECK(!strcmp(report_json, report_json2));
+
+    /* Unbinding restores handshake:null (headless/unit report path unchanged). */
+    rm_hs_host_report_bind(NULL, NULL, NULL, NULL);
+    save_report();
+    CHECK(strstr(report_json, "\"formats\":{\"content\":1,\"wid\":2},\n\"handshake\":null\n}") != NULL);
+    CHECK(json_valid(report_json));
+    rm_hs_host_shutdown(&h);
+
+    /* Disabled switch (MHGU_RM_HANDSHAKE=0 model): enabled:false + empty peers, still a handshake object. */
+    memset(&f, 0, sizeof f);
+    f.net_up = true;
+    f.own_ip = 0x0A0000F1u;
+    f.mapping_available = true;
+    cfg.env_value = "0";
+    cfg.instance = 0x000000000000002aULL;
+    CHECK(rm_hs_host_init(&h, &HR_OPS, &f, &cfg) == 0);
+    rm_hs_host_tick(&h);
+    CHECK(f.sent == 0);
+    rm_hs_host_report_bind(&h, NULL, NULL, NULL);
+    save_report();
+    CHECK(json_valid(report_json));
+    snprintf(obj, sizeof obj,
+             "{\"enabled\":false,\"protocol\":1,\"instance\":\"0x000000000000002a\",\"peers\":[],"
+             "\"stats\":{\"hello_tx\":0,\"hello_rx\":0,\"drops\":0,\"malformed\":0}}");
+    snprintf(want, sizeof want, ",\n\"formats\":{\"content\":1,\"wid\":2},\n\"handshake\":%s\n}", obj);
+    CHECK(strstr(report_json, want) != NULL);
+    rm_hs_host_report_bind(NULL, NULL, NULL, NULL);
+    rm_hs_host_shutdown(&h);
+    stop();
+    runtime_mods_identity_snapshot(&iv, idg, &iav);
+    CHECK(!iav && iv == 0);
+    for (int i = 0; i < 16; i++) CHECK(idg[i] == 0);
+}
 
 static void test_native_scene_rim(RmSceneFrame *f) {
     RmSceneVertexV1 v[3] = {0};
@@ -9812,6 +9969,7 @@ int main(int argc, char **argv) {
     test_v18_rollback();
     test_v18_manifest_capabilities();
     test_compat_report_schema2();
+    test_compat_report_handshake();
     test_native_scene();
     test_native_origin();
     test_native();
