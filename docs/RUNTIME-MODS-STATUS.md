@@ -6,6 +6,14 @@
 > [`RUNTIME-MODS-GUIDE.md`](RUNTIME-MODS-GUIDE.md)，路线图见 [`RUNTIME-MODS-ROADMAP.md`](RUNTIME-MODS-ROADMAP.md)，
 > 实机证据见 [`evidence/README.md`](evidence/README.md)。
 
+## 1.1-preview 预览版（2026-12-31，run225）
+
+- **发布**：tag/pre-release **`1.1-preview`**（独立编号第二版；源码 `b225ee2e` + 发布文档提交）；Linux + Android 本机打包；**Windows zip 由组织 Windows 成员另行构建/上传**（发布时未附；`SHA256SUMS-1.1-preview.txt` 先含 Linux+Android；Windows 到位后追加并清理 `1.0-preview`）。
+- **内容**：`1.0-preview` 之后 156 commits——MHXX/MHGU 同入口（MHXX Switch 1.5.1；语音/后台 FPS/更新提示/完整 CJK/云存档/3DS 转换/Streamer/SGSR2/UI 语言/联邦 hub/启动器工具模式）、PR #68–#87、上游同步、Forge 修复、可选 Effekseer（`EFFEKSEER=1` 默认关）。
+- **ABI**：仍 **v17 / 992 B + 67 项导出**（普通构建；`EFFEKSEER=1` 另 18 个可选特效导出）；**V18 B1.1（PR #88）未合入本版**。
+- **验证**：`make ci` 2650×2、docs-links 114/0、`test-gu-content` OK、`test-actions` 2,983,536/0；干净 Linux 构建 + `make dist`（79,799,384 B，sha `88b73ef2…`）；Android debug 签名同 1.0 证书（182,630,645 B，sha `cc5eb450…`，versionCode 1501）。
+- **未验证**：真实游戏、Windows/Android 真机、OHOS、联机/多人、MHXX 实机全流程、Effekseer 启用版对照；Android 为 debug 签名；V18/后续不在本版。证据 [`evidence/p2/run225-1.1-preview-release.txt`](evidence/p2/run225-1.1-preview-release.txt)。
+
 ## 联机任务队员快照
 
 游戏线程可通过 Lua `rm.quest_party()`、WASM `rm_quest_party_v1` 和 Native 可选导出 `rm_native_quest_party_v1` 查询本机席位及四位成员。区分已连接与角色就绪，未取得稳定结果时保留原生行为。详见 [Runtime Mods API](RUNTIME-MODS-API.md) 的「查询当前联机任务的猎人」。合并 #76/#77 后宿主导出检查为 63 项（本 PR 的 `rm_native_quest_party_v1` + #77 的 `rm_native_style_query_v1`/`rm_native_style_filter_v1`），v17 表和原有 LDN 表布局不变。
