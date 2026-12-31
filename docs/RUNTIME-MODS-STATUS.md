@@ -6,7 +6,9 @@
 > [`RUNTIME-MODS-GUIDE.md`](RUNTIME-MODS-GUIDE.md)，路线图见 [`RUNTIME-MODS-ROADMAP.md`](RUNTIME-MODS-ROADMAP.md)，
 > 实机证据见 [`evidence/README.md`](evidence/README.md)。
 
-> **2026-12-31 最新（V18 B4-min 接线 Slice 1，`feat/abi-v18-b4min-wiring`；HELLO UDP 47360 + 开关 + `compatibility.json.handshake`）**：HELLO 已接入 LDN 虚拟网络 UDP 47360 广播/端口拦截、`MHGU_RM_HANDSHAKE=0` 开关、游戏线程逐帧 tick、B1.2b 映射版本/digest 与 LagCompensation 快照；`compatibility.json.handshake` 在运行时宿主初始化后输出对象（禁用 `enabled:false`+空 peers；未初始化/关闭后仍 `null`）；`tests/test_handshake_host.c` 472 checks（`make test-handshake-host` 接入 `make ci`）、`test-runtime-mod` 3247/0 双后端（+77，含 `test_compat_report_handshake`）、leak 3247/0 & skip-WASM 2803/0（0/0）、`make ci` 通过；**QUERY/ANSWER 门禁/UX/F1、T14 双实例/真实联机、F_AUX、`MHGU_RM_HANDSHAKE_LOG`、真实游戏回滚/报告、B2 格式 v2、effects owner 仍未做；B4-min 门禁未达成、B2 格式 v2 仍禁用**；不改 ABI/导出（v18 1016 B、69 项）/claim/identity 语义。详见下文「V18 B4-min 接线 Slice 1」节与 [证据](evidence/2026-12-31-abi-v18-b4min-wiring.md)。
+> **2026-12-31 最新（V18 B4-min 依赖/判定纯模块 Slice 2a，`feat/abi-v18-b4min-deps`；纯 C99 离线）**：`runtime/mod_handshake_deps.{h,c}` 实现 `content_meta` 顶层可选 `"online"` JSON 解析、提供者快照查找、`D`/`F` 构建器、`hit_settlement`、ANSWER 校验、answer-derived 判定与本机自检；`tests/test_handshake_deps.c` 739 checks（`make test-handshake-deps` 接入 `make ci`，valgrind 0/0）；**未接线到宿主/网络/游戏/F1/UX，不改 ABI/导出（v18 1016 B、69 项）/报告/HELLO 接线，`mhgu.lua` 未改；B4-min 门禁未达成、B2 格式 v2 仍关闭**。详见下文「V18 B4-min 依赖/判定纯模块 Slice 2a」节与 [证据](evidence/2026-12-31-abi-v18-b4min-deps.md)。
+>
+> **2026-12-31 之前（V18 B4-min 接线 Slice 1，`feat/abi-v18-b4min-wiring`；HELLO UDP 47360 + 开关 + `compatibility.json.handshake`）**：HELLO 已接入 LDN 虚拟网络 UDP 47360 广播/端口拦截、`MHGU_RM_HANDSHAKE=0` 开关、游戏线程逐帧 tick、B1.2b 映射版本/digest 与 LagCompensation 快照；`compatibility.json.handshake` 在运行时宿主初始化后输出对象（禁用 `enabled:false`+空 peers；未初始化/关闭后仍 `null`）；`tests/test_handshake_host.c` 472 checks（`make test-handshake-host` 接入 `make ci`）、`test-runtime-mod` 3247/0 双后端（+77，含 `test_compat_report_handshake`）、leak 3247/0 & skip-WASM 2803/0（0/0）、`make ci` 通过；**QUERY/ANSWER 门禁/UX/F1、T14 双实例/真实联机、F_AUX、`MHGU_RM_HANDSHAKE_LOG`、真实游戏回滚/报告、B2 格式 v2、effects owner 仍未做；B4-min 门禁未达成、B2 格式 v2 仍禁用**；不改 ABI/导出（v18 1016 B、69 项）/claim/identity 语义。详见下文「V18 B4-min 接线 Slice 1」节与 [证据](evidence/2026-12-31-abi-v18-b4min-wiring.md)。
 
 ## 1.1-preview 预览版（2026-12-31，run225）
 
@@ -221,6 +223,15 @@
 - **身份/格式**：映射不可用→HELLO 0/全零 digest（无可用位）；B2 格式 v2 仍未实现/未启用（`content_fmt=1`、flags bit0=0）；`formats` 顶层仍 `{content:1,wid:2}`；`handshake` 的 peer `formats` 为 1/2/3/8 能力上界。
 - **门禁**：HANDSHAKE §1 五条门禁未全部满足（QUERY/ANSWER/UX、T14、真实回滚/旧端混房未做）；**B4-min 门禁未达成，B2 格式 v2 仍不得启用**；不宣称可联机/已实机/稳定。
 - **平台/CI**：仅 Linux 无头；Windows/Android/OHOS 未编译未运行；GitHub Actions 当前禁用，无远端 checks。
+
+## V18 B4-min 依赖/判定纯模块 Slice 2a：`online` 声明、D/F 构建与 Answer 推导判定（2026-12-31，`feat/abi-v18-b4min-deps`；门禁未达成）
+
+**范围**：基于 `origin/master` `8210426c` 的纯 C99 依赖模型与判定衔接库（`runtime/mod_handshake_deps.{h,c}` + `tests/test_handshake_deps.c` + `Makefile` `test-handshake-deps`）。**仅纯模块与离线测试（Linux 无头）；未接入宿主运行时、网络发送、游戏 hook、F1/UX 或 `mhgu.lua`；不改 ABI/导出（v18 1016 B、69 项）/身份映射/报告/HELLO 接线；B4-min 门禁未达成、B2 格式 v2 仍关闭。** 详见 [HANDSHAKE](RUNTIME-MODS-ABI-V18-HANDSHAKE.md) §4.4 与 [证据](evidence/2026-12-31-abi-v18-b4min-deps.md)。
+
+**交付与验证**：
+
+- `runtime/mod_handshake_deps.{h,c}`：无 OS/网络/文件/时钟/游戏/UI/堆依赖、无全局可变状态，提供 `rm_hs_kind_name`/`rm_hs_kind_from_name`、`rm_hs_online_parse`（`content_meta` 顶层可选 `"online"` JSON 解析，宽容缺失/非 JSON、严格校验已知字段、未知字段跳过）、`rm_hs_provider_lookup`（`guest_id → key → catalog/legacy`，仅 `ACTIVE`）、`rm_hs_build_deps`（确定性规范顺序、task map/species 折叠与去重、保留未解析项、64 上限不截断）、`rm_hs_build_format`（仅合并 `online.formats` 与 `REQUIRED` 提供者）、`rm_hs_online_hit_settlement`、`rm_hs_answer_validate`、`rm_hs_eval_with_answer`（把 ANSWER 逐项 reason 映射为合成 `RmHsPeerDep` 喂给 `rm_hs_eval_peer`，与直接判定表驱动等价）与 `rm_hs_eval_self`。
+- `make test-handshake-deps`：`handshake-deps: 739 checks, 0 failures`（clang `-std=c99 -O2 -g -Wall -Wextra -Werror`）；valgrind `0 errors from 0 contexts`、`0 bytes in 0 blocks`；已纳入 `make ci`（`test-runtime-mod` 3247/0 × 2、`test-handshake` 1380/0、`test-handshake-host` 472/0、`docs-links` 125/0 均通过）。
 
 ## 联机任务队员快照
 

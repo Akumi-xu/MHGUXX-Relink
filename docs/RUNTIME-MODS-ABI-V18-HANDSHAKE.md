@@ -283,6 +283,41 @@ typedef struct RmHsDepV1 {             /* 依赖项（QUERY/ANSWER 共用；提�
 - 同一 `(reason, category, id, key)` 去重（peer 内与聚合跨 peer 都去重）；只有顶层 reason 没有对应项时输出裸 reason 名（如 `advisory`）；聚合只输出 `verdict=` 与 `peers=` 加各 reason 桶。
 - 摘要**不含** IP/instance/路径/用户名/存档/资源；`rm_hs_format_*_summary` 返回 snprintf 风格所需长度（`out==NULL`/`cap==0` 仅测量），`cap` 不足时安全截断并 NUL 结尾；建议缓冲 ≥256 B（大依赖集按返回值定长）。
 
+### 4.4 依赖声明模型、提供者快照与 Answer 推导判定（Slice 2a，2026-12-31，纯模块已实现）
+
+实现：`runtime/mod_handshake_deps.h` + `runtime/mod_handshake_deps.c`（纯 C99，无 OS/网络/文件/时钟/游戏/UI/堆依赖，无全局可变状态）；测试：`tests/test_handshake_deps.c`（`make test-handshake-deps`，739 checks / 0 failures，valgrind 0 errors / 0 leaks）。**本 Slice 仅交付纯数据模型与判定衔接库，未接入宿主运行时、网络发送、游戏 hook、F1/UX 或 `mhgu.lua` 自动生成；B4-min 门禁未达成，B2 格式 v2 仍关闭。**
+
+- **背景**：宿主无法枚举 guest 注册批里的 `quest → map/species` 关系，且 guest ID（quest ≥ 10,000,000、map 28..99、物种 ID）与宿主 catalog ID 是两套命名空间；B1.2b 的 `content_hash` 对原始 `content_meta` 字节做 SHA-256（含本地化 `name`），不能直接当作跨端稳定内容哈希。
+- **`content_meta` 顶层可选 `"online"` 对象**（`rm_hs_online_parse`）：
+  ```json
+  {
+    "online": {
+      "guest_id": 10000101,
+      "version": 3,
+      "hit_settlement": false,
+      "formats": { "content_v2": false, "wid_min": 2, "save_min": 3, "icon_min": 8 },
+      "requires": [
+        { "category": "map", "key": "akumi/map/sleeping-bird", "guest_id": 78, "version": 2, "required": true, "cosmetic": false }
+      ],
+      "provides": [
+        { "category": "behavior", "key": "akumi/proto/host-sync", "version": 4 }
+      ]
+    }
+  }
+  ```
+  - 宽容缺失：非 JSON、截断、尾随、非对象根、> 65536 B、嵌套深度 > 24、或无顶层 `"online"` → `present=false, OK`（按 unkeyed/opaque 处理，不产生假 BLOCK）。
+  - 严格校验已知字段：`"online"` 非对象、重复已知键、`guest_id == 0`、`flags` 越界/冲突（`required` 默认 `true`、`cosmetic` 默认 `false`，互斥）、`behavior` 缺 `key`/`version >= 1` 或带 `guest_id`/`id`/`kind`、非 behavior 缺少 `key`/`guest_id`/`id` 任一、`equipment`/`reward` 带 `id` 缺 `kind`、推导类别与 `kind` 冲突、键非法或 >128 B、>64 `requires`、>32 `provides` → `RMHS_ERR_MALFORMED`（清零 `out`）。未知字段（含嵌套对象/数组）一律忽略以保持前向兼容。
+  - `version_or_hash` 口径（v1）：取显式 `online.version`（或提供者 `version`），缺省 `0`（核心判 `ADVISORY`）；不以原始 meta `content_hash` 判 `SAME_ID_DIFF_CONTENT`。同 id 异键（T8）与缺失（T7）独立于版本号即可 BLOCK。
+- **提供者快照与查找**（`RmHsProvider` / `RmHsProviderSet` / `rm_hs_provider_lookup`）：仅 `RMHS_PROVIDER_ACTIVE` 参与查找（跳过 `DISABLED`/`ORPHAN`）。顺序：① `guest_id`（同类别+匹配 `kind`，跳过 behavior）；② `key`（跨类别命中原样返回给核心判 `MAPPING_CONFLICT`）；③ `catalog_id` / `legacy_ids`（同类别+匹配 `kind`）。返回给核心的 `id` 优先 `guest_id`、否则 `catalog_id`。
+- **D/F 构建与 `hit_settlement`**（`rm_hs_build_deps` / `rm_hs_build_format` / `rm_hs_online_hit_settlement`）：
+  - `D` 按确定性规范顺序输出：`quest 项 → quest requires → implicit map → map requires → implicit species → species requires → behavior → equipment → reward`；类内保持声明顺序。未解析的 requires 原样保留（`diag.unresolved_requires` 计数，不丢弃）；`task.map_id` 与 `task.species[]` 先匹配/补齐未定 id 项，剩余生成隐式必需依赖（重复 `task.species[]` 自动去重）；无提供者时保持 unkeyed `version=0`（opaque → `ADVISORY`）。超过 64 项或 `out_cap` 返回 `RMHS_ERR_BOUNDS`（不截断，`diag.truncated=true`）。
+  - `F` = `online.formats` 与所有 `REQUIRED` 依赖解析到的同类别本地提供者 `formats` 合并（`content_v2` OR、`wid_min`/`save_min`/`icon_min` 取最大；optional/cosmetic 不抬高 `F`）。
+  - `hit_settlement`：显式 `online.hit_settlement` 优先；否则 `D` 含 `SPECIES` 即为真。
+- **Answer 校验、Answer 推导判定与本机自检**（`rm_hs_answer_validate` / `rm_hs_eval_with_answer` / `rm_hs_eval_self`）：
+  - 回答方用 `rm_hs_eval_peer(D, fmt=NULL, lag=off)` + `rm_hs_answer_from_eval()` 生成 ANSWER；请求方先校验回显（verdict/reasons/result_count/category/flags/id/key 及 reason 与 flags/category 合法性，拒绝 `FORMAT_UNSUPPORTED`/`NO_HANDSHAKE`），再把逐项 reason 映射成合成 `RmHsPeerDep` 喂回 `rm_hs_eval_peer`，使冻结规则只实现一次；表驱动测试验证每类 reason 与直接 `rm_hs_eval_peer` 的判决/原因完全一致（含 wire 编解码往返）。
+  - `rm_hs_eval_self` 以本机 HELLO 与本机提供者快照做内容/格式自检（关闭 lag/映射差异 advisory）。
+- **留待 Slice 2b/2c 的开放决策**：`mhgu.lua` 是否透传或自动生成 `online`/`logical_key`（当前未改 `mhgu.lua`，原始 `rm.content_meta` 可直接使用）；跨端稳定内容哈希定义；参与者枚举、出发/中途加入拦截超时与原生 LateJoin 提示策略。
+
 ## 5. 时机、缓存、UX 与诊断（发送/UX 仍为提案；缓存状态机已实现，见 §5.3）
 
 ### 5.1 发送时机与失败 UX（HELLO 已接线；QUERY/ANSWER/UX 仍为提案）
@@ -369,7 +404,7 @@ typedef struct RmHsDepV1 {             /* 依赖项（QUERY/ANSWER 共用；提�
 | T15 | 畸形包/超长/未知版本/伪造来源/高频重放/本机广播回送 | 丢弃或限速；不崩溃、不计 BLOCK；自过滤生效 | 等价覆盖：HELLO/QUERY/ANSWER 逐项畸形（magic/version/type/保留位/保留字/长度不匹配/截断/尾随/TLV 截断或越界/已知 TLV 非法/重复/未知 TLV 跳过/坏 key/超上限/超 1024 B）→ 拒绝或 malformed 丢弃；伪造来源（`hello.ip != from_ip`）→ spoofed；自 ip/自 instance → self；令牌桶 16 burst/8 per s（含 124/125/249/250 ms 边界、畸形包扣 token、限速先于解析）；重复 HELLO 刷新；未知版本/类型不 BLOCK、不改缓存；无堆/无全局（valgrind 0 errors/0 leaks） | **Slice 1 接线层离线**：经 `rm_hs_host_receive` 真入口覆盖零长/短包/坏 magic/版本/未知 type/保留位/保留字/长度不符/截断/超 1024 B/未知 TLV 跳过/自 ip 回送/自 instance/伪造来源/限速（16 burst、124/125 ms、畸形扣 token、self 不扣）/禁用/离线/QUERY 忽略/报告 stats/限速日志；**仍待**：真实 UDP 广播回送、跨机伪造/重放压力与真实日志观测 |
 | T16 | 关闭握手开关 / 回滚 | 退化为 legacy；v2 全部不可用；旧组合不受影响 | 等价覆盖：`rm_hs_enabled_from_env`（仅 `"0"` 关闭）；`eval` `enabled=false` + HELLO → legacy（v1 `OK`+ADVISORY、v2 `BLOCK`+NO_HANDSHAKE、不调用 lookup）；state `enabled=false` → 全部包 `DROP_DISABLED`（不解析/不扣 token/不建 peer）；离线 0 peer `OK` | **Slice 1 接线层已接**：`getenv("MHGU_RM_HANDSHAKE")` + `rm_hs_enabled_from_env`（仅精确 `"0"`；启动时读取一次）；关闭→不开 47360 套接字、不发 HELLO、入站按 disabled 丢弃、报告 `enabled:false`+空 peers；**仍待**：真实游戏回滚演练（关握手→v2 不可用→旧组合正常）、B2 格式 v2 自身独立开关（未实现）、ini/运行时切换 |
 
-**离线测试命令与结果**：`make test-handshake` → 严格 `clang -std=c99 -O2 -g -Wall -Wextra -Werror`（只链接 `runtime/mod_handshake.c`）→ `handshake: 1380 checks, 0 failures` / `OK`；valgrind `--leak-check=full`：`1,380 checks`、`0 errors from 0 contexts`、`0 bytes in 0 blocks`（1 alloc/1 free 为 libc/valgrind 自身）；`git diff --check` 通过。`make test-handshake-host` → 严格 `clang -std=c99 -O2 -g -Wall -Wextra -Werror`（`tests/test_handshake_host.c` + `runtime/mod_handshake_host.c` + `runtime/mod_handshake.c`）→ `handshake-host: 472 checks, 0 failures`，valgrind `--leak-check=full` 0 errors / 0 bytes lost；`test-runtime-mod` 3247 checks（+77，含 `test_compat_report_handshake`）；`make ci` 通过；详见 [B4-min 核心证据](evidence/2026-12-31-abi-v18-b4min-core.md)、[B4-min 接线 Slice 1 证据](evidence/2026-12-31-abi-v18-b4min-wiring.md) 与 [STATUS](RUNTIME-MODS-STATUS.md)。
+**离线测试命令与结果**：`make test-handshake` → 严格 `clang -std=c99 -O2 -g -Wall -Wextra -Werror`（只链接 `runtime/mod_handshake.c`）→ `handshake: 1380 checks, 0 failures` / `OK`；valgrind `--leak-check=full`：`1,380 checks`、`0 errors from 0 contexts`、`0 bytes in 0 blocks`（1 alloc/1 free 为 libc/valgrind 自身）；`git diff --check` 通过。`make test-handshake-host` → 严格 `clang -std=c99 -O2 -g -Wall -Wextra -Werror`（`tests/test_handshake_host.c` + `runtime/mod_handshake_host.c` + `runtime/mod_handshake.c`）→ `handshake-host: 472 checks, 0 failures`，valgrind `--leak-check=full` 0 errors / 0 bytes lost；`make test-handshake-deps` → 严格 `clang -std=c99 -O2 -g -Wall -Wextra -Werror`（`tests/test_handshake_deps.c` + `runtime/mod_handshake_deps.c` + `runtime/mod_handshake.c`）→ `handshake-deps: 739 checks, 0 failures`，valgrind `--leak-check=full` 0 errors / 0 bytes lost；`test-runtime-mod` 3247 checks（+77，含 `test_compat_report_handshake`）；`make ci` 通过；详见 [B4-min 核心证据](evidence/2026-12-31-abi-v18-b4min-core.md)、[B4-min 接线 Slice 1 证据](evidence/2026-12-31-abi-v18-b4min-wiring.md)、[B4-min 依赖纯模块 Slice 2a 证据](evidence/2026-12-31-abi-v18-b4min-deps.md) 与 [STATUS](RUNTIME-MODS-STATUS.md)。
 
 ### 7.1 接线 Slice 1 离线覆盖（`tests/test_handshake_host.c`，472 checks；`test-runtime-mod` 报告用例）
 
@@ -392,12 +427,13 @@ typedef struct RmHsDepV1 {             /* 依赖项（QUERY/ANSWER 共用；提�
 
 - **自动化（实现时）**：假 LDN 传输的 `HELLO/QUERY/ANSWER` 状态机、超时/缓存/聚合、格式门、未知 TLV/版本、限速；`compatibility.json` handshake 节、日志/开关；CI 夹具不依赖真实网络。
 - **实机/联机（当前均未做，V18 无实测）**：slamacraft — Windows 双实例（旧/新混房、单端停用、跨武器观察、换区重聚、退房清理、客机上报与两端 HP 核对；GS 4100；可借 #76 队员快照、#78 TX/RX 统计定位）；Akumi-xu — Windows 隔离混装与四组联机用例（旧端混房、单端缺地图、同号异物、仅表现不同）、三种眠鸟地图 78、司银龙两形态、RP5 Android ARM64；CDD0321 — Windows 普通版 vs 启用版、旧插件、Effekseer vs 原生刀光不阻断、特效 owner 回收；维护者 — 协议/宿主实现、测试夹具、文档与矩阵。
-### 8.1 当前实现状态（2026-12-31，B4-min 核心 + 接线 Slice 1）
+### 8.1 当前实现状态（2026-12-31，B4-min 核心 + 接线 Slice 1 + 依赖/判定纯模块 Slice 2a）
 
-- **已交付（核心离线 + Slice 1 接线离线/无头；均未实机）**：
+- **已交付（核心离线 + Slice 1 接线离线/无头 + Slice 2a 依赖纯模块离线；均未实机）**：
   - **核心**：`runtime/mod_handshake.h` + `runtime/mod_handshake.c`（纯 C99 协议库：冻结 wire format、HELLO/QUERY/ANSWER 编解码、`rm_hs_eval*` 判定与聚合、摘要、`rm_hs_deps_digest`、peer/pending/ANSWER 缓存、限速、自过滤/伪造过滤、开关解析）；`tests/test_handshake.c`（1380 checks）与 `make test-handshake`（接入 `make ci`）。
   - **接线 Slice 1（HELLO 传输/开关/报告）**：`runtime/mod_handshake_host.h/.c`（纯宿主层，回调注入，C99，无 OS/网络/heap）、`runtime/net/handshake.c`（适配层：`MHGU_RM_HANDSHAKE`、LDN 状态、`plat_now_ns`、B1.2b 身份快照、`config_live_lag_compensation`、虚拟 UDP 47360 套接字、端口拦截、递归锁、日志）、`vsock.c` 端口拦截、`main.c`/`hle/input.c`/`nvn/vulkan/device.c` 初始化/tick/关闭接线、`runtime_mods_identity_snapshot()`（`runtime_mod.h` + `runtime_mod_identity.inc`）、`runtime_mod_report.inc` 的 `handshake` 对象（未初始化/关闭后仍 `null`）；`tests/test_handshake_host.c`（472 checks，`make test-handshake-host` 接入 `make ci`）与 `test-runtime-mod` 的 `test_compat_report_handshake`（+77 checks）。
-  - 证据 [2026-12-31-abi-v18-b4min-core.md](evidence/2026-12-31-abi-v18-b4min-core.md)、[2026-12-31-abi-v18-b4min-wiring.md](evidence/2026-12-31-abi-v18-b4min-wiring.md)；口径 §3.3/§4.1/§5.3/§5.4。
+  - **依赖/判定纯模块 Slice 2a**：`runtime/mod_handshake_deps.h/.c`（纯 C99：`content_meta` 顶层可选 `"online"` JSON 解析、提供者快照查找、`D`/`F` 构建器、`hit_settlement` 辅助、ANSWER 校验、answer-derived 判定与本机自检）；`tests/test_handshake_deps.c`（739 checks，`make test-handshake-deps` 接入 `make ci`，valgrind 0/0）。**未接线**到运行时宿主/网络/游戏 hook/F1/UX，未改 `mhgu.lua`。
+  - 证据 [2026-12-31-abi-v18-b4min-core.md](evidence/2026-12-31-abi-v18-b4min-core.md)、[2026-12-31-abi-v18-b4min-wiring.md](evidence/2026-12-31-abi-v18-b4min-wiring.md)、[2026-12-31-abi-v18-b4min-deps.md](evidence/2026-12-31-abi-v18-b4min-deps.md)；口径 §3.3/§4.1/§4.4/§5.3/§5.4。
 - **未实现/仍待（不宣称完成）**：
   1. **QUERY/ANSWER 与门禁/UX**：QUERY 发送/重试/超时、收到 QUERY 生成 ANSWER、收 ANSWER 缓存/聚合、任务依赖 D 的解析来源（quest/species/map/behavior/equipment/reward）、F 的推导、F1/确认/出发前阻断/降级提示、`to_ip` 路由、中途加入 `need_resolved` 回填、换区/重聚/重开清缓存；
   2. **传输后续**：F_AUX 可选路径、`MHGU_RM_HANDSHAKE_LOG=1` 明细日志、B-entry 隔离期 HELLO 出站（`ldn_send` 隔离门当前抑制 47360；接收拦截已生效）、47360 配置化/端口冲突策略、真实 `vsock/ldn` 双实例投递验证；
@@ -425,4 +461,5 @@ B1.1 不实现本协议的任何部分：没有握手报文/端口/缓存/开关
 - [注册表上限评估](evidence/2026-12-30-registry-limits.md)、[加载器依赖/诊断](evidence/2026-12-30-loader-deps-diagnostics.md)（U31 阻塞点）
 - [B4-min 核心交付证据](evidence/2026-12-31-abi-v18-b4min-core.md)（wire format/判定/状态机/测试/限制）；源码 `runtime/mod_handshake.h`、`runtime/mod_handshake.c`、`tests/test_handshake.c`
 - [B4-min 接线 Slice 1 证据](evidence/2026-12-31-abi-v18-b4min-wiring.md)（HELLO UDP 47360 传输/开关/报告/测试/限制）；源码 `runtime/mod_handshake_host.h/.c`、`runtime/net/handshake.c`、`runtime/net/vsock.c`（47360 拦截）、`runtime/runtime_mod_report.inc`、`runtime/runtime_mod_identity.inc`、`tests/test_handshake_host.c`
+- [B4-min 依赖/判定纯模块 Slice 2a 证据](evidence/2026-12-31-abi-v18-b4min-deps.md)（`online` 声明解析/提供者查找/D 与 F 构建/answer-derived 判定/自检）；源码 `runtime/mod_handshake_deps.h/.c`、`tests/test_handshake_deps.c`
 - issue [#85](https://github.com/MHRelink/MHGUXX-Relink/issues/85)
