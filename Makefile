@@ -525,7 +525,7 @@ ifeq ($(PLATFORM),windows)
 test-runtime-mod: private RTFLAGS += -Wl,--stack,8388608
 endif
 .PHONY: test-runtime-mod
-test-runtime-mod: test-runtime-pcm $(LIB_STAMPS) $(RM_LUA_OBJS) $(RM_WASM_OBJS)
+test-runtime-mod: test-runtime-pcm $(LIB_STAMPS) $(RM_LUA_OBJS) $(RM_WASM_OBJS) $(O)/updater/sha256.o
 	@rm -rf $(O)/runtime-mod-test/mods && mkdir -p $(O)/runtime-mod-test/mods/native-test $(O)/runtime-mod-test/mods/native-p4 $(O)/runtime-mod-test/mods/native-weapon $(O)/runtime-mod-test/mods/native-hit $(O)/runtime-mod-test/mods/native-content $(O)/runtime-mod-test/mods/v18
 	@for mode in 13 17 113 117 118 18 218 318 418 119; do \
 	    case $$mode in \
@@ -585,7 +585,7 @@ ifeq ($(RM_WASM),1)
 	$(CC) --target=wasm32 -O2 -nostdlib -Isdk/runtime-mod/wasm -Wl,--no-entry -Wl,--export=rmod_init -Wl,--export=on_settle -Iruntime tests/wasm_hit_mod.c -o $(O)/runtime-mod-test/mods/wasm-hit/mod.wasm
 	@if [ -n "$(WAMRC)" ] && [ -x "$(WAMRC)" ]; then mkdir -p $(O)/runtime-mod-test/mods/wasm-aot && cp $(O)/runtime-mod-test/mods/wasm-test/mod.wasm $(O)/runtime-mod-test/mods/wasm-aot/mod.wasm && "$(WAMRC)" -o $(O)/runtime-mod-test/mods/wasm-aot/mod.aot $(O)/runtime-mod-test/mods/wasm-aot/mod.wasm >/dev/null; echo "wasm-aot built with $(WAMRC)"; else echo "WAMRC not found: AOT test skipped"; fi
 endif
-	$(CC) $(RTFLAGS) $(RM_LUA_DEF) $(RM_LUA_INC) $(RM_WASM_DEF) $(WAMR_INC) -Iruntime tests/test_runtime_mod.c runtime/runtime_mod.c runtime/runtime_mod_pcm.c runtime/runtime_mod_gameplay.c runtime/runtime_mod_lua.c runtime/runtime_mod_wasm.c runtime/runtime_mod_ui.c runtime/runtime_mod_net.c runtime/runtime_mod_proxy.c runtime/touch_buttons.c runtime/touch_track.c runtime/log.c $(RM_LUA_OBJS) $(RM_WASM_OBJS) $(if $(filter 1,$(RM_WASM)),-lstdc++) $(if $(filter windows,$(PLATFORM)),-lws2_32 -lbcrypt,-ldl) -lm -pthread $(if $(filter windows,$(PLATFORM)),,-rdynamic) -o $(O)/runtime-mod-test/test-runtime-mod$(if $(filter windows,$(PLATFORM)),.exe)
+	$(CC) $(RTFLAGS) $(RM_LUA_DEF) $(RM_LUA_INC) $(RM_WASM_DEF) $(WAMR_INC) -Iruntime tests/test_runtime_mod.c runtime/runtime_mod.c runtime/runtime_mod_pcm.c runtime/runtime_mod_gameplay.c runtime/runtime_mod_lua.c runtime/runtime_mod_wasm.c runtime/runtime_mod_ui.c runtime/runtime_mod_net.c runtime/runtime_mod_proxy.c runtime/touch_buttons.c runtime/touch_track.c runtime/log.c $(RM_LUA_OBJS) $(RM_WASM_OBJS) $(O)/updater/sha256.o $(if $(filter 1,$(RM_WASM)),-lstdc++) $(if $(filter windows,$(PLATFORM)),-lws2_32 -lbcrypt,-ldl) -lm -pthread $(if $(filter windows,$(PLATFORM)),,-rdynamic) -o $(O)/runtime-mod-test/test-runtime-mod$(if $(filter windows,$(PLATFORM)),.exe)
 	$(O)/runtime-mod-test/test-runtime-mod$(if $(filter windows,$(PLATFORM)),.exe) $(O)/runtime-mod-test/mods
 
 # Hook-chain latency benchmark (host-only stubs; Lua + native chains). Not a Forge hook benchmark.
@@ -600,10 +600,10 @@ leak-runtime-mod: test-runtime-mod
 	RM_TEST_SKIP_WASM=1 valgrind --leak-check=summary --show-leak-kinds=definite --errors-for-leak-kinds=definite --error-exitcode=1 $(O)/runtime-mod-test/test-runtime-mod $(O)/runtime-mod-test/mods
 
 .PHONY: bench-runtime-mod
-bench-runtime-mod: $(LIB_STAMPS) $(RM_LUA_OBJS) $(RM_WASM_OBJS)
+bench-runtime-mod: $(LIB_STAMPS) $(RM_LUA_OBJS) $(RM_WASM_OBJS) $(O)/updater/sha256.o
 	@rm -rf $(O)/runtime-mod-test/benchmods && mkdir -p $(O)/runtime-mod-test/benchmods/bench-native
 	$(CC) -O2 -g -fPIC -shared -Iruntime tests/native_bench_mod.c -o $(O)/runtime-mod-test/benchmods/bench-native/native-bench.so
-	$(CC) $(RTFLAGS) $(RM_LUA_DEF) $(RM_LUA_INC) $(RM_WASM_DEF) $(WAMR_INC) -Iruntime tests/bench_runtime_mod.c runtime/runtime_mod.c runtime/runtime_mod_pcm.c runtime/runtime_mod_gameplay.c runtime/runtime_mod_lua.c runtime/runtime_mod_wasm.c runtime/runtime_mod_ui.c runtime/runtime_mod_net.c runtime/runtime_mod_proxy.c runtime/touch_buttons.c runtime/touch_track.c runtime/log.c $(RM_LUA_OBJS) $(RM_WASM_OBJS) $(if $(filter 1,$(RM_WASM)),-lstdc++) $(if $(filter windows,$(PLATFORM)),-lws2_32 -lbcrypt,-ldl) -lm -pthread -o $(O)/runtime-mod-test/bench-runtime-mod$(if $(filter windows,$(PLATFORM)),.exe)
+	$(CC) $(RTFLAGS) $(RM_LUA_DEF) $(RM_LUA_INC) $(RM_WASM_DEF) $(WAMR_INC) -Iruntime tests/bench_runtime_mod.c runtime/runtime_mod.c runtime/runtime_mod_pcm.c runtime/runtime_mod_gameplay.c runtime/runtime_mod_lua.c runtime/runtime_mod_wasm.c runtime/runtime_mod_ui.c runtime/runtime_mod_net.c runtime/runtime_mod_proxy.c runtime/touch_buttons.c runtime/touch_track.c runtime/log.c $(RM_LUA_OBJS) $(RM_WASM_OBJS) $(O)/updater/sha256.o $(if $(filter 1,$(RM_WASM)),-lstdc++) $(if $(filter windows,$(PLATFORM)),-lws2_32 -lbcrypt,-ldl) -lm -pthread -o $(O)/runtime-mod-test/bench-runtime-mod$(if $(filter windows,$(PLATFORM)),.exe)
 	$(O)/runtime-mod-test/bench-runtime-mod$(if $(filter windows,$(PLATFORM)),.exe) $(O)/runtime-mod-test/benchmods
 
 # Runtime Mods SDK checks: examples pass rmod_check, the bash/unit tests pass, and the SDK mod_api.h copy matches.
@@ -860,7 +860,7 @@ $(O)/rt/%.o: runtime/%.c $(RT_HDRS)
 	@mkdir -p $(dir $@)
 	$(CC) $(RTFLAGS) -c $< -o $@
 
-$(O)/rt/runtime_mod.o: runtime/runtime_mod_report.inc
+$(O)/rt/runtime_mod.o: runtime/runtime_mod_report.inc runtime/runtime_mod_identity.inc
 $(O)/rt/forge_imgui.o: runtime/forge_imgui_thunks.inc $(IMGUI)/cimgui.h
 $(O)/rt/forge_imgui.o: RTFLAGS += -DCIMGUI_NO_EXPORT -Wno-unused-variable
 

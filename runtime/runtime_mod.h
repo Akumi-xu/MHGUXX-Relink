@@ -78,6 +78,7 @@ enum {
     RM_CONFLICT_PATCH_BYTES = 4,  // two patches change the same byte to different non-original values (three-way merge; first writer kept)
     RM_CONFLICT_HOOK_WRITE = 5,  // two mods wrote the same call arg/result; the later write did not read the earlier one (last write wins)
     RM_CONFLICT_CONTENT_CLAIM = 6,  // a mod tried to claim a content id already claimed by another mod (the first claim wins)
+    RM_CONFLICT_IDENTITY = 7,  // B1.2b logical-key conflict in content_meta binding (same id<->key mismatch); mapping unchanged
 };
 
 void fnhook_rm_update(uint32_t addr);  // in dispatch.c: recompute the g_fnhook bit after RM hooks change
