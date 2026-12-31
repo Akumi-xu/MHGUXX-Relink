@@ -429,6 +429,14 @@ test-sdk-helpers:
 	$(CC) -std=c11 -O2 -shared -fPIC -Wall -Wextra -Werror -Iruntime -Isdk/runtime-mod/lib sdk/runtime-mod/examples/monster-attack-trace/trace.c -o $(O)/sdk-helpers/trace.so
 	$(CC) -std=c11 -O2 -shared -fPIC -Wall -Wextra -Werror -Iruntime -Isdk/runtime-mod/lib sdk/runtime-mod/examples/precise-roll/example.c -o $(O)/sdk-helpers/roll.so
 
+# Host-only checks of the B4-min handshake protocol core (runtime/mod_handshake.c): frozen wire format, offline
+# dependency evaluation and peer/answer cache state machine. Pure C99, no runtime harness, no network or game files.
+.PHONY: test-handshake
+test-handshake:
+	@mkdir -p $(O)/settings-test
+	$(CC) -std=c99 -O2 -g -Wall -Wextra -Werror -Iruntime tests/test_handshake.c runtime/mod_handshake.c -o $(O)/settings-test/test-handshake$(if $(filter windows,$(PLATFORM)),.exe)
+	$(O)/settings-test/test-handshake$(if $(filter windows,$(PLATFORM)),.exe)
+
 # Host-only test of the SGSR 2 uniform layout and motion conversion (no game dump or Vulkan headers).
 .PHONY: test-sgsr2
 test-sgsr2:
@@ -614,6 +622,7 @@ test-rmod-sdk:
 .PHONY: ci
 ci:
 	$(MAKE) test-native-abi
+	$(MAKE) test-handshake
 	$(MAKE) test-layering
 	$(MAKE) test-license-bundle
 	$(MAKE) test-docs-links

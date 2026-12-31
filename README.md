@@ -427,6 +427,8 @@ assert(rm.register_content([[
 
 文档：[RM API 参考](docs/RUNTIME-MODS-API.md) · [制作教程](docs/RUNTIME-MODS-GUIDE.md) · [路线图](docs/RUNTIME-MODS-ROADMAP.md) · [状态与证据](docs/RUNTIME-MODS-STATUS.md) · [Native ABI 政策](docs/RUNTIME-MODS-NATIVE-ABI-POLICY.md) · [预览版发布说明](docs/RELEASE-P2-PREVIEW.md) · [待补全/欢迎 PR](docs/P2-HELP-WANTED.md) · [分层架构](docs/RUNTIME-MODS-ARCHITECTURE.md) · 示例 [`sdk/runtime-mod/examples/`](sdk/runtime-mod/examples/)
 
+**V18 后续工作（不作为当前运行时 API 承诺）**：B4-min 最小握手核心（冻结 wire format、离线依赖判定、peer/ANSWER 缓存状态机）已以纯 C 协议库 `runtime/mod_handshake.{h,c}` 落地，并由 `make test-handshake`（`tests/test_handshake.c`，1380 checks）离线覆盖；**尚未接入 LDN/UDP、游戏线程、F1/UI 或兼容性报告**（`compatibility.json` 的 `handshake` 仍为 `null`），T14 双实例/真实联机未验证，**B4-min 门禁未达成、B2 格式 v2 未启用**。设计/状态见 [握手门禁](docs/RUNTIME-MODS-ABI-V18-HANDSHAKE.md)、[状态](docs/RUNTIME-MODS-STATUS.md) 与 [证据](docs/evidence/2026-12-31-abi-v18-b4min-core.md)。
+
 ### 致模组作者
 
 关于如何开发模组，请参阅[模组制作指南](modmaker-guidance.md)（英文）。
