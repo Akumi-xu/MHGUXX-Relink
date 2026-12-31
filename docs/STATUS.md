@@ -3423,3 +3423,15 @@ functions the memory test never calls.
 - XTH fallback 接通 LateJoin 状态同步：侧车 admission 提交后，主机通过 `F_AUX 0xED` 发送 `QuestInfo` / `BoxInfo` / `StageInfo`（即使 `LateJoin` 对该任务关闭（例如其他猎人没开，合并开关本身为 On）也运行该路径），新加入者应用失败数、免费复活、目标进度、后续怪物波次、补给/交付箱、攻城/龙击枪状态和原始猎人数量；任务 ID、怪物初始 HP/actor staging 仍由 XTH 负责。房主离开后仍只有 LateJoin 路径可用，XTH 需要房主游戏在场。
 - 同步八种菜单语言的总开关说明、分组标题、提示文案和 F1 动作帮助；文档更新在 `docs/MIDJOIN.md`。
 - 验证：`make -j4`；`make test-settings`；`make test-settings-panel`；`make test-settings-locale`；`make test-midjoin`。未做实机双开/房主离开场景复测。
+
+## 上游同步 2027-01-01（#632 更大的 subsdk 上限 7.9 MB / #634 Late join Ahtal-Ka 同步）
+
+- 合并 `upstream/master`（`morerokk/MHGURecomp`）`0c5d36fe`、`840e356f`（2 个提交；基线 `7d086447`；备份分支 `backup/pre-upstream-2027-01-01`）。
+- **#632（`0c5d36fe`）**：`runtime/rt.h` 新增 `SUBSDK2_BASE=0x03600000` 与 `g_plugin_end`；`runtime/loader.c` 的 `place_subsdk()` 增加 `end` 参数，放不进 `HLE_BASE` 以下的模组 subsdk 改放到 Forge 插件区上部（固定地址，最大到 `PLUGIN_END`，约 7.9 MB）；第一个这类 subsdk 之前 `g_plugin_end` 收缩，后续 Forge 插件改去 `PLUGIN2_BASE`；`runtime/forge.c` 用 `g_plugin_end` 判定第一插件区剩余空间；`runtime/mods.c` 对无法编码到新地址的 `B/BL` 补丁报错（`add pc, pc, #imm` 可达全区）。
+- **#634（`840e356f`）**：`runtime/hle/latejoin.c` 新增 `AhtalInfo`（120 B）与 `G_AHTAL` 状态、`say_ahtal()`/`hear_ahtal()`：任务主机会把 Ahtal-Ka 战斗阶段（1/2/3/4/6）、Ahtal-Neset 剩余部位与 HP/阶段 HP、投掷杂物位置随 `QuestInfo`/`BoxInfo`/`StageInfo` 一起经 `F_AUX 0xED`（及 crossplay UDP 47319）发送，新加入者在自己战斗开始时接手（阶段推进 `0x12b1a00`、杂物 `0x12b1a84`、部位/阶段 HP 写回），避免茧不显示、Ahtal-Ka 不出场与死亡崩溃；`say_quest()` 在阶段变化时立即重发。
+- **冲突与适配**（相对上游的 fork 改动）：
+  - `docs/STATUS.md`：保留本 fork 的结构/行尾与同步记录，新增本节。
+  - `runtime/forge.c`：保留 fork 的插件加载循环（`MAX_PLUGINS=1022`、`RELOAD_BASE` 保留区等），只并入 `PLUGIN_END`→`g_plugin_end`。
+  - `runtime/hle/latejoin.c`：保留 fork 的 XTH fallback（`late_quest()`/`late_hunters()`/`g_xth`、`say_stage(quest)`）；`say_quest()` 合并 `xth` 强制发送与阶段变化检测；`say_ahtal()` 的 quest 使用 `late_quest()` 以匹配 XTH 主机路径；`latejoin_xth_guest_join/leave` 同步重置 Ahtal 传输状态；XTH guest 加入沿用 `hear_ahtal()`。
+  - `runtime/loader.c`/`runtime/rt.h`：上游改动自动合并，按 fork 约定归一为 LF 行尾。
+- **验证（Linux 主机，无游戏文件/真机）**：`make ci` 通过（exit 0；docs-links 131/0、handshake 1380/0、handshake-host 551/0、handshake-deps 739/0、handshake-gate 326/0、`test-runtime-mod` 3332/0 ×2、`test-effects` PASS）；`make -j6` 主程序链接通过（`build/mhguxx-relink` 60,671,800 B）。**未实机验证**：Ahtal-Ka 延迟加入实机（#634 上游 Windows 双/三实例验证，fork 未复测）、>2.7 MB subsdk 实机加载（#632 上游 Windows 验证，fork 未复测）、Linux/Android/联机。

@@ -24,7 +24,7 @@ Late Join off) while the host is still present. The two now form one player-faci
   it starts the XTH sidecar fallback.
 
 The fallback also fills the main gap of the XTH path: after its sidecar admission commits, the host's Late Join
-state exchange (`QuestInfo`, `BoxInfo`, `StageInfo` over `F_AUX 0xED`) is enabled for the XTH peer even when
+state exchange (`QuestInfo`, `BoxInfo`, `StageInfo`, `AhtalInfo` over `F_AUX 0xED`, upstream #622/#634) is enabled for the XTH peer even when
 Late Join is closed for that quest (for example another hunter has it off; the merged switch itself is On). The
 newcomer therefore gets the faints, free faint, objectives, later monster arrivals,
 supply/delivery box state, stage damage/Dragonator state and original hunter count; XTH's own admission still
