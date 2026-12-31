@@ -48,8 +48,44 @@ RM_NATIVE_EXPORT int rmod_init(const RmHostApi *api) {
         rc1 = claim ? claim(api, &spec) : -98; ok = ok && setmeta && rc1 == 0 && cid == 0x7f71u;
         if (!ok) why = "claim-explicit";
         RmNativeContentClaimV1 ca = {sizeof ca, 1, "trait", 0u, "{\"id\":\"native:trait\"}", &aid};
-        rc2 = claim(api, &ca); ok = ok && rc2 == 0 && aid >= 0x100u && aid <= 0xffffu;
+        rc2 = claim(api, &ca); ok = ok && rc2 == 0 && aid >= 0x100u && aid <= 0xffffffffu;
         if (!ok) why = "claim-auto";
+        // U28a: catalog-only kinds accept host-side u32 IDs; query/meta/instance must keep the full value.
+        uint32_t uid = 0, u2id = 0;
+        RmNativeContentClaimV1 ci = {sizeof ci, 1, "item", 0x12345678u,
+                                     "{\"id\":\"native:u28a\",\"n\":305419896}", &uid};
+        ok = ok && claim(api, &ci) == 0 && uid == 0x12345678u;
+        if (!ok) why = "u28a-claim-item";
+        RmNativeContentClaimV1 cc = {sizeof cc, 1, "custom", 0xffffffffu, "{\"id\":\"native:max\"}", &u2id};
+        ok = ok && claim(api, &cc) == 0 && u2id == 0xffffffffu;
+        if (!ok) why = "u28a-claim-max";
+        int g1 = q->meta_get("item", 0x12345678u, owner4, sizeof owner4, json4, sizeof json4);
+        ok = ok && g1 > 0 && !strcmp(owner4, "native-content") && strstr(json4, "native:u28a") != NULL &&
+             strstr(json4, "305419896") != NULL;
+        if (!ok) why = "u28a-get-item";
+        uint32_t atid = 0;
+        int nitem = q->meta_count("item");
+        int atitem = q->meta_at("item", 0u, &atid, owner4, sizeof owner4, json4, sizeof json4);
+        ok = ok && nitem == 1 && atitem > 0 && atid == 0x12345678u && !strcmp(owner4, "native-content");
+        if (!ok) why = "u28a-meta-at";
+        int g2 = q->meta_get("custom", 0xffffffffu, owner4, sizeof owner4, json4, sizeof json4);
+        int at2c = q->meta_at("custom", 0u, &atid, owner4, sizeof owner4, json4, sizeof json4);
+        ok = ok && g2 > 0 && at2c > 0 && atid == 0xffffffffu && !strcmp(owner4, "native-content") &&
+             strstr(json4, "native:max") != NULL;
+        if (!ok) why = "u28a-get-custom";
+        // Guest-bound kinds still reject >0xffff over the native write path (and 256+ for icon_slot).
+        RmNativeContentClaimV1 gb = {sizeof gb, 1, "weapon_piece", 0x10000u, NULL, &u2id};
+        ok = ok && claim(api, &gb) != 0 && setmeta(api, "weapon_piece", 0x10000u, "{}") != 0;
+        ok = ok && q->meta_get("weapon_piece", 0x10000u, owner4, sizeof owner4, json4, sizeof json4) == 0;
+        gb.kind = "style_id";
+        ok = ok && claim(api, &gb) != 0 && setmeta(api, "style_id", 0x10000u, "{}") != 0;
+        gb.kind = "icon_slot"; gb.id = 256u;
+        ok = ok && claim(api, &gb) != 0;
+        gb.kind = "model_id"; gb.id = 0x10000u;
+        ok = ok && claim(api, &gb) != 0;
+        gb.kind = "weapon_type"; gb.id = 0x10000u;
+        ok = ok && claim(api, &gb) != 0;
+        if (!ok) why = "u28a-guest-reject";
         RmNativeContentClaimV1 cd = {sizeof cd, 1, "weapon_piece", 0x7f71u, NULL, &did};
         rc3 = claim(api, &cd); ok = ok && rc3 != 0;  // duplicate claim rejected
         if (!ok) why = "claim-dup";
@@ -85,6 +121,25 @@ RM_NATIVE_EXPORT int rmod_init(const RmHostApi *api) {
                  !strcmp(iown, "native-content") && up == 0 && g > 0 && ilvl == 4u && strstr(imeta, "\"up\":1") != NULL;
             int rm = iv->remove(api, iid);
             ok = ok && rm == 0 && iv->count("weapon_piece") == 0;
+            // U28a: catalog instances carry host-side u32 content IDs; guest-bound >0xffff is rejected.
+            uint32_t iid2 = 0, iid3 = 0, badid = 0;
+            int rc2i = iv->create(api, "item", 0x12345678u, 2u, "{\"u28a\":1}", &iid2);
+            int get2 = rc2i == 0 ? iv->get(iid2, ikind, sizeof ikind, &icid, &ilvl, iown, sizeof iown, imeta, sizeof imeta) : -1;
+            ok = ok && rc2i == 0 && iid2 > 0 && get2 > 0 && !strcmp(ikind, "item") && icid == 0x12345678u &&
+                 ilvl == 2u && strstr(imeta, "\"u28a\":1") != NULL && iv->count("item") == 1;
+            if (!ok) why = "u28a-instance-item";
+            int rc3i = iv->create(api, "custom", 0xffffffffu, 1u, "{\"max\":1}", &iid3);
+            int get3 = rc3i == 0 ? iv->get(iid3, ikind, sizeof ikind, &icid, &ilvl, iown, sizeof iown, imeta, sizeof imeta) : -1;
+            ok = ok && rc3i == 0 && iid3 > 0 && get3 > 0 && !strcmp(ikind, "custom") && icid == 0xffffffffu &&
+                 ilvl == 1u && strstr(imeta, "\"max\":1") != NULL && iv->count("custom") == 1;
+            if (!ok) why = "u28a-instance-custom";
+            int badinst = iv->create(api, "weapon_piece", 0x10000u, 1u, NULL, &badid);
+            ok = ok && badinst != 0 && iv->count("weapon_piece") == 0;
+            if (!ok) why = "u28a-instance-guest";
+            int r1 = iv->remove(api, iid2), r2 = iv->remove(api, iid3);
+            int c1 = iv->count("item"), c2 = iv->count("custom");
+            ok = ok && r1 == 0 && r2 == 0 && c1 == 0 && c2 == 0;
+            if (!ok) why = "u28a-instance-remove";
         }
     }
     if (ok) api->notify(api, "native-content", "ok");

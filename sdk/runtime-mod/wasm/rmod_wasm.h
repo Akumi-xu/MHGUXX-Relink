@@ -361,7 +361,8 @@ RM_IMPORT("rm_mod_loaded") extern int rm_mod_loaded(const char *id, int il);
 // v18 queries (optional host imports; modules that import them require a v18+ host):
 // Capability IDs: 0x0001 lifecycle (v1), 0x0002 environment (v1), 0x0003 content32 (reserved, unsupported),
 // 0x0004 icon16 (reserved, unsupported), 0x0005 render.effects (v1, experimental; only on hosts exporting
-// rm_native_effects_v1), 0x0006 content32.catalog (reserved/proposed for U28a; not advertised in B1.1, 0/0).
+// rm_native_effects_v1), 0x0006 content32.catalog (v1: U28a host-side u32 catalog IDs for the 8 catalog-only
+// content kinds; guest-bound kinds keep u16/u8 ranges).
 // Unknown/unavailable ids return 0. Flags: bit0 = experimental (RM_CAP_FLAG_EXPERIMENTAL).
 RM_IMPORT("rm_capability_version") extern int rm_capability_version(int capability_id);
 RM_IMPORT("rm_capability_flags") extern int rm_capability_flags(int capability_id);

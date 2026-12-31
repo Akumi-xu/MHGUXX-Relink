@@ -203,6 +203,10 @@ local hd = rm.on_stage('shutdown', function() end)
             {"requires_capabilities": "0x0001,0x0002\t0x0005@1"},
             {"optional_capabilities": "0x0001, 0x0005@1"},
             {"requires_capabilities": "0x0001, "},
+            # U28a: 0x0006 content32.catalog is advertised at v1 (no longer reserved/proposed).
+            {"requires_capabilities": "0x0006"},
+            {"requires_capabilities": "6@1"},
+            {"optional_capabilities": "0x0006@1"},
         ]
         for i, fields in enumerate(cases):
             e, w = self.errors(self.make(mod=f"cap{i}", fields=fields))
@@ -238,13 +242,11 @@ local hd = rm.on_stage('shutdown', function() end)
              "requires_capabilities needs reserved capability 0x0003 (content32) @1, this host provides v0"),
             ({"optional_capabilities": "0x0004"},
              "optional_capabilities needs reserved capability 0x0004 (icon16) @1, this host provides v0"),
-            # 0x0006 content32.catalog is reserved/proposed for U28a: not advertised in B1.1 (0/0), warning not unknown.
-            ({"optional_capabilities": "0x0006"},
-             "optional_capabilities needs reserved capability 0x0006 (content32.catalog) @1, this host provides v0"),
-            ({"optional_capabilities": "0x0006@1"},
-             "optional_capabilities needs reserved capability 0x0006 (content32.catalog) @1, this host provides v0"),
+            # 0x0006 content32.catalog has been provided at v1 since U28a: only a higher @min_version warns.
             ({"optional_capabilities": "0x0006@2"},
-             "optional_capabilities needs reserved capability 0x0006 (content32.catalog) @2, this host provides v0"),
+             "optional_capabilities needs capability 0x0006 (content32.catalog) @2, this host provides v1"),
+            ({"requires_capabilities": "0x0006@2"},
+             "requires_capabilities needs capability 0x0006 (content32.catalog) @2, this host provides v1"),
             ({"requires_capabilities": "0x0001@2"},
              "requires_capabilities needs capability 0x0001 (lifecycle) @2, this host provides v1"),
             ({"optional_capabilities": "0x0005@2"},
@@ -255,9 +257,12 @@ local hd = rm.on_stage('shutdown', function() end)
             e, w = self.errors(self.make(mod="warncap", fields=fields))
             self.assertEqual(e, [], fields)
             self.assertTrue(any(needle in x for x in w), f"{fields}: {w}")
-        # 0x0006 must be a known (reserved) ID, never reported as unknown.
+        # 0x0006 must be a known, supported ID: no unknown/reserved warning, and @1 is satisfied.
         _e, w = self.errors(self.make(mod="warncap6", fields={"optional_capabilities": "0x0006"}))
-        self.assertFalse(any("unknown capability" in x for x in w), w)
+        self.assertFalse(any("unknown capability" in x or "reserved capability" in x for x in w), w)
+        _e, w = self.errors(self.make(mod="warncap6req", fields={"requires_capabilities": "0x0006"},
+                                      lua=GOOD_LUA))
+        self.assertEqual((_e, w), ([], []))
 
     def test_unknown_mod_keys_still_ignored(self):
         e, w = self.errors(self.make(fields={"some_future_key": "whatever"}))

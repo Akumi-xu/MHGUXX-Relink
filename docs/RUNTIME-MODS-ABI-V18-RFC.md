@@ -13,7 +13,7 @@
 
 1. **先落 B1**（v18 最小表/能力查询/生命周期与就绪/环境查询）；**B4 的最小握手提前到 B2 新格式启用之前**（slamacraft、Akumi-xu、XiaoWoNiubBo 均明确要求）。
 2. **至少先交付 B1**；U28/U29 分项推进；**U30 等有 headless/服务端运行时**后再做完整环境与入口分离。
-3. **U28a**（8 个 catalog-only kind 的 host 侧 u32，不改公共 ABI/guest 格式）作为独立 PR 与 B1 并行/紧随；**U28b**（>0xffff 的 guest/存档/网络 ID）按具体案例再立项，B1 先保留 `0x0003 content32` 占位（0/0）。
+3. **U28a**（8 个 catalog-only kind 的 host 侧 u32，不改公共 ABI/guest 格式）作为独立 PR 与 B1 并行/紧随——**已于 2026-12-31 独立交付**（[U28a 证据](evidence/2026-12-31-u28a-content32.md)；`0x0006 content32.catalog` = 1/1）；**U28b**（>0xffff 的 guest/存档/网络 ID）按具体案例再立项，`0x0003 content32` 保持 0/0 占位。
 4. **U29** 不在 B1 首发；方向为保留 WPN9 与旧 `register_icon(u8)`、新增 u16 路径（维护者倾向独立导出 `mhgu_register_icon_v2`，在 U29 设计中定稿）。
 5. **V18 最小表 = 992 → 1016 B**：只在 `last_error` 后追加 3 个指针，不预留 `reserved[N]`；`RmCapabilityQueryV1` 采用 **24 B 含 `flags`**（默认；如后续多数意见改为 20 B 再按政策走新结构，不在本 RFC 内静默改布局）。
 6. **v17 视图固定 992 B**（不再用 `sizeof *api`），v13 固定 944 B；旧模组不改源码、不重编。
@@ -49,10 +49,10 @@
 
 | 阶段 | 范围 | 状态（2026-12-31） | 前置/门禁 |
 | --- | --- | --- | --- |
-| **B1.1** | v18 最小表（1016 B，追加 3 指针）、能力查询（0x0001–0x0005 已宣告 + 0x0006 预留/提案；flags）、生命周期阶段钩子（native/Lua；WASM 只查询）、就绪/状态查询（`rm_mod_ready_v1`/`rm_mod_state_v1` + Lua/WASM）、环境查询（client）、manifest `requires_capabilities`/`optional_capabilities`、v17/v13 固定视图、协商/回退矩阵、测试/文档/证据 | **本 PR 交付**（Linux 无头验证；Windows/真实游戏/特效 owner 实机见 §9 未验证项） | 无（v17 基础设施已就绪） |
-| **B1.2** | 身份规则落地（逻辑键/归属/映射版本）、机器可读扩展诊断报告（合并 `compatibility.json` schema，供兼容库与 RM-Tools 消费）；effects owner 计数/失败回滚 follow-up | **报告部分已落地（2026-12-31，`feat/abi-v18-b12-report`，Linux 无头验证）**：`compatibility.json` **schema 2**（`host`/`modules` 扩展/`hook_order`/`identity` unkeyed/`resources` 静态子集/`formats` 静态当前值/`handshake:null`；schema-1 键全保留），见 [COMPAT](RUNTIME-MODS-COMPAT.md) 与 [证据](evidence/2026-12-31-abi-v18-b12-report.md)。**未做（B1.2b/后续）**：逻辑键/`mapping.json`/`mapping_version`/逻辑键冲突、effects owner 计数/回滚 | B1.1 已合入；不阻塞 B4-min 设计 |
+| **B1.1** | v18 最小表（1016 B，追加 3 指针）、能力查询（0x0001–0x0005 已宣告；0x0006 当时预留/提案，U28a 起 1/1；flags）、生命周期阶段钩子（native/Lua；WASM 只查询）、就绪/状态查询（`rm_mod_ready_v1`/`rm_mod_state_v1` + Lua/WASM）、环境查询（client）、manifest `requires_capabilities`/`optional_capabilities`、v17/v13 固定视图、协商/回退矩阵、测试/文档/证据 | **已合入（PR #88）**（Linux 无头验证；Windows/真实游戏/特效 owner 实机见 §9 未验证项） | 无（v17 基础设施已就绪） |
+| **B1.2** | 身份规则落地（逻辑键/归属/映射版本）、机器可读扩展诊断报告（合并 `compatibility.json` schema，供兼容库与 RM-Tools 消费）；effects owner 计数/失败回滚 follow-up | **报告部分已落地并合入（2026-12-31，PR #89，Linux 无头验证）；U28a 已独立交付（PR #90）**：`compatibility.json` **schema 2**（`host`/`modules` 扩展/`hook_order`/`identity` unkeyed/`resources` 静态子集/`formats` 静态当前值/`handshake:null`；schema-1 键全保留），见 [COMPAT](RUNTIME-MODS-COMPAT.md) 与 [证据](evidence/2026-12-31-abi-v18-b12-report.md)。**未做（B1.2b/后续）**：逻辑键/`mapping.json`/`mapping_version`/逻辑键冲突、effects owner 计数/回滚 | B1.1 已合入；不阻塞 B4-min 设计 |
 | **B4-min** | 最小联机握手门禁：B2 新格式（u32 内容 ID / WID3 / 存档 v4（提案）/ WPN10）启用前必须就绪；按本次任务/会话实际依赖判定 OK/DEGRADE/BLOCK；离线单人跳过；旧端无握手保留旧组合 | 设计已定（[HANDSHAKE](RUNTIME-MODS-ABI-V18-HANDSHAKE.md)）；实现随 U31 最小握手 | **必须先于 B2 新格式启用** |
-| **B2** | U28（32-bit 内容/实例 ID：U28a host-only 先合；U28b 仅 >0xffff/guest 类）+ U29（u16 图标槽/WPN9 v2）+ **格式 v2**（guest 表/存档/WID2/TAG 或 WID3/存档 v4（提案）） | 未实现；U28a 可独立 PR；U28b/U29 待具体需求与设计 | B4-min 门禁就绪；存档自动备份/迁移/回滚脚本；格式 v2 单独冻结 |
+| **B2** | U28（32-bit 内容/实例 ID：U28a host-only 已独立交付；U28b 仅 >0xffff/guest 类）+ U29（u16 图标槽/WPN9 v2）+ **格式 v2**（guest 表/存档/WID2/TAG 或 WID3/存档 v4（提案）） | **U28a 已交付（2026-12-31 独立 PR，host-only；不改 ABI）**；U28b/U29/格式 v2 未实现，待具体需求与设计 | B4-min 门禁就绪；存档自动备份/迁移/回滚脚本；格式 v2 单独冻结 |
 | **B3** | U30 环境/入口分离：manifest `environment = client|server|both`、独立入口、服务端不拉起渲染/HUD/触控 | 未实现（需先有 headless/服务端运行时） | headless 运行时可用；`environment` 能力升版并报 server |
 | **B4（完整）** | U31 完整握手：协议版本 + mod 清单摘要 + api/native_abi + 关键内容 ID + 拒绝/降级策略 + 双实例网络验证 | 未实现 | B2 格式与 B4-min；双实例测试环境 |
 
@@ -100,7 +100,7 @@ typedef struct RmCapabilityQueryV1 {
 
 - 表项：`int (*capability_query)(const RmHostApi *api, RmCapabilityQueryV1 *query)`。
 - 成功返回 **0**（已应答，包含 `supported=0`）；参数非法返回 **-1** 并写 `last_error`：`api` 不属于当前执行模组/为空、`query==NULL`、`size < 24`、`version != 1`、入参 `flags != 0`。
-- **能力 ID 表（2026-12-31 起始集；0x0001–0x0005 为 B1.1 宣告集，0x0006 为 U28a 预留/提案、B1.1 不宣告）**：
+- **能力 ID 表（2026-12-31；0x0001–0x0005 为 B1.1 宣告集，0x0006 自 U28a 起宣告为 1/1）**：
 
 | ID | 宏 | supported / version / flags（v18 宿主） | 含义 |
 | --- | --- | --- | --- |
@@ -109,7 +109,7 @@ typedef struct RmCapabilityQueryV1 {
 | `0x0003` | `RM_CAP_CONTENT32_V1` | `0 / 0 / 0` | U28b 占位（>0xffff guest/存档/网络内容 ID）；未实现 |
 | `0x0004` | `RM_CAP_ICON16_V1` | `0 / 0 / 0` | U29 占位（u16 图标槽/WPN9 v2）；未实现 |
 | `0x0005` | `RM_CAP_RENDER_EFFECTS_V1` | 动态：宿主导出 `rm_native_effects_v1` 时 `1 / 1 / 0x1`（experimental）；否则 `0 / 0 / 0` | 区分“同为 v17/992 B 的普通版 vs 启用 Effekseer 的 build”；**不表示资源库此刻可用** |
-| `0x0006` | `RM_CAP_CONTENT32_CATALOG_V1` | `0 / 0 / 0`（B1.1 **不宣告**；预留/提案） | U28a（8 个 catalog-only kind host 侧 u32）的能力信号预留，见 [IDENTITY](RUNTIME-MODS-ABI-V18-IDENTITY.md)；与 `0x0003 content32`（U28b 格式 v2）区分；U28a PR 定是否启用 |
+| `0x0006` | `RM_CAP_CONTENT32_CATALOG_V1` | `1 / 1 / 0`（U28a 起宣告） | U28a：8 个 catalog-only kind（item/equipment/trait/monster/quest/map/recipe/custom）host 侧 u32；guest 绑定类仍 u16/u8；与 `0x0003 content32`（U28b 格式 v2，0/0）区分；见 [U28a 证据](evidence/2026-12-31-u28a-content32.md) |
 | 其它/未知/0 | — | `0 / 0 / 0`（返回 0 已应答） | 未知能力按“不可用”处理；不得因未知 ID 报错或拒绝宿主 |
 
 - 能力回答的是**接口是否存在、版本、是否实验性**，**不回答**“资源/子系统此刻是否可用”（如 Effekseer 资源库加载中/回收中、内容批次尚未 drain）；后者由 `rm_mod_ready_v1`/`rm_mod_state_v1`、子系统状态接口或独立导出（如 `rm_native_effects_v1` + 资源状态）回答。这是 CDD 与维护者明确拆开的两层。
@@ -216,7 +216,7 @@ optional_capabilities = 0x0005
 - 语义：能力满足 = `supported == 1 && capability_version >= min_version`。**必需能力不满足**：在实例化（`rmod_init`/Lua/WASM 启动）**之前**失败，错误 `missing required capabilities: 0x0001, 0x0005@1`（缺项按声明顺序列出）；该模组 `failed`、回滚、不会运行初始化。**可选能力不满足**：记日志 `[rm] <id>: optional capabilities unavailable: <tokens>`，允许加载并降级；模组自行用能力查询二次确认（`rm.capability`/`api->capability_query`/`rm_capability_version`）。
 - 旧模组忽略新键（旧宿主也忽略未知 `[mod]` 键）；旧宿主本就无法运行依赖 v18 能力的模组，缺少新键/新查询时按既有 ABI 协商/可选导出降级。`requires_capabilities` 在旧宿主上**不会**被识别（旧宿主忽略该键），因此需要 v18 能力且必须硬失败的模组仍应声明 `native_abi_min = 18`（或对应导出）以避免旧宿主静默加载；见 §5 与 [API](RUNTIME-MODS-API.md)。
 - 能力名：native 用数值 ID（`RM_CAP_*`）；Lua/WASM 共用同一 ID 表（`rm.capability(id)`/`rm_capability_version(id)`）；B1 不引入字符串能力名（issue 讨论中的“带版本的能力名”以稳定 ID + 版本表达；如后续需要别名，另立映射表，不改 ID 语义）。
-- `rmod_check.py`：**error**（结构性错误）：空列表、非法 token、非法版本、同列表重复 ID、超 16 项；**warning only**：未知能力 ID、保留/预留占位 `0x0003`/`0x0004`/`0x0006`（v18 B1 supported=0，分别 content32/icon16/content32.catalog）、`@min_version` 高于本宿主能力版本、同 ID 同时出现在 required/optional。已知能力表与 v18 一致（0x0001 lifecycle v1、0x0002 environment v1、0x0003 content32 保留、0x0004 icon16 保留、0x0005 render.effects v1 experimental/动态、0x0006 content32.catalog 预留/提案）。warning 文本如 `needs reserved capability 0x0006 (content32.catalog) @1, this host provides v0 (...)`。运行时以宿主解析为准；旧 `rmod_check` 不认识新键时按未知键忽略（不报错）。具体报错文本以 `sdk/runtime-mod/rmod_check.py` 与 `tests/test_rmod_check.py` 为准。
+- `rmod_check.py`：**error**（结构性错误）：空列表、非法 token、非法版本、同列表重复 ID、超 16 项；**warning only**：未知能力 ID、保留/预留占位 `0x0003`/`0x0004`（v18 B1 supported=0，分别 content32/icon16）、`@min_version` 高于本宿主能力版本、同 ID 同时出现在 required/optional。已知能力表与 v18 一致（0x0001 lifecycle v1、0x0002 environment v1、0x0003 content32 保留、0x0004 icon16 保留、0x0005 render.effects v1 experimental/动态、**0x0006 content32.catalog v1（U28a 起）**）。warning 文本如 `needs reserved capability 0x0003 (content32) @1, this host provides v0 (...)` 或 `needs capability 0x0006 (content32.catalog) @2, this host provides v1 (...)`；`0x0006` 无版本或 `@1` 不再告警。运行时以宿主解析为准；旧 `rmod_check` 不认识新键时按未知键忽略（不报错）。具体报错文本以 `sdk/runtime-mod/rmod_check.py` 与 `tests/test_rmod_check.py` 为准。
 
 ### 4.7 协商矩阵与失败用例（native）
 
@@ -267,9 +267,9 @@ optional_capabilities = 0x0005
 - 在现有 `kind + 数字 ID` 与 `content_meta` JSON 之上引入**稳定逻辑键** `<mod-id>/<kind>/<local-key>` + `mapping_version`；数字 ID 仍是运行时/guest 物理键；逻辑键用于跨加载顺序、停用/重启用、存档与联机比对。
 - `owner` = 声明该逻辑键的模组；宿主记录 `logical_key ↔ (kind, id) ↔ mapping_version`；加载顺序不得改变身份；停用/回滚后保留归属记录（运行期释放物理 ID，持久映射见身份文档）。
 - 冲突分两类：**数字 ID 冲突**沿用 first-claim-wins + `RM_CONFLICT_CONTENT_CLAIM`；**逻辑键冲突**（同 key 不同 owner/不同数字 ID/不同内容摘要）是新增诊断，绝不静默改号；报告中给出 key、双方 owner、双方 ID、mapping_version。
-- 宽度分级：8 个 catalog-only kind（item/equipment/trait/monster/quest/map/recipe/custom）可先走 U28a host 侧 u32；guest 绑定类（weapon_piece/style_id/model_id/weapon_type/icon_slot）在 guest 记录/存档/WID2/TAG 仍是 u16/u8，超过 0xffff 的 guest 类只在 U28b/格式 v2（WID3/新 `mAttr` 编码/存档 v4（提案；当前存档 `VERSION=2`、`PARAMETERS_VERSION=3` 已占用）/WPN10 或独立导出）处理；禁止截断/回绕/静默重映射。
-- U28a 能力信号（[IDENTITY](RUNTIME-MODS-ABI-V18-IDENTITY.md) 提案）：`0x0003 content32` 保留给 U28b 格式 v2；U28a 落地时建议新增 `0x0006 content32.catalog`（supported=1/version=1），避免把 `0x0003` 置 1 却只支持 8 类。
-- B1 先保留 `content32` 占位（0/0）；**B1.2 报告部分已落地**（`compatibility.json` schema 2，`identity` 仅 unkeyed 数字 claim/冲突与 `mapping_version: 0`/`implemented: false`，不伪造逻辑键）；**B1.2b** 实现逻辑键/mapping 记录与逻辑键冲突诊断；B2 实现格式 v2 与迁移/回滚。
+- 宽度分级：8 个 catalog-only kind（item/equipment/trait/monster/quest/map/recipe/custom）**已走 U28a host 侧 u32**（`0x100..0xffffffff`；`custom` `1..0xffffffff`；`0xffff` 保留显式/旧号语义）；guest 绑定类（weapon_piece/style_id/model_id/weapon_type/icon_slot）在 guest 记录/存档/WID2/TAG 仍是 u16/u8，超过 0xffff 的 guest 类只在 U28b/格式 v2（WID3/新 `mAttr` 编码/存档 v4（提案；当前存档 `VERSION=2`、`PARAMETERS_VERSION=3` 已占用）/WPN10 或独立导出）处理；禁止截断/回绕/静默重映射。
+- U28a 能力信号（已定）：`0x0003 content32` 保留给 U28b 格式 v2；U28a 新增并宣告 `0x0006 content32.catalog`（supported=1/version=1/flags=0），避免把 `0x0003` 置 1 却只支持 8 类。
+- B1 先保留 `content32` 占位（0/0）；**U28a 已交付**（host 侧 catalog u32 + `0x0006`）；**B1.2 报告部分已落地并合入**（`compatibility.json` schema 2，`identity` 仅 unkeyed 数字 claim/冲突与 `mapping_version: 0`/`implemented: false`，不伪造逻辑键）；**B1.2b** 实现逻辑键/mapping 记录与逻辑键冲突诊断；B2 实现格式 v2（U28b/U29）与迁移/回滚。
 
 ## 7. 握手门禁摘要（B4-min，先于 B2）
 
@@ -295,7 +295,8 @@ optional_capabilities = 0x0005
 | --- | --- | --- | --- | --- |
 | v13 944 / v17 992 / v18 1016 布局、偏移、v17 前缀、v13 映射 | `tests/test_native_abi.c` 断言（含 `_Static_assert`）；`make test-native-abi` | Windows CI `check_host_symbols.py`（导出清单） | 维护者 | 自动化本 PR；Windows CI 待 CI 运行 |
 | 旧插件/严格布局回归（Anime Toon、v17/v13 夹具） | `tests/native_abi_mod.c` modes 13/113/17/117/118/18/218/318/418/119；`test_runtime_mod.c` 协商矩阵 | Anime Toon 10.x、Eden Browser 0.6.x 等旧 DLL 实机加载 | CDD0321/维护者 | 夹具自动化本 PR；旧插件实机待办 |
-| 能力查询矩阵（0x0001/0x0002/0x0003/0x0004/0x0005 动态 + 0x0006 预留/提案；非法参数） | `test_runtime_mod.c` capability 用例 + native/WASM/Lua 路径（Linux 下 0x0005 为 0/0；未知 0x9999 已应答 0/0） | 普通版 vs `EFFEKSEER=1` 启用版 Windows 实机（同为 v17/992B 的 v18 宿主能力差异） | CDD0321/维护者 | 自动化本 PR；Windows 普通/启用版对照待办（Linux 默认构建 `0x0005` 为 0/0） |
+| 能力查询矩阵（0x0001/0x0002/0x0003/0x0004/0x0005 动态 + 0x0006=1/1；非法参数） | `test_runtime_mod.c` capability 用例 + native/WASM/Lua 路径（Linux 下 0x0005 为 0/0；0x0006 为 1/1/0；未知 0x9999 已应答 0/0） | 普通版 vs `EFFEKSEER=1` 启用版 Windows 实机（同为 v17/992B 的 v18 宿主能力差异） | CDD0321/维护者 | B1.1 自动化 + U28a 自动化（`0x0006`）；Windows 普通/启用版对照待办 |
+| U28a catalog-only 32-bit 内容 ID（8 类 >0xffff 占号/元数据/列表/实例/自动分配/冲突释放；guest 绑定类仍拒绝 >0xffff；`0x0006`=1/1） | `test_runtime_mod.c::test_u28a_catalog_content32`（LuaJIT/Lua54 各 2906 checks/0 failures）；`native_content_mod.c`（native claim/meta/instance >0xffff）；`wasm_monster_mod.c`（WASM `rm_catalog_v1` 32-bit）；`native_abi_mod.c`/`native_v18_mod.c`/`wasm_v18_mod.c`（`0x0006`） | 无实机需求（不落 guest 表/存档/网络；无格式变化）；真实游戏回归仍属 V18 整体待办 | 维护者 | **自动化已交付（独立 PR，2026-12-31；仅 Linux 无头）**；见 [U28a 证据](evidence/2026-12-31-u28a-content32.md) |
 | 生命周期阶段/钩子（PRE→REGISTER→SETUP→READY→SHUTDOWN；hooks 只触发一次/顺序；失败不触发；rollback 移除） | `test_runtime_mod.c` stage 转换/钩子/回滚用例（native + Lua）；WASM 查询 | 真实游戏启动/任务过场阶段日志与菜单行为 | 维护者/slamacraft/Akumi-xu | 自动化本 PR；真实游戏阶段时机待验 |
 | 就绪/状态（pending 内容→SETUP→READY；无内容 SETUP→READY；控制器/风格 hooks 未就绪；批次拒绝/失败原因；`rm_mod_ready_v1`/`rm_mod_state_v1`/Lua/WASM） | `test_runtime_mod.c` readiness/mod_state/manifest 用例 | Akumi-xu 柜台/任务合集实机（内容批次、控制器未就绪、失败阶段/原因） | Akumi-xu/维护者 | 自动化本 PR；实机待办 |
 | Manifest 能力协商（缺失必需、可选日志、满足加载、旧模组忽略、非法清单） | `test_runtime_mod.c` + `tests/test_rmod_check.py` + `tests/test_rmod_list.py` | — | 维护者 | 自动化本 PR |
@@ -312,9 +313,9 @@ optional_capabilities = 0x0005
 | 时间/节点 | 事项 |
 | --- | --- |
 | 2026-12-31 | issue #85 协商 + 维护者回复 B1 设计；`feat/abi-v18` 实现 B1.1（v18 表/能力/生命周期/就绪/环境/manifest/测试/文档/证据）；U28a 可独立 PR 并行 |
-| 2026-12-31（B1.1 合入后） | B1.1 合入 master（`e419fd0a`）；**B1.2 报告部分**（`compatibility.json` schema 2，`feat/abi-v18-b12-report`；Linux 无头/CI）；U28a 独立 PR 并行 |
+| 2026-12-31 | B1.1 合入 master（`e419fd0a`）；**U28a 独立交付**（8 个 catalog-only kind host 侧 u32、`0x0006 content32.catalog`=1/1/0；不改 ABI/导出/v17 视图）；**B1.2 报告部分**（`compatibility.json` schema 2；Linux 无头/CI） |
 | B1.2 之后 | 预览验证：旧模组/v17 回归、能力协商、失败回滚；**B1.2b** 身份映射/逻辑键/effects owner 计数与回滚；B4-min 握手实现（**先于 B2 新格式启用**） |
-| B2（U28/U29 + 格式 v2） | 先 U28a；U28b/U29 按具体需求与设计；WID3/存档 v4（提案）/WPN10 等**单独冻结**；迁移/备份/回滚 + 双实例验证 |
+| B2（U28/U29 + 格式 v2） | U28a 已交付；U28b/U29 按具体需求与设计；WID3/存档 v4（提案）/WPN10 等**单独冻结**；迁移/备份/回滚 + 双实例验证 |
 | B3（U30） | 待 headless/服务端运行时可用后做环境/入口分离；`environment` 能力升版并报告 server |
 | B4（完整 U31） | 协议版本/清单摘要/内容 ID/拒绝降级 + 双实例网络验证 |
 | 预览期 | ≥2 个 preview；每轮验证旧二进制/能力协商/失败回滚、混装/切区/联机降级（CDD 建议） |
@@ -327,7 +328,7 @@ optional_capabilities = 0x0005
 3. **生命周期 hook 的顺序/跨模组保证**：当前按注册顺序、每 hook 一次、每模组最多 16/全局 256；是否需要显式优先级/阶段内排序、`v2` 是否提供显式 remove/重注册，待真实模组（如任务合集+怪物多阶段）反馈。
 4. **`READY` 的全局性 vs 按模组**：当前 `READY` 是“无待处理内容批次”的整体阶段，模组级 ready 由 `rm_mod_ready_v1` 判定；若真实场景需要“按内容批次/按任务依赖”的细粒度就绪，需在 B1.2/B2 定义（Akumi 的依赖就绪后再开放任务）。
 5. **特效 owner 计数与资源库状态**：`native_registration_count()` 纳入 effects owner 的具体接口（是否由 `runtime/effects` 暴露 owner 计数、跨 `EFFEKSEER=1` 构建的条件编译）、以及“资源加载中/回收中”如何暴露给插件（能力查询不回答资源状态；是否需要独立 `rm_native_effects_status_v1`），待 CDD 与维护者确定。
-6. **U28b 触发条件与语义**：何时确有 >0xffff 需求；`content32` 的宽度/哨兵/与 u16 旧值共存；WID3/`mAttr` 新编码/存档 v4（提案；见 [IDENTITY](RUNTIME-MODS-ABI-V18-IDENTITY.md) §3.2）的迁移/回滚细节（Xiao 指出 style 仅 16 位、`WID2` 24B 已满，工作量约 U29 5–10 倍）；U28a 是否新增 `0x0006 content32.catalog` 能力 ID 待 U28a PR 定。
+6. **U28b 触发条件与语义**：何时确有 >0xffff 需求；`content32` 的宽度/哨兵/与 u16 旧值共存；WID3/`mAttr` 新编码/存档 v4（提案；见 [IDENTITY](RUNTIME-MODS-ABI-V18-IDENTITY.md) §3.2）的迁移/回滚细节（Xiao 指出 style 仅 16 位、`WID2` 24B 已满，工作量约 U29 5–10 倍）。**U28a 已定/已交付**：新增 `0x0006 content32.catalog`=1/1/0，`0x0003` 留给 U28b；catalog-only host 侧 u32 不动 ABI/guest 格式。
 7. **U29 接口选型**：独立导出 `mhgu_register_icon_v2`（维护者倾向）vs 新 WPN10 服务；`Weapon.icon`/draw u8 链如何平滑扩 u16；WPN9 共存与旧模组行为。
 8. **U30 环境/入口**：`environment=client|server|both` 的 manifest 字段命名/入口点命名/加载顺序；服务端禁用 render/HUD/touch 的边界；是否新建独立 headless 入口/进程；`environment_get.flags` 的 render/HUD/touch 位如何分配。
 9. **U31 握手承载与内容**：LDN 包/独立通道、交换哪些摘要/关键 ID、拒绝/降级 UX、是否参与单人、双实例测试方法；B4-min 的 `OK/DEGRADE/BLOCK` 判定表与 B2 格式激活顺序（见 [HANDSHAKE](RUNTIME-MODS-ABI-V18-HANDSHAKE.md)）。
@@ -343,6 +344,7 @@ optional_capabilities = 0x0005
 - [路线图](RUNTIME-MODS-ROADMAP.md)（B1 交付/部分状态与 U28–U33）
 - [STATUS](RUNTIME-MODS-STATUS.md)（测试/验证计数，权威）
 - [B1 证据](evidence/2026-12-31-abi-v18-b1.md)（本次交付、测试命令/结果、限制）
+- [U28a 证据](evidence/2026-12-31-u28a-content32.md)（catalog-only 32-bit 内容 ID：范围/限制/测试）
 - [身份规则](RUNTIME-MODS-ABI-V18-IDENTITY.md) / [握手门禁](RUNTIME-MODS-ABI-V18-HANDSHAKE.md)
 - [注册表上限评估](evidence/2026-12-30-registry-limits.md)、[加载器依赖/诊断](evidence/2026-12-30-loader-deps-diagnostics.md)
 - issue [#85](https://github.com/MHRelink/MHGUXX-Relink/issues/85)（协商记录与维护者 2026-12-31 回复）

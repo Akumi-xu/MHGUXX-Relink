@@ -1,6 +1,6 @@
 # Runtime Mods ABI V18：内容身份规则与机器可读诊断（设计）
 
-- 状态：**设计/提案；B1.2 报告 schema 2 已实现（2026-12-31，仅报告部分）**。B1.1 已交付并合入 v18 表、能力查询、生命周期/就绪、环境查询、manifest 能力协商等（见 [B1 RFC](RUNTIME-MODS-ABI-V18-RFC.md) §3）；本文件是 B1 交付的**身份规则设计**与 **B2 准备**（格式 v2 的宽度/存档/网络边界）。**B1.2 报告部分已落地的只是 `compatibility.json` schema 2 的诚实子集**（`host`、`modules` 扩展、`hook_order`、`identity` unkeyed + 数字冲突、`resources` 静态子集、`formats` 静态当前值、`handshake:null`；见 §4、[兼容性报告](RUNTIME-MODS-COMPAT.md) 与 [证据](evidence/2026-12-31-abi-v18-b12-report.md)）；**逻辑键 API/`mapping.json`/`mapping_version`/`content_hash`/预留/孤儿/逻辑键冲突、effects owner 计数与失败回滚仍为设计/未实现（B1.2b/后续）**。除 §4 标注“已实现”的字段外，文中的 API、字段、文件名、JSON 均为**提案**，待评审；不表示已实现、已冻结或已实机验证。
+- 状态：**设计/提案；U28a 的 8 个 catalog-only kind host 侧 u32 已实现（独立 PR，2026-12-31；见 [U28a 证据](evidence/2026-12-31-u28a-content32.md)）；B1.2 报告 schema 2 已实现（PR #89，2026-12-31）**。B1.1 已交付并合入 v18 表、能力查询、生命周期/就绪、环境查询、manifest 能力协商等（见 [B1 RFC](RUNTIME-MODS-ABI-V18-RFC.md) §3）；本文件其余部分是 B1 交付的**身份规则设计**（B1.2 落地逻辑键/归属/映射版本与诊断报告）与 **B2 准备**（格式 v2 的宽度/存档/网络边界）。**B1.2 报告部分已落地的只是 `compatibility.json` schema 2 的诚实子集**（`host`、`modules` 扩展、`hook_order`、`identity` unkeyed + 数字冲突、`resources` 静态子集、`formats` 静态当前值、`handshake:null`；见 §4、[兼容性报告](RUNTIME-MODS-COMPAT.md) 与 [证据](evidence/2026-12-31-abi-v18-b12-report.md)）；**逻辑键 API/`mapping.json`/`mapping_version`/`content_hash`/预留/孤儿/逻辑键冲突、effects owner 计数与失败回滚仍为设计/未实现（B1.2b/后续）**。除 U28a 与 §4 标注“已实现”的字段外，文中的 API、字段、文件名、JSON 均为**提案**，待评审；不表示已实现、已冻结或已实机验证。
 - 依据：issue [#85](https://github.com/MHRelink/MHGUXX-Relink/issues/85) 评论（Akumi-xu、XiaoWoNiubBo、slamacraft、CDD0321，2026-12-31）与维护者 B1 设计回复；[B1 RFC](RUNTIME-MODS-ABI-V18-RFC.md)、[握手门禁](RUNTIME-MODS-ABI-V18-HANDSHAKE.md)、[注册表上限评估](evidence/2026-12-30-registry-limits.md)、[兼容性报告](RUNTIME-MODS-COMPAT.md)。
 - 基线：`b225ee2e` + `feat/abi-v18`（B1.1，已合入 `e419fd0a`）；B1.2 报告部分在 `feat/abi-v18-b12-report`。源码行号以 B1.1 基线为准。
 
@@ -62,7 +62,7 @@
 ### 2.4 与旧 v17/v13、哨兵的兼容
 
 - 旧模组继续用数字 ID、无需 key（不要求写 mapping；报告/诊断中标为 `unkeyed`/`legacy`）；`content_meta` 旧 JSON 不变；v13/v17 视图不新增字段；未声明 ABI 的 mod 仍 `{17,13}`。
-- 旧固定号/哨兵保留，不参与新自动分配，不被 B2 挪动：`weapon_piece` `0..255` 原生低行、`0x100` 起自定义、`0xffff` 仅显式（自动 `0x7f00..0xfffe`）；`style_id` `0..9` 保留、`10` 起；`weapon_type` `0..15` 保留、`16` 起；`icon_slot` `0..127` 原生图集、`128..255` 私有；`model_id` `0..65535`；`item` 原生 0..2990、自定义 2991..65534、`65535` 哨兵；`equipment` 原生 0..1286；`map` 0..27 原生、`28..99` 自定义（72 槽）；`monster` packed 1..4095；`quest` <10,000,000 原生、≥10,000,000 自定义 u32；`trait`/`recipe`/`custom` catalog-only。
+- 旧固定号/哨兵保留，不参与新自动分配，不被 B2 挪动：`weapon_piece` `0..255` 原生低行、`0x100` 起自定义、`0xffff` 仅显式（自动 `0x7f00..0xfffe`）；`style_id` `0..9` 保留、`10` 起；`weapon_type` `0..15` 保留、`16` 起；`icon_slot` `0..127` 原生图集、`128..255` 私有；`model_id` `0..65535`；`item` 原生 0..2990、自定义 2991..65534、`65535` 哨兵；`equipment` 原生 0..1286；`map` 0..27 原生、`28..99` 自定义（72 槽）；`monster` packed 1..4095；`quest` <10,000,000 原生、≥10,000,000 自定义 u32；`trait`/`recipe`/`custom` catalog-only。**U28a 后**：8 个 catalog-only 类的 host 目录 ID 扩到 u32（`0x100..0xffffffff`；`custom` `1..0xffffffff`），`0xffff` 仍是合法显式/旧号（不重映射、不截断）；这些 catalog ID 不映射 guest 表/存档/网络，原生行仍用各自的 `row.id`/`quest_id` 与上述 guest 限制；`mhgu` metadata 自动段保持 `0x7000..0xffff`（>0xffff 必须显式）。
 
 ## 3. 宽度、格式 v2 与 U28/U29 边界（B2 准备）
 
@@ -70,21 +70,21 @@
 
 | kind | 当前范围 | 落点/宽度（基线证据） | 归类 | 扩 u32 需要 |
 | --- | --- | --- | --- | --- |
-| `item` | 0x100..0xffff | catalog-only；native 行 2991..65534、65535 哨兵（`item/manifest.rs:161`）；侧档 `SavedCustomItem.item_id: u16`（`save/mod.rs:67`） | catalog-only → **U28a** | 仅 host；native 道具行仍受 2991..65534/65535 限制 |
-| `equipment` | 0x100..0xffff | catalog-only；native 防具 1287..65535（`equipment/manifest.rs:2099-2101`）；套装/记录 u16 | catalog-only → **U28a** | 仅 host；native 防具行仍 u16 |
-| `trait` | 0x100..0xffff | catalog-only（预设按名→模板，guest 无数字 ID） | catalog-only → **U28a** | 仅 host |
-| `monster` | 0x100..0xffff | catalog-only；native 物种 packed u16：base 1..255、variant 0..15、small bit12（`bindings/src/monster/mod.rs:35-38`）；自定义资源 118 槽 | catalog-only → **U28a** | catalog 大值 ≠ guest 物种 ID；native 仍受 packed/118 槽限制 |
-| `quest` | 0x100..0xffff | catalog-only；guest 自定义 `quest_id` **u32 ≥10,000,000**（`bindings/src/quest/mod.rs:13-17`、`quest/manifest.rs:3`）；`quest_flags` key u32 | catalog-only → **U28a** | 已是 u32；catalog `content_id` 与 guest `quest_id` 是两套命名空间，勿混用 |
-| `map` | 0x100..0xffff | catalog-only；guest `MapId(u8)` 28..99 + 夜间 +100（`bindings/src/stage.rs:17-29`）= **72 槽**；`questData.ext` u8 | catalog-only → **U28a**；guest 72 槽**另开 issue** | 不能按 catalog 扩 guest map；不并入 V18 首发 |
-| `recipe` | 0x100..0xffff | catalog-only（内嵌武器/防具行） | catalog-only → **U28a** | 仅 host |
-| `custom` | 1..0xffff | catalog-only（非 GU 表） | catalog-only → **U28a** | 仅 host |
+| `item` | 0x100..0xffffffff（host；原 0x100..0xffff） | catalog-only；native 行 2991..65534、65535 哨兵（`item/manifest.rs:161`）；侧档 `SavedCustomItem.item_id: u16`（`save/mod.rs:67`） | catalog-only → **U28a 已实现** | 仅 host；native 道具行仍受 2991..65534/65535 限制 |
+| `equipment` | 0x100..0xffffffff（host；原 0x100..0xffff） | catalog-only；native 防具 1287..65535（`equipment/manifest.rs:2099-2101`）；套装/记录 u16 | catalog-only → **U28a 已实现** | 仅 host；native 防具行仍 u16 |
+| `trait` | 0x100..0xffffffff（host；原 0x100..0xffff） | catalog-only（预设按名→模板，guest 无数字 ID） | catalog-only → **U28a 已实现** | 仅 host |
+| `monster` | 0x100..0xffffffff（host；原 0x100..0xffff） | catalog-only；native 物种 packed u16：base 1..255、variant 0..15、small bit12（`bindings/src/monster/mod.rs:35-38`）；自定义资源 118 槽 | catalog-only → **U28a 已实现** | catalog 大值 ≠ guest 物种 ID；native 仍受 packed/118 槽限制 |
+| `quest` | 0x100..0xffffffff（host；原 0x100..0xffff） | catalog-only；guest 自定义 `quest_id` **u32 ≥10,000,000**（`bindings/src/quest/mod.rs:13-17`、`quest/manifest.rs:3`）；`quest_flags` key u32 | catalog-only → **U28a 已实现** | 已是 u32；catalog `content_id` 与 guest `quest_id` 是两套命名空间，勿混用 |
+| `map` | 0x100..0xffffffff（host；原 0x100..0xffff） | catalog-only；guest `MapId(u8)` 28..99 + 夜间 +100（`bindings/src/stage.rs:17-29`）= **72 槽**；`questData.ext` u8 | catalog-only → **U28a 已实现**；guest 72 槽**另开 issue** | 不能按 catalog 扩 guest map；不并入 V18 首发 |
+| `recipe` | 0x100..0xffffffff（host；原 0x100..0xffff） | catalog-only（内嵌武器/防具行） | catalog-only → **U28a 已实现** | 仅 host |
+| `custom` | 1..0xffffffff（host；原 1..0xffff） | catalog-only（非 GU 表） | catalog-only → **U28a 已实现** | 仅 host |
 | `weapon_type` | 16..65535 | guest `WeaponId(u16)`，`FIRST_CUSTOM=16`（`bindings/src/weapon/mod.rs:39-42`）；风格/控制器 `weapon: u16`；`weapon_styles` key u16 | **不需格式 v2**（65,520 槽） | 若将来超 u16 才需 guest+存档改动 |
 | `model_id` | 0..65535 | `Option<u16>`；不进存档/网络 | **不需格式 v2**（65,536 槽） | — |
 | `weapon_piece` | 0x100..0xffff | guest `EquipmentId(u16)` / `FIRST_CUSTOM=256`（`bindings/src/weapon/mod.rs:81-87`）、wide 256..=65535（`equipment/wide/view.rs:173`）；存档 `OwnedWeapon.equipment/upgrade: u16`（`save/mod.rs:19-20`）、GuildCard/装备箱；WID2 `p+10` u16；`mAttr` bits 1..16 | **U28b 格式 v2** | 新 `mAttr` 编码/`WID3` + 存档新版本 + 双端同版本 + 握手门禁 |
 | `style_id` | 10..65535 | guest `styles[].id: u16`；存档 `WeaponStyle.selected: Option<u16>`、arts/custom_arts/custom_sp/sp 键 u16（`save/styles.rs:19-31`）；`mAttr` TAG bits 4..19 u16（`weapon/profile.rs:17-18,55`） | **U28b 格式 v2** | 新 `mAttr`/`WID3` + 存档新版本 + 双端同版本 + 握手门禁 |
 | `icon_slot` | 128..255（128 槽） | `FIRST_PRIVATE: u8=128`（`weapon/icon.rs:9`）、`ICONS: BTreeMap<u8,_>`（`:14`）；`register_icon(u8)`（`bindings/src/weapon/registry.rs:39`）；`Weapon.icon: u8`（`bindings/src/weapon/mod.rs:73`）；不进存档/网络 | **U29 独立** | 全链 u16（16+ 代码面 + `mhgu.lua` 7 处 128..255 校验）+ 新导出 `mhgu_register_icon_v2`（维护者倾向）或 `WPN10`；WPN9 旧布局冻结 |
 
-**U28a vs U28b**：U28a（8 个 catalog-only 的 host 侧 u32：`RmClaim.id`/`RmInstance.content_id`/helper/循环/`(uint16_t)` 强转/`content_query_get` `id > 0xffff`、Lua `content_claim/alloc/meta/instance` 上限、`mhgu.lua` metadata 上限；`RmCatalogV1` 等 ABI 字段已是 u32，不改 v17/992 B）可独立 PR 与 B1 并行/紧随，**不需要**格式 v2 或握手（只影响 host 目录/元数据，不落 guest 表/存档/网络；guest-bound kinds 仍拒绝 >0xffff）。U28b 只对 `weapon_piece`/`style_id` 有实际必要（Xiao：其余类余量 3 万+，暂无必须 >0xffff 的案例；`content32` 占位 `0x0003` 保持 0/0）；按当前负载约需 U29 的 5–10 倍工作量，等具体 >0xffff 案例再立项。**能力信号待定**：U28a 落地后 mod/工具如何探测“catalog-only 支持 >0xffff”？建议新增能力 ID（如 `0x0006 content32.catalog`，`supported=1/version=1`），保留 `0x0003` 给 U28b/格式 v2；不要在不说明范围的情况下把 `0x0003` 置 1（见 §7）。
+**U28a vs U28b**：U28a（8 个 catalog-only 的 host 侧 u32：`RmClaim.id`/`RmInstance.content_id`/helper/循环/`(uint16_t)` 强转/`content_query_get` `id > 0xffff`、Lua `content_claim/alloc/meta/instance` 上限、`mhgu.lua` metadata 上限；`RmCatalogV1` 等 ABI 字段已是 u32，不改 v17/992 B）**已实现（独立 PR，2026-12-31；仅离线验证）**，**不需要**格式 v2 或握手（只影响 host 目录/元数据，不落 guest 表/存档/网络；guest-bound kinds 仍拒绝 >0xffff）。U28b 只对 `weapon_piece`/`style_id` 有实际必要（Xiao：其余类余量 3 万+，暂无必须 >0xffff 的案例；`content32` 占位 `0x0003` 保持 0/0）；按当前负载约需 U29 的 5–10 倍工作量，等具体 >0xffff 案例再立项（**未实现**）。**能力信号（已定）**：新增 `0x0006 content32.catalog`，宿主返回 `supported=1/version=1/flags=0`（见 [U28a 证据](evidence/2026-12-31-u28a-content32.md)）；`0x0003 content32` 继续 0/0 留给 U28b/格式 v2；不要在不说明范围的情况下把 `0x0003` 置 1（见 §7）。
 
 ### 3.2 WID2 / `mAttr` / 存档：为什么 >0xffff 是格式 v2
 
@@ -153,16 +153,16 @@ Schema 2 示例（节选，**当前已实现输出**；`identity` 为 unkeyed �
 | 停用 → 重启用 / 停用期间他模组申请同号 | 停用期间预留；显式抢占报 reserved 冲突；重启用恢复原 ID；风险状态可见 | B1.2 无头 + F1/工具 |
 | 卸载 → 孤儿 → 引用/清理 | 孤儿保留并报 unresolved；显式备份清理后才可复用；不自动改号 | B1.2 无头；B2 维护工具 |
 | 迁移/回滚（mapping + 存档） | 迁移前自动备份；只对副本验证读回；旧版拒绝写新档并提示恢复；回滚恢复后旧档/旧组合可用 | Akumi-xu；B2 |
-| 宽度边界（0x10000、0xffff 哨兵、>0xffff catalog-only、guest 类 >0xffff） | U28a 前全部拒绝；U28a 后 catalog-only 可接收且不截断；guest 类仍拒绝并报清楚原因；0xffff 不自动分配 | B1.2/U28a 无头 |
+| 宽度边界（0x10000、0xffff 哨兵、>0xffff catalog-only、guest 类 >0xffff） | U28a 已实现：catalog-only 8 类可接收 `0x10000..0xffffffff` 且不截断（`0xffff` 仍是合法显式/旧号）；guest 类（`weapon_piece`/`style_id`/`icon_slot`/`model_id`/`weapon_type`）仍拒绝 >0xffff（icon >255）并报清楚原因；`mhgu` 自动段不自动分配 >0xffff；无头覆盖见 [U28a 证据](evidence/2026-12-31-u28a-content32.md) | U28a 已由 Linux 无头验证；U28b 待办 |
 | 同号异物/单端缺地图/仅表现不同/旧端混房 | 握手给出 BLOCK/DEGRADE/OK 与原因；旧端不收到 v2；旧组合照常 | slamacraft / Akumi-xu / CDD0321；B4-min 双实例 |
 | 混合实机（三种眠鸟地图 78、司银龙两形态、太刀/盾斧/双刀/斩斧、RP5 Android ARM64） | 队列/柜台/出发/结算/回城/清理与内容归属正确；跨平台内容语义一致 | Akumi-xu；B2/B4 实机 |
 | 特效 owner（A 取得 owner 后失败、B 继续播放、最后客户端退出排空） | 按 owner 撤回 A、B 不受影响；未完整回滚不换 ABI；报告 `resources.effects_owners` 可见 | CDD0321（Windows 启用版）；B1.1 follow-up |
 
-**当前状态（2026-12-31）**：B1.1 已合入 master；**B1.2 报告部分已实现**（schema 2：`host`/`modules` 扩展/`hook_order`/`identity` unkeyed/`resources` 静态子集/`formats` 静态值/`handshake:null`，见 §4 与 [证据](evidence/2026-12-31-abi-v18-b12-report.md)），但只是**诊断输出**，不改变数字 ID/first-claim-wins/mapping。上表中身份映射/逻辑键冲突/停用预留/孤儿/迁移回滚/宽度边界（`>0xffff`）/握手行仍为**设计/待办**（B1.2b/B4-min/B2/U28a/U28b/U29；U28a 独立 PR 并行）；B1.2 报告已由 `tests/test_runtime_mod.c` 无头覆盖，V18 实机/联机仍未做。
+**当前状态（2026-12-31）**：B1.1 已合入 master；B1.2 报告部分已实现（PR #89：schema 2 `host`/`modules` 扩展/`hook_order`/`identity` unkeyed/`resources` 静态子集/`formats` 静态值/`handshake:null`，见 §4 与 [证据](evidence/2026-12-31-abi-v18-b12-report.md)），但只是**诊断输出**，不改变数字 ID/first-claim-wins/mapping；**U28a 已独立交付**（8 类 catalog-only host 侧 u32 + `0x0006`；见 [U28a 证据](evidence/2026-12-31-u28a-content32.md)）。上表中逻辑键映射/逻辑键冲突/停用预留/孤儿/迁移回滚、effects owner 计数/回滚、握手行仍为**设计/待办**（B1.2b/B4-min/B2）；U28b/U29 仍待 B2 需求。报告与 U28a 已由 `tests/test_runtime_mod.c` 无头覆盖，V18 实机/联机仍未做。
 
 ## 6. B1.1 明确不实现（历史；B1.2 报告部分见 §4）
 
-不做逻辑键 API/`mapping.json`/预留/冲突新类/报告 schema 2；不改 `RmClaim`/`RmInstance`/`content_kind` 宽度（U28a 独立 PR）；不做 U28b/U29/`WID3`/存档新版本/迁移回滚；不实现握手（见 [握手门禁](RUNTIME-MODS-ABI-V18-HANDSHAKE.md)）；不改 `content_meta` 现有格式与 first-claim 行为；不宣称已做身份/联机实机。
+不做逻辑键 API/`mapping.json`/预留/冲突新类/报告 schema 2；不改 `RmClaim`/`RmInstance`/`content_kind` 宽度（**U28a 由独立 PR 另行交付**，不在 B1.1）；不做 U28b/U29/`WID3`/存档新版本/迁移回滚；不实现握手（见 [握手门禁](RUNTIME-MODS-ABI-V18-HANDSHAKE.md)）；不改 `content_meta` 现有格式与 first-claim 行为；不宣称已做身份/联机实机。
 
 **B1.2 更新（2026-12-31）**：报告 schema 2 已实现（§4；仅诊断输出，含 unkeyed identity）；**仍不做**逻辑键 API/`mapping.json`/预留/逻辑键冲突/`content_hash`/effects owner 计数（B1.2b/后续）；`RmClaim`/`RmInstance` 宽度仍由 U28a 独立 PR 处理；握手/格式 v2 仍未实现。
 
@@ -173,7 +173,7 @@ Schema 2 示例（节选，**当前已实现输出**；`identity` 为 unkeyed �
 3. **映射位置与并发**：`runtime_mods/.identity/mapping.json` 路径（隐藏目录不被自动发现；是否改用 `shared/identity/` 或加入显式忽略名单）与多存档目录隔离；写入时机（启动中/保存时/卸载时）；崩溃恢复与并发启动；F1/工具清理孤儿映射的入口与权限。
 4. **`mapping_version`/digest 算法**：全局单版本 vs 每 mod 版本；规范序列化与哈希；`content_hash` 覆盖定义 JSON 还是含资源（含资源太重，不含则同定义不同资源不可检）；是否纳入 mod 版本。
 5. **存档引用形式**：只靠“存档 + mapping 成对备份”还是侧档/存档同时写逻辑键；B2 新存档内容版本号（v4？）与备份命名（避免覆盖 `.v2.bak`）；`PARAMETERS_VERSION=3` 与内容版本如何组合。
-6. **U28a 能力信号**：新增 `0x0006 content32.catalog` 还是把 `0x0003` 置 1/1 并限定 catalog-only；工具/`rmod_check` 如何校验 `>0xffff` 仅用于 8 类；native `RmNativeContentClaimV1`/`RmCatalogV1` 是否需要 v2 导出或复用。
+6. **U28a 能力信号（已定，2026-12-31）**：新增 `0x0006 content32.catalog`（宿主 `supported=1/version=1/flags=0`），`0x0003 content32` 保留给 U28b/格式 v2；`rmod_check` 已把 `0x0006` 记为 v1（`@1` 满足、`@2` 仅 warning）；native `RmNativeContentClaimV1`/`RmCatalogV1` 复用现有 u32 字段，无需 v2 导出；8 类 `>0xffff` 由宿主 `content_kind()` 范围校验，guest 绑定类仍拒绝。剩余：工具是否需要对 `content_id` 做静态范围检查（当前 `rmod_check` 不做数值范围校验）。
 7. **U28b 触发与设计**：何时确有 >0xffff guest 需求；`WID3` 载荷/长度/`mAttr` 新 TAG 编码与旧端安全回退；`style_id`/`weapon_piece` 是否同步；存档迁移/回滚与旧端拒写策略。
 8. **U29**：`mhgu_register_icon_v2` vs `WPN10`；`Weapon.icon`/draw/`mhgu.lua` 全链 u16 的兼容与工具链；`icon16` 能力何时置 1。
 9. **报告**：schema 2 的已实现子集（unkeyed `identity`/静态 `resources`/静态 `formats`/`handshake:null`/schema-1 字段与顺序全保留）见 §4 与 COMPAT；待评审：逻辑键 `key`/`content_hash` 是否公开、`RM_CONFLICT_IDENTITY` 新 kind 是否/如何并入 `identity.conflicts` 与顶层计数、F1 是否直接展示身份/映射、B2 的 `formats` 字段形状、`handshake.peers` 脱敏与 `unresolved` 语义。
@@ -184,5 +184,6 @@ Schema 2 示例（节选，**当前已实现输出**；`identity` 为 unkeyed �
 - [B1 RFC](RUNTIME-MODS-ABI-V18-RFC.md)（§5 红线、§6 身份摘要、§9 验证矩阵、§11 开放问题）
 - [握手门禁](RUNTIME-MODS-ABI-V18-HANDSHAKE.md)（按任务依赖判定；映射/格式字段的消费方）
 - [Native ABI 政策](RUNTIME-MODS-NATIVE-ABI-POLICY.md)、[API 参考](RUNTIME-MODS-API.md)（§5.3.1/§5.3.3/§5.3.7/§5.3.8）、[兼容性报告](RUNTIME-MODS-COMPAT.md)、[注册表上限评估](evidence/2026-12-30-registry-limits.md)
+- [U28a catalog-only 32-bit 内容 ID 证据](evidence/2026-12-31-u28a-content32.md)、[V18 B1.1 证据](evidence/2026-12-31-abi-v18-b1.md)
 - 源码：`runtime/runtime_mod.c`（`content_kind`/`RmClaim`/`RmInstance`/`content_query_get`/`rm_host_content_claim`）、`runtime/runtime_mod_lua.c`、`runtime/mod_native_content.h`、`sdk/runtime-mod/lib/mhgu.lua`、`runtime/gu/src/weapon/profile.rs`、`runtime/gu/src/weapon/profile/native.rs`、`runtime/gu/src/save/{mod,styles}.rs`、`runtime/gu/src/weapon/icon.rs`、`runtime/gu/src/equipment/wide/view.rs`、`runtime/gu/bindings/src/{weapon/mod,weapon/registry,stage,quest/mod,monster/mod}.rs`
 - issue [#85](https://github.com/MHRelink/MHGUXX-Relink/issues/85)（Akumi 的蛮颚龙/秘传珠/3180→3510 迁移与三种眠鸟、slamacraft 的同号异物与旧端红线、Xiao 的宽度核对、CDD 的 owner/回滚）

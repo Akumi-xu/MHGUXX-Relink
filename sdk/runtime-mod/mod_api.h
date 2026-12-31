@@ -92,9 +92,9 @@
 //   rm.capability(id) -> capability_version int (0 when unavailable/unknown/invalid id), where id is an
 //       RM_CAP_* capability ID: 0x0001 lifecycle (v1), 0x0002 environment (v1), 0x0003 content32 (reserved,
 //       unavailable), 0x0004 icon16 (reserved, unavailable), 0x0005 render.effects (v1, experimental; only when
-//       the host build exports rm_native_effects_v1), 0x0006 content32.catalog (reserved/proposed for U28a;
-//       not advertised in B1.1, unavailable). "Supported" means the interface exists, not that a
-//       subsystem's resources are currently loaded; resources are tracked separately.
+//       the host build exports rm_native_effects_v1), 0x0006 content32.catalog (v1: U28a host-side u32 IDs for
+//       the 8 catalog-only content kinds; guest-bound kinds keep u16/u8 ranges). "Supported" means the
+//       interface exists, not that a subsystem's resources are currently loaded; resources are tracked separately.
 //   rm.capability_flags(id) -> flags int (0 when unavailable/unknown/invalid; bit0 = experimental)
 //   rm.stage() -> "pre_register" | "register" | "setup" | "ready" | "shutdown"   (current global lifecycle stage)
 //   rm.mod_ready(id) -> bool   true only when the mod is active and ready for gameplay (stage ready, not

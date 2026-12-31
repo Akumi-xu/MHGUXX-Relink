@@ -311,10 +311,12 @@ typedef struct {
 typedef struct { uint32_t addr, size; int used; } RmGuestBlock;
 // Host-level content ID claims (cross-mod collision guard for custom piece IDs / icon slots / reserved IDs).
 // A mod's claims are released when it is rolled back or when Runtime Mods shut down; no claim survives a mod.
-typedef struct { RmMod *owner; uint8_t kind; uint16_t id; char *json; } RmClaim;
+// U28a: id is u32 so the 8 catalog-only kinds (item/equipment/trait/monster/quest/map/recipe/custom) can use
+// 0x100..0xffffffff (custom 1..0xffffffff) host-side IDs; guest-bound kinds keep their u16/u8 ranges.
+typedef struct { RmMod *owner; uint8_t kind; uint32_t id; char *json; } RmClaim;
 // P2.1 global equipment/content instances: per-save/item instances referencing a catalog (kind, content_id) with a level and
 // optional JSON properties; owned by the creating mod, visible to all loaded mods, released on unload/shutdown.
-typedef struct { uint32_t id; RmMod *owner; uint8_t kind; uint16_t content_id; uint32_t level; char *json; } RmInstance;
+typedef struct { uint32_t id; RmMod *owner; uint8_t kind; uint32_t content_id; uint32_t level; char *json; } RmInstance;
 
 struct RmHost {
     int initialized;
@@ -4057,36 +4059,44 @@ int rm_host_guest_free(RmMod *mod, uint32_t addr) {
 }
 
 // ---- content ID claims (P1 registry): cross-mod numeric ID allocation / collision checks --------------------------
-// Kinds and ranges: weapon_piece 0x100..0xffff (0..255 are GU native rows), icon_slot 128..255 (private 64x64 TEX
-// slots in the spirit of super-wzk register_icon), style_id 10..65535 (native style engine reserved), model_id
-// 0..65535. IDs are process-global until the owning mod unloads; the same ID cannot be claimed twice, even by the
-// same mod. Lua: rm.content_claim(kind, id) / rm.content_alloc(kind, first, last).
+// Guest-bound kinds keep their u16/u8 ranges: weapon_piece 0x100..0xffff (0..255 are GU native rows), icon_slot
+// 128..255 (private 64x64 TEX slots in the spirit of super-wzk register_icon), style_id 10..65535 (native style
+// engine reserved), model_id 0..65535, weapon_type 16..65535.
+// U28a (catalog-only 32-bit, host-internal only; not guest table/save/network IDs): item/equipment/trait/monster/
+// quest/map/recipe use 0x100..0xffffffff and custom uses 1..0xffffffff. 0xffff stays a valid legacy/explicit ID
+// (no remap, no truncation); catalog IDs above 0xffff must be explicit (mhgu auto ranges stay 0x7000..0xffff and
+// 0x7f00..0xfffe). No public ABI layout changed: RmNativeContentClaimV1.id / RmCatalogV1 / RmNativeContentQueryV1 /
+// RmNativeInstanceV1 already carry u32 IDs.
+// IDs are process-global until the owning mod unloads; the same ID cannot be claimed twice, even by the same mod.
+// Lua: rm.content_claim(kind, id) / rm.content_alloc(kind, first, last).
 static int content_kind(const char *kind, uint32_t *lo, uint32_t *hi) {
     if (!kind) return 0;
     if (!strcmp(kind, "weapon_piece") || !strcmp(kind, "weapon")) { *lo = 0x100; *hi = 0xffff; return 1; }
     if (!strcmp(kind, "icon_slot") || !strcmp(kind, "icon")) { *lo = 128; *hi = 255; return 2; }
     if (!strcmp(kind, "style_id") || !strcmp(kind, "style")) { *lo = 10; *hi = 65535; return 3; }
     if (!strcmp(kind, "model_id") || !strcmp(kind, "model")) { *lo = 0; *hi = 65535; return 4; }
-    // P2.3 content catalog IDs: separate namespaces per content class, custom range 0x100..0xffff (0..255 native).
-    if (!strcmp(kind, "item") || !strcmp(kind, "item_id")) { *lo = 0x100; *hi = 0xffff; return 5; }
-    if (!strcmp(kind, "equipment") || !strcmp(kind, "equip_id")) { *lo = 0x100; *hi = 0xffff; return 6; }
-    if (!strcmp(kind, "trait") || !strcmp(kind, "effect") || !strcmp(kind, "trait_id")) { *lo = 0x100; *hi = 0xffff; return 7; }
-    if (!strcmp(kind, "monster") || !strcmp(kind, "monster_id")) { *lo = 0x100; *hi = 0xffff; return 8; }
-    if (!strcmp(kind, "quest") || !strcmp(kind, "quest_id")) { *lo = 0x100; *hi = 0xffff; return 9; }
-    if (!strcmp(kind, "map") || !strcmp(kind, "map_id")) { *lo = 0x100; *hi = 0xffff; return 10; }
-    if (!strcmp(kind, "recipe") || !strcmp(kind, "recipe_id")) { *lo = 0x100; *hi = 0xffff; return 11; }
-    if (!strcmp(kind, "custom")) { *lo = 1; *hi = 0xffff; return 13; }
+    // P2.3 content catalog IDs: separate namespaces per content class. U28a raises the 8 catalog-only kinds to the
+    // full u32 ID space (0x100..0xffffffff; custom 1..0xffffffff). 0..255 stays reserved for GU native IDs, and
+    // 0xffff remains accepted for legacy definitions.
+    if (!strcmp(kind, "item") || !strcmp(kind, "item_id")) { *lo = 0x100; *hi = 0xffffffffu; return 5; }
+    if (!strcmp(kind, "equipment") || !strcmp(kind, "equip_id")) { *lo = 0x100; *hi = 0xffffffffu; return 6; }
+    if (!strcmp(kind, "trait") || !strcmp(kind, "effect") || !strcmp(kind, "trait_id")) { *lo = 0x100; *hi = 0xffffffffu; return 7; }
+    if (!strcmp(kind, "monster") || !strcmp(kind, "monster_id")) { *lo = 0x100; *hi = 0xffffffffu; return 8; }
+    if (!strcmp(kind, "quest") || !strcmp(kind, "quest_id")) { *lo = 0x100; *hi = 0xffffffffu; return 9; }
+    if (!strcmp(kind, "map") || !strcmp(kind, "map_id")) { *lo = 0x100; *hi = 0xffffffffu; return 10; }
+    if (!strcmp(kind, "recipe") || !strcmp(kind, "recipe_id")) { *lo = 0x100; *hi = 0xffffffffu; return 11; }
+    if (!strcmp(kind, "custom")) { *lo = 1; *hi = 0xffffffffu; return 13; }
     // Custom weapon-type IDs: 0..15 reserved for GU's native weapon types, 16..65535 for independent types
     // (same reservation as super-wzk WeaponId::FIRST_CUSTOM); cross-mod unique via the host claim table.
     if (!strcmp(kind, "weapon_type") || !strcmp(kind, "weapon_type_id")) { *lo = 16; *hi = 0xffff; return 12; }
     return 0;
 }
-static int content_claim_used(uint8_t k, uint16_t id, RmMod **owner) {
+static int content_claim_used(uint8_t k, uint32_t id, RmMod **owner) {
     for (int i = 0; i < H->nclaims; i++)
         if (H->claims[i].kind == k && H->claims[i].id == id) { if (owner) *owner = H->claims[i].owner; return 1; }
     return 0;
 }
-static int content_claim_add(RmMod *mod, uint8_t k, uint16_t id) {
+static int content_claim_add(RmMod *mod, uint8_t k, uint32_t id) {
     pthread_mutex_lock(&report_mu);
     if (H->nclaims == H->cap_claims) {
         int nc = H->cap_claims ? H->cap_claims * 2 : 16;
@@ -4098,15 +4108,18 @@ static int content_claim_add(RmMod *mod, uint8_t k, uint16_t id) {
     pthread_mutex_unlock(&report_mu);
     return 0;
 }
-static RmClaim *content_claim_find(uint8_t k, uint16_t id);
+static RmClaim *content_claim_find(uint8_t k, uint32_t id);
 int rm_host_content_claim_auto(RmMod *mod, const char *kind, uint32_t *out) {
     uint32_t lo = 0, hi = 0;
     int k = content_kind(kind, &lo, &hi);
     if (!mod || !k || !out) { set_error("content_claim: invalid args"); return -1; }
-    for (uint32_t id = lo; id <= hi; id++) {
-        if (content_claim_find((uint8_t)k, (uint16_t)id)) continue;
-        if (rm_host_content_claim(mod, kind, id) == 1) { *out = id; return 0; }
-        return -1;
+    // hi may be UINT32_MAX: stop at hi before incrementing so the loop cannot wrap.
+    for (uint32_t id = lo;; id++) {
+        if (!content_claim_find((uint8_t)k, id)) {
+            if (rm_host_content_claim(mod, kind, id) == 1) { *out = id; return 0; }
+            return -1;
+        }
+        if (id == hi) break;
     }
     set_error("content_claim: no free id for %s", kind);
     return -1;
@@ -4115,7 +4128,7 @@ int rm_host_content_claim_auto(RmMod *mod, const char *kind, uint32_t *out) {
 // P2 global content metadata: each claimed ID may carry a JSON descriptor (owned by the claiming mod, freed on release).
 // Set by mhgu.weapon for weapon_piece (id/name/kind/base_id/level/icon_slot/...) so other mods / native registries /
 // trade/UI modules can enumerate and resolve cross-mod content without sharing Lua states.
-static RmClaim *content_claim_find(uint8_t k, uint16_t id) {
+static RmClaim *content_claim_find(uint8_t k, uint32_t id) {
     for (int i = 0; i < H->nclaims; i++)
         if (H->claims[i].kind == k && H->claims[i].id == id) return &H->claims[i];
     return NULL;
@@ -4125,7 +4138,7 @@ int rm_host_content_meta_set(RmMod *mod, const char *kind, uint32_t id, const ch
     int k = content_kind(kind, &lo, &hi);
     if (!mod || !k || !json || id < lo || id > hi) { set_error("content_meta: invalid args"); return -1; }
     if (strlen(json) > 8192) { set_error("content_meta: metadata must be <= 8192 bytes"); return -1; }
-    RmClaim *c = content_claim_find((uint8_t)k, (uint16_t)id);
+    RmClaim *c = content_claim_find((uint8_t)k, id);
     if (!c || c->owner != mod) { set_error("content_meta: %s 0x%x is not claimed by this mod", kind, id); return -1; }
     char *copy = strdup(json);
     if (!copy) { set_error("content_meta: out of memory"); return -1; }
@@ -4137,7 +4150,7 @@ const char *rm_host_content_meta_get(const char *kind, uint32_t id, const char *
     uint32_t lo = 0, hi = 0;
     int k = content_kind(kind, &lo, &hi);
     if (!k || id < lo || id > hi) { set_error("content_meta: invalid ID or kind '%s'", kind ? kind : "?"); return NULL; }
-    RmClaim *c = content_claim_find((uint8_t)k, (uint16_t)id);
+    RmClaim *c = content_claim_find((uint8_t)k, id);
     if (!c || !c->json) return NULL;
     if (owner) *owner = c->owner ? c->owner->id : "?";
     return c->json;
@@ -4196,7 +4209,7 @@ int rm_host_instance_create(RmMod *mod, const char *kind, uint32_t content_id, u
         set_error("instance_create: invalid kind/content/level (%s 0x%x level %u)", kind ? kind : "?", content_id, level);
         return -1;
     }
-    RmClaim *c = content_claim_find((uint8_t)k, (uint16_t)content_id);
+    RmClaim *c = content_claim_find((uint8_t)k, content_id);
     if (!c) { set_error("instance_create: content %s 0x%x is not registered", kind, content_id); return -1; }
     if (json && strlen(json) > 4096) { set_error("instance_create: metadata must be <= 4096 bytes"); return -1; }
     uint32_t id = H->next_instance_id ? H->next_instance_id : 1;
@@ -4207,7 +4220,7 @@ int rm_host_instance_create(RmMod *mod, const char *kind, uint32_t content_id, u
     }
     RmInstance *inst = vec_grow_contig((void **)&H->instances, &H->ninstances, &H->cap_instances, sizeof *inst);
     if (!inst) { set_error("instance_create: out of memory"); return -1; }
-    inst->id = id; inst->owner = mod; inst->kind = (uint8_t)k; inst->content_id = (uint16_t)content_id;
+    inst->id = id; inst->owner = mod; inst->kind = (uint8_t)k; inst->content_id = content_id;
     inst->level = level; inst->json = json && *json ? strdup(json) : NULL;
     if (json && *json && !inst->json) { set_error("instance_create: out of memory"); return -1; }
     H->ninstances++;
@@ -4293,7 +4306,7 @@ int rm_host_content_claim(RmMod *mod, const char *kind, uint32_t id) {
         return 0;
     }
     RmMod *owner = NULL;
-    if (content_claim_used((uint8_t)k, (uint16_t)id, &owner)) {
+    if (content_claim_used((uint8_t)k, id, &owner)) {
         char d[240];
         snprintf(d, sizeof d, "content claim conflict: %s 0x%x already claimed by %s; %s cannot claim it (first claim wins)",
                  kind, id, owner ? owner->id : "?", mod->id);
@@ -4301,7 +4314,7 @@ int rm_host_content_claim(RmMod *mod, const char *kind, uint32_t id) {
         set_error("content id %s 0x%x already claimed by mod %s", kind, id, owner ? owner->id : "?");
         return 0;
     }
-    if (content_claim_add(mod, (uint8_t)k, (uint16_t)id) != 0) return 0;
+    if (content_claim_add(mod, (uint8_t)k, id) != 0) return 0;
     return 1;
 }
 // 0 = allocated (written to *out), -1 = invalid/exhausted (error set).
@@ -4312,11 +4325,14 @@ int rm_host_content_alloc(RmMod *mod, const char *kind, uint32_t first, uint32_t
     if (first < lo) first = lo;
     if (last > hi) last = hi;
     if (first > last) { set_error("content alloc %s: empty range %u..%u", kind, first, last); return -1; }
-    for (uint32_t id = first; id <= last; id++) {
-        if (content_claim_used((uint8_t)k, (uint16_t)id, NULL)) continue;
-        if (content_claim_add(mod, (uint8_t)k, (uint16_t)id) != 0) return -1;
-        *out = id;
-        return 0;
+    // last may be UINT32_MAX: stop at last before incrementing so the loop cannot wrap.
+    for (uint32_t id = first;; id++) {
+        if (!content_claim_used((uint8_t)k, id, NULL)) {
+            if (content_claim_add(mod, (uint8_t)k, id) != 0) return -1;
+            *out = id;
+            return 0;
+        }
+        if (id == last) break;
     }
     set_error("content alloc %s: range 0x%x..0x%x exhausted", kind, first, last);
     return -1;
@@ -5590,7 +5606,9 @@ static int content_copy_out(char *dst, uint32_t cap, const char *src) {
     return n < 0 ? 0 : n;
 }
 static int content_query_get(const char *kind, uint32_t id, char *owner, uint32_t owner_cap, char *json, uint32_t json_cap) {
-    if (!kind || id > 0xffff) return 0;
+    // No 0xffff cap here: rm_host_content_meta_get validates id against the kind's range (U28a catalog-only kinds
+    // accept the full u32 space; guest-bound kinds still reject >0xffff / u8 / u16 limits).
+    if (!kind) return 0;
     const char *o = NULL;
     const char *j = rm_host_content_meta_get(kind, id, &o);
     if (!j) return 0;
@@ -7093,6 +7111,7 @@ static void capability_lookup(uint32_t capability_id, uint32_t *out_supported, u
         case RM_CAP_ENVIRONMENT_V1: supported = 1; version = 1; break;
         case RM_CAP_CONTENT32_V1: break;  // reserved placeholder for U28b
         case RM_CAP_ICON16_V1: break;     // reserved placeholder for U29
+        case RM_CAP_CONTENT32_CATALOG_V1: supported = 1; version = 1; break;  // U28a: 8 catalog-only kinds, host-side u32
         case RM_CAP_RENDER_EFFECTS_V1:
             if (host_effects_export_available()) { supported = 1; version = 1; flags = RM_CAP_FLAG_EXPERIMENTAL; }
             break;
