@@ -18,6 +18,14 @@ pub(crate) struct Manifest {
     carrier: u8,
     #[serde(default)]
     npc: bool,
+    #[serde(default)]
+    counter: Option<Counter>,
+}
+
+#[derive(Deserialize)]
+#[serde(deny_unknown_fields)]
+struct Counter {
+    quests: Vec<u32>,
 }
 
 pub(crate) struct Entry {
@@ -27,6 +35,7 @@ pub(crate) struct Entry {
     main: CString,
     area: CString,
     npc: Option<CString>,
+    counter: Option<Counter>,
 }
 
 #[repr(C)]
@@ -54,6 +63,7 @@ struct Registry {
     queued: Option<Move>,
     departing: Option<Move>,
     active: u32,
+    returning: u32,
     arriving: bool,
     generation: u32,
 }
@@ -63,6 +73,7 @@ static TOWNS: Shared<Registry> = Shared::new(Registry {
     queued: None,
     departing: None,
     active: 0,
+    returning: 0,
     arriving: false,
     generation: 0,
 });
@@ -77,7 +88,16 @@ impl Registry {
 
 pub(crate) fn prepare(batch: Vec<Manifest>) -> Result<Vec<Entry>, String> {
     let mut prepared = Vec::new();
-    for town in batch {
+    for mut town in batch {
+        if let Some(counter) = &mut town.counter {
+            let ids = &mut counter.quests;
+            ids.sort_unstable();
+            if ids.is_empty() || ids.len() > 256 || ids[0] == 0
+                || ids.windows(2).any(|pair| pair[0] == pair[1])
+            {
+                return Err("town counter expects 1..256 unique positive quest IDs".into());
+            }
+        }
         if !(1..=4).contains(&town.carrier)
             || town.name.trim().is_empty()
             || town.name.len() >= 80
@@ -105,6 +125,7 @@ pub(crate) fn prepare(batch: Vec<Manifest>) -> Result<Vec<Entry>, String> {
             key,
             name,
             carrier: town.carrier,
+            counter: town.counter,
             main: archive("v")?,
             area: archive("a00")?,
             npc: if town.npc {
@@ -120,6 +141,9 @@ pub(crate) fn prepare(batch: Vec<Manifest>) -> Result<Vec<Entry>, String> {
 pub(crate) fn commit(batch: Vec<Entry>) {
     if batch.is_empty() {
         return;
+    }
+    if batch.iter().any(|entry| entry.counter.is_some()) {
+        crate::quest::ensure_unlock_hook();
     }
     if TOWNS.with(|r| r.entries.is_empty()) {
         crate::stage::install_arc_path_hook();
@@ -146,6 +170,12 @@ pub(crate) fn archive(kind: u32, a: u32, b: u32) -> Option<&'static CStr> {
     };
     info!("town: ARC {}", path.to_str().unwrap_or("?"));
     Some(path)
+}
+
+pub(crate) fn counter_allows(id: u32) -> bool {
+    let Some(entry) = TOWNS.with(|r| r.get(r.active)) else { return true };
+    let Some(counter) = &entry.counter else { return true };
+    counter.quests.binary_search(&id).is_ok()
 }
 
 const GAME: u32 = 0x188ca48;
@@ -336,8 +366,7 @@ unsafe fn walk(area: u32) -> u32 {
     original!(area)
 }}
 
-// GU commits both town moves and quest departures here. Retire the old route
-// before any request for the new scene. Only publish the requested destination.
+// GU commits both town moves and quest departures here.
 gu_hook! { 0x6bdfd0,
 unsafe fn change(area: u32) -> u32 {
     let kind: u32 = unsafe { read(area, 0xcc) };
@@ -346,13 +375,21 @@ unsafe fn change(area: u32) -> u32 {
     let offline = !unsafe { online() };
     let slot = TOWNS.with(|r| {
         r.queued = None;
+        // A hunt returns through archive loading before GU enters the town.
+        r.returning = if kind == 2 && offline
+            && r.get(r.active).is_some_and(|e| e.counter.is_some())
+        {
+            r.active
+        } else {
+            0
+        };
         r.active = match r.departing.take() {
             Some(req) if offline && kind == 1 && req.source == area && req.retail == town && sub == 0 => req.slot,
             _ => 0,
         };
         r.generation = r.generation.wrapping_add(1);
         r.arriving = r.active != 0;
-        publish(r.get(r.active));
+        publish(r.get(r.active).or_else(|| r.get(r.returning)));
         r.active
     });
     info!("town: move kind {kind}, destination {town}/{sub}, slot {slot}");
@@ -366,14 +403,34 @@ fn publish(entry: Option<&'static Entry>) {
     );
 }
 
+pub(crate) fn reset_character() {
+    TOWNS.with(|r| {
+        r.active = 0;
+        r.returning = 0;
+        r.queued = None;
+        r.departing = None;
+        r.arriving = false;
+        publish(None);
+    });
+}
+
 // A fresh load (including returning to the title and loading the same character)
 // may enter a village without a preceding village-to-village move.
 gu_hook! { 0x6bcae8,
 unsafe fn enter(area: u32) -> u32 {
+    let game: u32 = unsafe { read(text(), GAME) };
+    let carrier = if game != 0 && !unsafe { online() } && unsafe { read::<u8>(game, 0x4d) } == 0 {
+        unsafe { read::<u8>(game, 0x4c) }
+    } else { 0 };
     TOWNS.with(|r| {
+        let returning = core::mem::take(&mut r.returning);
         if !r.arriving {
-            r.active = 0;
-            publish(None);
+            r.active = r.get(returning).filter(|e| e.carrier == carrier).map_or(0, |_| returning);
+            publish(r.get(r.active));
+            if returning != 0 {
+                r.generation = r.generation.wrapping_add(1);
+                info!("town: returned from hunt to slot {}", r.active);
+            }
         }
         r.arriving = false;
         r.queued = None;

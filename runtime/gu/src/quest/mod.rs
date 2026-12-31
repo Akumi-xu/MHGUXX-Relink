@@ -100,7 +100,7 @@ mod runtime {
         }))
     }
 
-    fn ensure_unlock_hook() {
+    pub(crate) fn ensure_unlock_hook() {
         if !HOOK_INSTALLED.swap(true, Ordering::AcqRel) {
             install!(gu_bindings::memory::text(), quest_open);
         }
@@ -667,10 +667,17 @@ mod runtime {
     }
 
     // The GU counter asks its unlock script about the quest ID.
-    // Retail quest IDs (< 10_000_000) are protected and always pass through natively.
+    // For listed retail IDs the original script still decides availability.
     gu_hook! { 0x3d7e90,
     unsafe fn quest_open(script: u32, answer: u32, number: u32) -> u32 {
-        if BYPASS_HOOK.load(Ordering::Acquire) || !is_valid_custom_quest_id(number) {
+        if BYPASS_HOOK.load(Ordering::Acquire) {
+            return original!(script, answer, number);
+        }
+        if !crate::town::counter_allows(number) {
+            unsafe { *(answer as *mut u8) = 0 };
+            return 0;
+        }
+        if !is_valid_custom_quest_id(number) {
             return original!(script, answer, number);
         }
         if manifest_map_ready(number) == Some(false) {
@@ -1005,5 +1012,5 @@ mod runtime {
     }
 }
 
-pub(crate) use runtime::{commit_parsed, is_manifest_quest, install, scan_romfs, manifest_icons, player_start_area};
+pub(crate) use runtime::{ensure_unlock_hook, commit_parsed, is_manifest_quest, install, scan_romfs, manifest_icons, player_start_area};
 pub(self) use runtime::manifest_category_star;
