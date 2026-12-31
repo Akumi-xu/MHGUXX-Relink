@@ -79,6 +79,37 @@ static uint8_t hs_lag_comp(void *ctx) {
     return config_live_lag_compensation() ? RMHS_LAG_ON : RMHS_LAG_OFF;
 }
 
+static bool hs_send_unicast(void *ctx, uint32_t to_ip, const uint8_t *frame, size_t len) {
+    int fd = g_udp_fd;
+    (void)ctx;
+    if (fd < 0 || !frame || len == 0 || len > RMHS_MAX_FRAME) return false;
+    {
+        uint32_t dst = to_ip ? to_ip : 0xFFFFFFFFu;
+        int r = vsock_host_sendto(fd, frame, (uint32_t)len, dst, RM_HANDSHAKE_UDP_PORT);
+        return r == (int)len;
+    }
+}
+
+static size_t hs_providers(void *ctx, RmHsProvider *out, size_t cap) {
+    (void)ctx;
+    return runtime_mods_handshake_providers(out, cap);
+}
+
+static bool hs_quest_online(void *ctx, uint32_t quest_id, RmHsOnline *out) {
+    (void)ctx;
+    return runtime_mods_handshake_quest_online(quest_id, out);
+}
+
+static size_t hs_participants(void *ctx, uint32_t *out_ips, size_t cap) {
+    (void)ctx;
+    if (!out_ips || cap == 0 || !ldn_net_up()) return 0;
+    {
+        int max = cap > RMHS_MAX_PEERS ? (int)RMHS_MAX_PEERS : (int)cap;
+        int n = ldn_players(out_ips, NULL, max);
+        return n > 0 ? (size_t)n : 0;
+    }
+}
+
 // Per-process session instance: random, nonzero, never persisted. Mixed from the monotonic clock, pid, our virtual
 // ip (0 before a network exists), a stack/static address and arc4random; splitmix64 finaliser.
 static uint64_t hs_make_instance(void) {
@@ -126,8 +157,9 @@ static void hs_unlock(void *ctx) {
 // ---- public adapter API (declared in net.h) ------------------------------------------------------------------
 
 void handshake_init(void) {
-    static const RmHsHostOps ops = {hs_net_up, hs_own_ip, hs_now_ms, hs_send_broadcast, hs_log_line, hs_identity,
-                                    hs_lag_comp};
+    static const RmHsHostOps ops = {hs_net_up,        hs_own_ip,       hs_now_ms,      hs_send_broadcast,
+                                    hs_log_line,      hs_identity,     hs_lag_comp,    hs_send_unicast,
+                                    hs_providers,     hs_quest_online, hs_participants};
     RmHsHostConfig cfg;
     if (!hs_mutex_ready()) {
         LOG("[rm] handshake: mutex init failed; handshake unavailable\n");
@@ -204,5 +236,35 @@ void handshake_udp_received(uint32_t src_ip, const uint8_t *data, size_t len) {
     if (!__atomic_load_n(&g_initialized, __ATOMIC_ACQUIRE)) return;
     pthread_mutex_lock(&g_mu);
     if (__atomic_load_n(&g_initialized, __ATOMIC_ACQUIRE)) rm_hs_host_receive(&g_hs, src_ip, data, len);
+    pthread_mutex_unlock(&g_mu);
+}
+
+int handshake_gate_begin(uint8_t mode, const RmHsTaskInfo *task, uint32_t target_ip) {
+    int rc = RMHS_ERR_ARG;
+    if (!__atomic_load_n(&g_initialized, __ATOMIC_ACQUIRE)) return RMHS_ERR_ARG;
+    pthread_mutex_lock(&g_mu);
+    if (__atomic_load_n(&g_initialized, __ATOMIC_ACQUIRE))
+        rc = rm_hs_host_gate_begin(&g_hs, mode, task, target_ip);
+    pthread_mutex_unlock(&g_mu);
+    return rc;
+}
+
+int handshake_gate_poll(RmHsGateResult *out) {
+    int st = RMHS_GATE_IDLE;
+    if (!__atomic_load_n(&g_initialized, __ATOMIC_ACQUIRE)) {
+        if (out) memset(out, 0, sizeof *out);
+        return RMHS_GATE_IDLE;
+    }
+    pthread_mutex_lock(&g_mu);
+    if (__atomic_load_n(&g_initialized, __ATOMIC_ACQUIRE)) st = rm_hs_host_gate_poll(&g_hs, out);
+    else if (out) memset(out, 0, sizeof *out);
+    pthread_mutex_unlock(&g_mu);
+    return st;
+}
+
+void handshake_gate_cancel(void) {
+    if (!__atomic_load_n(&g_initialized, __ATOMIC_ACQUIRE)) return;
+    pthread_mutex_lock(&g_mu);
+    if (__atomic_load_n(&g_initialized, __ATOMIC_ACQUIRE)) rm_hs_host_gate_cancel(&g_hs);
     pthread_mutex_unlock(&g_mu);
 }

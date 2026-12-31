@@ -1,5 +1,6 @@
-// B4-min handshake host layer: HELLO exchange on top of the pure protocol/state core (mod_handshake.c).
-// No OS/network/clock/environment/file calls: all effects go through RmHsHostOps. See mod_handshake_host.h.
+// B4-min handshake host layer: HELLO exchange, QUERY/ANSWER responder and requester gate state machine on top of
+// mod_handshake.c + mod_handshake_deps.c. No OS/network/clock/environment/file/heap calls; all effects go through
+// RmHsHostOps. See mod_handshake_host.h.
 #include <stdarg.h>
 #include <stdio.h>
 #include <string.h>
@@ -30,6 +31,24 @@ static void hb_puts(HsBuf *b, const char *s) {
     for (; *s; s++) hb_putc(b, *s);
 }
 
+static void hb_json_str(HsBuf *b, const char *s) {
+    hb_putc(b, '"');
+    if (s) {
+        for (; *s; s++) {
+            unsigned char c = (unsigned char)*s;
+            if (c == '"' || c == '\\') {
+                hb_putc(b, '\\');
+                hb_putc(b, (char)c);
+            } else if (c >= 0x20u && c < 0x7fu) {
+                hb_putc(b, (char)c);
+            } else {
+                hb_putc(b, ' ');
+            }
+        }
+    }
+    hb_putc(b, '"');
+}
+
 #if defined(__GNUC__) || defined(__clang__)
 __attribute__((format(printf, 2, 3)))
 #endif
@@ -45,7 +64,6 @@ static void hb_printf(HsBuf *b, const char *fmt, ...) {
         for (size_t i = 0; i < (size_t)n; i++) hb_putc(b, tmp[i]);
         return;
     }
-    /* (no caller formats anywhere near 256 bytes; keep the required length exact if one ever does) */
     for (size_t i = 0; i + 1 < sizeof tmp; i++) hb_putc(b, tmp[i]);
     b->len += (size_t)n - (sizeof tmp - 1);
 }
@@ -78,6 +96,15 @@ static const char *hs_lag_name(uint8_t lag) {
     }
 }
 
+static const char *hs_mode_name(uint8_t mode) {
+    switch (mode) {
+    case RMHS_MODE_DEPART: return "depart";
+    case RMHS_MODE_JOIN: return "join";
+    case RMHS_MODE_MIDJOIN: return "midjoin";
+    default: return "unknown";
+    }
+}
+
 /* ---- small helpers ------------------------------------------------------------------------------------------- */
 
 static bool hs_formats_valid(uint8_t content_fmt, uint8_t wid_ver, uint8_t save_ver, uint8_t icon_bits) {
@@ -92,7 +119,6 @@ static void hs_log(RmHsHost *h, const char *line) {
     if (h && h->ops && h->ops->log && line) h->ops->log(h->ctx, line);
 }
 
-/* Rate-limited log clock: at most one line per RM_HS_HOST_LOG_INTERVAL_MS. A backwards clock counts as due. */
 static bool hs_log_due(bool *seen, uint64_t *last, uint64_t now) {
     if (*seen && now >= *last && now - *last < RM_HS_HOST_LOG_INTERVAL_MS) return false;
     *seen = true;
@@ -108,9 +134,7 @@ static bool hs_sent_equal(const RmHsHostSent *a, const RmHsHostSent *b) {
            a->lag_comp == b->lag_comp;
 }
 
-/* Current would-be HELLO contents: own ip, identity snapshot (normalised: unavailable -> version 0, zero digest),
- * static ABI/formats and the current lag-compensation value. */
-static void hs_read_current(RmHsHost *h, RmHsHostSent *out) {
+static void hs_read_current(RmHsHost *h, RmHsHostSent *out, bool *out_mapping_avail) {
     uint32_t mver = 0;
     uint8_t mdig[16] = {0};
     bool mavail = false;
@@ -121,6 +145,7 @@ static void hs_read_current(RmHsHost *h, RmHsHostSent *out) {
         mver = 0;
         memset(mdig, 0, sizeof mdig);
     }
+    if (out_mapping_avail) *out_mapping_avail = mavail;
     if (h->ops->lag_comp) lag = h->ops->lag_comp(h->ctx);
     if (lag != RMHS_LAG_ON && lag != RMHS_LAG_OFF) lag = RMHS_LAG_UNKNOWN;
     out->ip = h->online_ip;
@@ -136,7 +161,28 @@ static void hs_read_current(RmHsHost *h, RmHsHostSent *out) {
     out->lag_comp = lag;
 }
 
-/* Remove every peer currently in the table (fresh ones via remove_peer; stale ones via expire first). */
+static void hs_build_hello_from(const RmHsHost *h, const RmHsHostSent *cur, RmHsHello *out) {
+    memset(out, 0, sizeof *out);
+    out->instance = h->instance;
+    out->ip = cur->ip;
+    out->mapping_version = cur->mapping_version;
+    memcpy(out->mapping_digest, cur->mapping_digest, sizeof out->mapping_digest);
+    out->abi_actual = cur->abi_actual;
+    out->abi_min = cur->abi_min;
+    out->abi_max = cur->abi_max;
+    out->content_fmt = cur->content_fmt;
+    out->wid_ver = cur->wid_ver;
+    out->save_ver = cur->save_ver;
+    out->icon_bits = cur->icon_bits;
+    out->supports_v2 = false; /* B2 format v2 stays off: header flags bit0 = 0 */
+    out->lag_comp = cur->lag_comp;
+}
+
+static bool hs_send_to(RmHsHost *h, uint32_t to_ip, const uint8_t *frame, size_t len) {
+    if (to_ip != 0 && h->ops->send_unicast) return h->ops->send_unicast(h->ctx, to_ip, frame, len);
+    return h->ops->send_broadcast(h->ctx, frame, len);
+}
+
 static size_t hs_clear_peers(RmHsHost *h, uint64_t now) {
     RmHsPeer list[RMHS_MAX_PEERS];
     size_t n = rm_hs_state_peers(&h->state, now, list, RMHS_MAX_PEERS);
@@ -145,6 +191,106 @@ static size_t hs_clear_peers(RmHsHost *h, uint64_t now) {
     for (size_t i = 0; i < n; i++)
         if (rm_hs_state_remove_peer(&h->state, list[i].ip, now)) removed++;
     return removed;
+}
+
+static void hs_fill_gate_result(const RmHsHostGate *g, RmHsGateResult *out) {
+    if (!out) return;
+    memset(out, 0, sizeof *out);
+    out->state = g->state;
+    out->mode = g->mode;
+    out->verdict = g->agg.verdict;
+    out->peer_count = g->agg.peer_count;
+    out->quest_id = g->quest_id;
+    out->request_id = g->request_id;
+    out->timed_out = g->timed_out;
+    out->self_blocked = g->self_blocked;
+    out->reason_count = g->agg.reason_count;
+    if (out->reason_count > RMHS_MAX_REASONS) out->reason_count = RMHS_MAX_REASONS;
+    for (size_t i = 0; i < out->reason_count; i++) out->reasons[i] = g->agg.reasons[i];
+    snprintf(out->summary, sizeof out->summary, "%s", g->summary);
+}
+
+static void hs_gate_finalize(RmHsHost *h, const char *log_prefix) {
+    RmHsHostGate *g = &h->gate;
+    if (g->target_count > 0) {
+        RmHsPeerEval tmp[RMHS_MAX_PEERS];
+        size_t n = g->target_count > RMHS_MAX_PEERS ? RMHS_MAX_PEERS : g->target_count;
+        for (size_t i = 0; i < n; i++) tmp[i] = g->agg.peers[i];
+        (void)rm_hs_aggregate(tmp, n, &g->agg);
+    }
+    (void)rm_hs_format_aggregate_summary(&g->agg, g->summary, sizeof g->summary);
+    g->state = RMHS_GATE_DONE;
+    if (g->request_id != 0) (void)rm_hs_state_clear_query(&h->state, g->request_id);
+    hs_fill_gate_result(g, &h->last_gate);
+    h->has_last_gate = true;
+    {
+        char line[320];
+        snprintf(line, sizeof line, "%s: mode=%s quest=%u %s", log_prefix ? log_prefix : "gate done",
+                 hs_mode_name(g->mode), (unsigned)g->quest_id, g->summary);
+        hs_log(h, line);
+    }
+}
+
+static void hs_make_eval_opts(RmHsHost *h, bool hit_settlement, RmHsEvalOptions *opts) {
+    RmHsHostSent cur;
+    bool mavail = false;
+    hs_read_current(h, &cur, &mavail);
+    rm_hs_eval_options_init(opts);
+    opts->enabled = h->enabled;
+    opts->local_lag_comp = cur.lag_comp != RMHS_LAG_OFF;
+    opts->hit_settlement = hit_settlement;
+    opts->local_mapping_known = mavail;
+    opts->local_mapping_version = cur.mapping_version;
+    memcpy(opts->local_mapping_digest, cur.mapping_digest, 16);
+}
+
+static bool hs_send_gate_query(RmHsHost *h, bool only_unanswered) {
+    RmHsHostGate *g = &h->gate;
+    RmHsQuery q;
+    uint8_t frame[RMHS_MAX_FRAME];
+    int flen;
+    bool any_ok = false;
+
+    memset(&q, 0, sizeof q);
+    q.request_id = g->request_id;
+    q.mode = g->mode;
+    q.flags = g->need_resolved ? (uint8_t)RMHS_QUERY_FLAG_NEED_RESOLVED : 0u;
+    q.supports_v2 = false;
+    q.dep_count = (uint8_t)g->dep_count;
+    for (size_t i = 0; i < g->dep_count; i++) q.deps[i] = g->deps[i];
+    flen = rm_hs_encode_query(frame, sizeof frame, &q);
+    if (flen <= 0) {
+        h->send_fail++;
+        return false;
+    }
+    if (g->target_count == 1) {
+        if (!only_unanswered || !g->answered[0]) {
+            if (hs_send_to(h, g->target_ips[0], frame, (size_t)flen)) {
+                h->query_tx++;
+                any_ok = true;
+            } else {
+                h->send_fail++;
+            }
+        }
+    } else if (h->ops->send_unicast) {
+        for (size_t i = 0; i < g->target_count; i++) {
+            if (only_unanswered && g->answered[i]) continue;
+            if (h->ops->send_unicast(h->ctx, g->target_ips[i], frame, (size_t)flen)) {
+                h->query_tx++;
+                any_ok = true;
+            } else {
+                h->send_fail++;
+            }
+        }
+    } else {
+        if (h->ops->send_broadcast(h->ctx, frame, (size_t)flen)) {
+            h->query_tx++;
+            any_ok = true;
+        } else {
+            h->send_fail++;
+        }
+    }
+    return any_ok;
 }
 
 /* ---- lifecycle ----------------------------------------------------------------------------------------------- */
@@ -157,7 +303,7 @@ int rm_hs_host_init(RmHsHost *h, const RmHsHostOps *ops, void *ctx, const RmHsHo
     h->ops = ops;
     h->ctx = ctx;
     h->enabled = rm_hs_enabled_from_env(cfg->env_value);
-    h->instance = cfg->instance ? cfg->instance : 1u; /* self-filter needs a nonzero instance */
+    h->instance = cfg->instance ? cfg->instance : 1u;
     h->abi_actual = cfg->abi_actual;
     h->abi_min = cfg->abi_min;
     h->abi_max = cfg->abi_max;
@@ -185,26 +331,158 @@ int rm_hs_host_set_formats(RmHsHost *h, uint8_t content_fmt, uint8_t wid_ver, ui
     return RMHS_ERR_OK;
 }
 
-/* ---- tick: send cadence, offline clearing, change detection -------------------------------------------------- */
+/* ---- requester gate API -------------------------------------------------------------------------------------- */
+
+int rm_hs_host_gate_begin(RmHsHost *h, uint8_t mode, const RmHsTaskInfo *task, uint32_t target_ip) {
+    RmHsOnline online;
+    bool have_online = false;
+    RmHsProvider provs[RM_HS_HOST_MAX_PROVIDERS];
+    RmHsProviderSet pset;
+    RmHsBuildDiag diag;
+    RmHsHostGate *g;
+    uint64_t now;
+    uint32_t own_ip;
+    bool up;
+    int rc;
+
+    if (!h || !h->initialized || !h->ops) return RMHS_ERR_ARG;
+    if (mode > RMHS_MODE_MIDJOIN) return RMHS_ERR_ARG;
+
+    rm_hs_host_gate_cancel(h);
+    g = &h->gate;
+    memset(g, 0, sizeof *g);
+    g->mode = mode;
+    g->quest_id = task ? task->quest_id : 0u;
+
+    now = h->ops->now_ms(h->ctx);
+    up = h->ops->net_up(h->ctx);
+    own_ip = h->ops->own_ip(h->ctx);
+    if (up && own_ip != 0) h->online_ip = own_ip;
+
+    /* Snapshot local providers and quest online declaration (if any). */
+    memset(&online, 0, sizeof online);
+    if (g->quest_id != 0 && h->ops->quest_online) have_online = h->ops->quest_online(h->ctx, g->quest_id, &online);
+    pset.items = provs;
+    pset.count = h->ops->providers ? h->ops->providers(h->ctx, provs, RM_HS_HOST_MAX_PROVIDERS) : 0;
+    if (pset.count > RM_HS_HOST_MAX_PROVIDERS) pset.count = RM_HS_HOST_MAX_PROVIDERS;
+
+    rc = rm_hs_build_deps(have_online ? &online : NULL, task, &pset, g->deps, RMHS_MAX_DEPS, &g->dep_count, &diag);
+    if (rc != RMHS_ERR_OK) return rc;
+    rc = rm_hs_build_format(have_online ? &online : NULL, g->deps, g->dep_count, &pset, &g->fmt);
+    if (rc != RMHS_ERR_OK) return rc;
+    g->hit_settlement = rm_hs_online_hit_settlement(have_online ? &online : NULL, g->deps, g->dep_count);
+    g->need_resolved = (mode != RMHS_MODE_DEPART && !have_online && g->quest_id != 0);
+
+    /* Collect target peer IPs (offline -> 0 targets). */
+    if (up && own_ip != 0) {
+        if (target_ip != 0 && target_ip != own_ip) {
+            g->target_ips[0] = target_ip;
+            g->target_count = 1;
+        } else if (h->ops->participants) {
+            uint32_t raw[RMHS_MAX_PEERS];
+            size_t n = h->ops->participants(h->ctx, raw, RMHS_MAX_PEERS);
+            if (n > RMHS_MAX_PEERS) n = RMHS_MAX_PEERS;
+            for (size_t i = 0; i < n; i++) {
+                if (raw[i] == 0 || raw[i] == own_ip) continue;
+                bool dup = false;
+                for (size_t j = 0; j < g->target_count; j++)
+                    if (g->target_ips[j] == raw[i]) dup = true;
+                if (!dup && g->target_count < RMHS_MAX_PEERS) g->target_ips[g->target_count++] = raw[i];
+            }
+        } else {
+            RmHsPeer peers[RMHS_MAX_PEERS];
+            size_t n = rm_hs_state_peers(&h->state, now, peers, RMHS_MAX_PEERS);
+            for (size_t i = 0; i < n && g->target_count < RMHS_MAX_PEERS; i++)
+                if (peers[i].ip != 0 && peers[i].ip != own_ip) g->target_ips[g->target_count++] = peers[i].ip;
+        }
+    }
+
+    /* T12: offline / solo (0 peers) -> immediate OK, zero packets, zero wait. */
+    if (g->target_count == 0) {
+        (void)rm_hs_aggregate(NULL, 0, &g->agg);
+        hs_gate_finalize(h, "gate offline/solo");
+        return RMHS_ERR_OK;
+    }
+
+    /* T16: disabled switch -> evaluate every target peer as legacy immediately, zero packets. */
+    if (!h->enabled) {
+        RmHsEvalOptions opts;
+        hs_make_eval_opts(h, g->hit_settlement, &opts);
+        opts.enabled = false;
+        for (size_t i = 0; i < g->target_count; i++) {
+            (void)rm_hs_eval_with_answer(g->deps, g->dep_count, &g->fmt, &opts, NULL, NULL, &g->agg.peers[i]);
+            g->answered[i] = true;
+        }
+        hs_gate_finalize(h, "gate disabled");
+        return RMHS_ERR_OK;
+    }
+
+    /* Local self-check: if F requires format v2 while our own HELLO cannot do v2, block immediately. */
+    {
+        RmHsHostSent cur;
+        RmHsHello local_hello;
+        RmHsPeerEval self_ev;
+        hs_read_current(h, &cur, NULL);
+        hs_build_hello_from(h, &cur, &local_hello);
+        if (rm_hs_eval_self(g->deps, g->dep_count, &g->fmt, &local_hello, &pset, &self_ev) == RMHS_ERR_OK &&
+            self_ev.verdict == RMHS_BLOCK && rm_hs_format_needs_v2(&g->fmt)) {
+            g->self_blocked = true;
+            g->target_count = 1;
+            g->agg.peers[0] = self_ev;
+            g->answered[0] = true;
+            hs_gate_finalize(h, "gate self-block");
+            return RMHS_ERR_OK;
+        }
+    }
+
+    /* Begin pending QUERY against target peers. */
+    h->next_request_id++;
+    if (h->next_request_id == 0) h->next_request_id = 1;
+    g->request_id = h->next_request_id;
+    g->started_ms = now;
+    rm_hs_deps_digest(g->deps, g->dep_count, &g->fmt, g->deps_digest);
+    (void)rm_hs_state_begin_query(&h->state, g->request_id, g->deps_digest, now);
+    g->state = RMHS_GATE_PENDING;
+    (void)hs_send_gate_query(h, false);
+    return RMHS_ERR_OK;
+}
+
+int rm_hs_host_gate_poll(const RmHsHost *h, RmHsGateResult *out) {
+    if (!h || !h->initialized) {
+        if (out) memset(out, 0, sizeof *out);
+        return RMHS_GATE_IDLE;
+    }
+    if (out) hs_fill_gate_result(&h->gate, out);
+    return (int)h->gate.state;
+}
+
+void rm_hs_host_gate_cancel(RmHsHost *h) {
+    if (!h || !h->initialized) return;
+    if (h->gate.state == RMHS_GATE_PENDING && h->gate.request_id != 0)
+        (void)rm_hs_state_clear_query(&h->state, h->gate.request_id);
+    memset(&h->gate, 0, sizeof h->gate);
+    h->gate.state = RMHS_GATE_IDLE;
+}
+
+/* ---- tick: HELLO cadence, offline clearing, gate retry & timeout --------------------------------------------- */
 
 void rm_hs_host_tick(RmHsHost *h) {
     uint64_t now;
     bool up;
     uint32_t own_ip;
     if (!h || !h->initialized || !h->ops) return;
-    if (!h->enabled) return; /* disabled: no sends, no callbacks */
+    if (!h->enabled) return;
     now = h->ops->now_ms(h->ctx);
     up = h->ops->net_up(h->ctx);
     own_ip = h->ops->own_ip(h->ctx);
-    h->state.local_ip = own_ip; /* keep the core's ip self-filter current for the receive path */
+    h->state.local_ip = own_ip;
     h->state.local_instance = h->instance;
 
-    /* Offline (no network or no own address yet): no sends; clear every peer; reset the cadence so the first
-     * online tick sends immediately. */
     if (!up || own_ip == 0) {
+        if (h->gate.state == RMHS_GATE_PENDING) rm_hs_host_gate_cancel(h);
         if (h->was_online) {
             hs_clear_peers(h, now);
-            hs_log(h, "network down: paused (no HELLO sent)"); /* once per online -> offline edge */
+            hs_log(h, "network down: paused (no HELLO sent)");
         } else {
             (void)hs_clear_peers(h, now);
         }
@@ -220,7 +498,7 @@ void rm_hs_host_tick(RmHsHost *h) {
         h->online_ip = own_ip;
         h->hello_sent = false;
     } else if (own_ip != h->online_ip) {
-        /* Our own virtual address changed while online: a different network session; old peers don't carry over. */
+        if (h->gate.state == RMHS_GATE_PENDING) rm_hs_host_gate_cancel(h);
         if (h->online_ip != 0) (void)hs_clear_peers(h, now);
         h->online_ip = own_ip;
         h->hello_sent = false;
@@ -238,6 +516,27 @@ void rm_hs_host_tick(RmHsHost *h) {
         }
     }
 
+    /* Advance pending gate: retry at RM_HS_GATE_RETRY_MS, finalize unanswered peers as legacy at TIMEOUT. */
+    if (h->gate.state == RMHS_GATE_PENDING) {
+        RmHsHostGate *g = &h->gate;
+        uint64_t elapsed = now >= g->started_ms ? now - g->started_ms : 0;
+        if (elapsed >= RM_HS_GATE_TIMEOUT_MS) {
+            RmHsEvalOptions opts;
+            hs_make_eval_opts(h, g->hit_settlement, &opts);
+            g->timed_out = true;
+            for (size_t i = 0; i < g->target_count; i++) {
+                if (!g->answered[i]) {
+                    (void)rm_hs_eval_with_answer(g->deps, g->dep_count, &g->fmt, &opts, NULL, NULL, &g->agg.peers[i]);
+                    g->answered[i] = true;
+                }
+            }
+            hs_gate_finalize(h, "gate timeout");
+        } else if (!g->retried && elapsed >= RM_HS_GATE_RETRY_MS) {
+            g->retried = true;
+            (void)hs_send_gate_query(h, true);
+        }
+    }
+
     {
         RmHsHostSent cur;
         bool changed, due;
@@ -245,26 +544,13 @@ void rm_hs_host_tick(RmHsHost *h) {
         uint8_t frame[RMHS_MAX_FRAME];
         int flen;
         bool ok;
-        hs_read_current(h, &cur);
+        hs_read_current(h, &cur, NULL);
         changed = h->hello_sent && !hs_sent_equal(&h->sent, &cur);
         due = !h->hello_sent || changed || now < h->last_hello_ms ||
               now - h->last_hello_ms >= RM_HS_HOST_HELLO_INTERVAL_MS;
         if (!due) return;
 
-        memset(&hello, 0, sizeof hello);
-        hello.instance = h->instance;
-        hello.ip = cur.ip;
-        hello.mapping_version = cur.mapping_version;
-        memcpy(hello.mapping_digest, cur.mapping_digest, sizeof hello.mapping_digest);
-        hello.abi_actual = cur.abi_actual;
-        hello.abi_min = cur.abi_min;
-        hello.abi_max = cur.abi_max;
-        hello.content_fmt = cur.content_fmt;
-        hello.wid_ver = cur.wid_ver;
-        hello.save_ver = cur.save_ver;
-        hello.icon_bits = cur.icon_bits;
-        hello.supports_v2 = false; /* B2 format v2 stays off: header flags bit0 = 0, content_fmt = 1 */
-        hello.lag_comp = cur.lag_comp;
+        hs_build_hello_from(h, &cur, &hello);
         flen = rm_hs_encode_hello(frame, sizeof frame, &hello);
         if (flen <= 0) {
             h->send_fail++;
@@ -277,7 +563,6 @@ void rm_hs_host_tick(RmHsHost *h) {
         }
         ok = h->ops->send_broadcast(h->ctx, frame, (size_t)flen);
         if (!ok) {
-            /* Leave hello_sent / last_hello_ms / sent untouched so the next tick retries immediately. */
             h->send_fail++;
             if (hs_log_due(&h->send_fail_log_seen, &h->send_fail_log_ms, now))
                 hs_log(h, "hello send failed; will retry");
@@ -302,7 +587,7 @@ void rm_hs_host_tick(RmHsHost *h) {
     }
 }
 
-/* ---- receive: core ingest + rate-limited diagnostics ---------------------------------------------------------- */
+/* ---- receive: HELLO, QUERY responder, ANSWER gate consumer --------------------------------------------------- */
 
 static const char *hs_drop_name(int rc) {
     switch (rc) {
@@ -314,6 +599,115 @@ static const char *hs_drop_name(int rc) {
     }
 }
 
+static void hs_handle_query(RmHsHost *h, uint32_t from_ip, const RmHsQuery *q, uint64_t now) {
+    RmHsProvider provs[RM_HS_HOST_MAX_PROVIDERS];
+    RmHsProviderSet pset;
+    RmHsHostSent cur;
+    RmHsHello local_hello;
+    RmHsPeerEval ev;
+    RmHsAnswer ans;
+    uint8_t frame[RMHS_MAX_FRAME];
+    int flen;
+
+    pset.items = provs;
+    pset.count = h->ops->providers ? h->ops->providers(h->ctx, provs, RM_HS_HOST_MAX_PROVIDERS) : 0;
+    if (pset.count > RM_HS_HOST_MAX_PROVIDERS) pset.count = RM_HS_HOST_MAX_PROVIDERS;
+    hs_read_current(h, &cur, NULL);
+    hs_build_hello_from(h, &cur, &local_hello);
+
+    /* Answerer evaluates requester's D against local providers with fmt=NULL and lag/mapping-diff off. */
+    if (rm_hs_eval_self(q->deps, q->dep_count, NULL, &local_hello, &pset, &ev) != RMHS_ERR_OK) return;
+    if (rm_hs_answer_from_eval(&ev, q->request_id, h->instance, cur.mapping_version, cur.mapping_digest, false, &ans) !=
+        RMHS_ERR_OK)
+        return;
+
+    /* Optional NEED_RESOLVED backfill (for join/midjoin when requester only had quest_id). */
+    if ((q->flags & RMHS_QUERY_FLAG_NEED_RESOLVED) && q->dep_count > 0 && q->deps[0].category == RMHS_CAT_QUEST &&
+        q->deps[0].id != 0 && h->ops->quest_online) {
+        RmHsOnline qon;
+        if (h->ops->quest_online(h->ctx, q->deps[0].id, &qon) && qon.present) {
+            RmHsTaskInfo ti;
+            size_t rcnt = 0;
+            memset(&ti, 0, sizeof ti);
+            ti.quest_id = q->deps[0].id;
+            if (rm_hs_build_deps(&qon, &ti, &pset, ans.resolved, RMHS_MAX_DEPS, &rcnt, NULL) == RMHS_ERR_OK)
+                ans.resolved_count = (uint8_t)rcnt;
+        }
+    }
+
+    flen = rm_hs_encode_answer(frame, sizeof frame, &ans);
+    if (flen == RMHS_ERR_BOUNDS && ans.resolved_count > 0) {
+        ans.resolved_count = 0; /* keep ANSWER within 1024 B wire cap */
+        flen = rm_hs_encode_answer(frame, sizeof frame, &ans);
+    }
+    if (flen <= 0) {
+        h->send_fail++;
+        return;
+    }
+    if (!hs_send_to(h, from_ip, frame, (size_t)flen)) {
+        h->send_fail++;
+        return;
+    }
+    h->answer_tx++;
+    if (hs_log_due(&h->query_log_seen, &h->query_log_ms, now)) {
+        char ip[16], line[160];
+        hs_fmt_ip(ip, from_ip);
+        snprintf(line, sizeof line, "query answered: req=%u from=%s deps=%u verdict=%s", (unsigned)q->request_id, ip,
+                 (unsigned)q->dep_count, rm_hs_verdict_name(ans.verdict));
+        hs_log(h, line);
+    }
+}
+
+static void hs_handle_answer(RmHsHost *h, uint32_t from_ip, const RmHsAnswer *ans, uint64_t now) {
+    RmHsHostGate *g = &h->gate;
+    const RmHsPeer *peer;
+    size_t slot = RMHS_MAX_PEERS;
+    RmHsEvalOptions opts;
+    RmHsPeerEval ev;
+
+    h->answer_rx++;
+    if (g->state != RMHS_GATE_PENDING || ans->request_id != g->request_id) return;
+    for (size_t i = 0; i < g->target_count; i++) {
+        if (g->target_ips[i] == from_ip) {
+            slot = i;
+            break;
+        }
+    }
+    if (slot >= g->target_count || g->answered[slot]) return;
+    peer = rm_hs_state_peer(&h->state, from_ip, now);
+    if (!peer) return;
+    hs_make_eval_opts(h, g->hit_settlement, &opts);
+    if (rm_hs_eval_with_answer(g->deps, g->dep_count, &g->fmt, &opts, &peer->hello, ans, &ev) != RMHS_ERR_OK) return;
+
+    /* If host backfilled resolved_deps (join/midjoin), self-check them against our local providers/HELLO too. */
+    if (g->need_resolved && ans->resolved_count > 0) {
+        RmHsProvider provs[RM_HS_HOST_MAX_PROVIDERS];
+        RmHsProviderSet pset;
+        RmHsHostSent cur;
+        RmHsHello local_hello;
+        RmHsFormatReq rfmt;
+        RmHsPeerEval sev;
+        pset.items = provs;
+        pset.count = h->ops->providers ? h->ops->providers(h->ctx, provs, RM_HS_HOST_MAX_PROVIDERS) : 0;
+        if (pset.count > RM_HS_HOST_MAX_PROVIDERS) pset.count = RM_HS_HOST_MAX_PROVIDERS;
+        hs_read_current(h, &cur, NULL);
+        hs_build_hello_from(h, &cur, &local_hello);
+        memset(&rfmt, 0, sizeof rfmt);
+        if (rm_hs_build_format(NULL, ans->resolved, ans->resolved_count, &pset, &rfmt) == RMHS_ERR_OK &&
+            rm_hs_eval_self(ans->resolved, ans->resolved_count, &rfmt, &local_hello, &pset, &sev) == RMHS_ERR_OK &&
+            sev.verdict > ev.verdict) {
+            ev = sev;
+        }
+    }
+
+    g->agg.peers[slot] = ev;
+    g->answered[slot] = true;
+
+    for (size_t i = 0; i < g->target_count; i++)
+        if (!g->answered[i]) return;
+    hs_gate_finalize(h, "gate done");
+}
+
 void rm_hs_host_receive(RmHsHost *h, uint32_t from_ip, const uint8_t *data, size_t len) {
     uint64_t now;
     uint32_t own;
@@ -323,21 +717,19 @@ void rm_hs_host_receive(RmHsHost *h, uint32_t from_ip, const uint8_t *data, size
     if (!h || !h->initialized || !h->ops) return;
     now = h->ops->now_ms(h->ctx);
     if (!h->enabled) {
-        /* Core counts DROP_DISABLED without parsing or spending a rate-limit token. */
         (void)rm_hs_state_ingest(&h->state, data, len, from_ip, now, NULL);
         return;
     }
     own = h->ops->own_ip(h->ctx);
     if (!h->ops->net_up(h->ctx) || own == 0) {
-        /* Offline: ignore without parsing or changing peers; counted in host drops (dropped_offline). */
         h->dropped_offline++;
         return;
     }
+    h->online_ip = own;
     h->state.local_ip = own;
     before = h->state.stats;
     rc = rm_hs_state_ingest(&h->state, data, len, from_ip, now, &ev);
     if (rc == RMHS_INGEST_HELLO) {
-        /* Log new peers and HELLO changes; plain duplicates just refresh TTL (core hello_duplicate) and stay quiet. */
         if (h->state.stats.hello_duplicate == before.hello_duplicate) {
             const RmHsHello *hh = &ev.u.hello;
             bool updated = h->state.stats.hello_updated != before.hello_updated;
@@ -355,9 +747,11 @@ void rm_hs_host_receive(RmHsHost *h, uint32_t from_ip, const uint8_t *data, size
         return;
     }
     if (rc == RMHS_INGEST_QUERY) {
-        /* Slice 1: QUERY is decoded by the core (query_rx) but no ANSWER/UX is sent; note it rate-limited. */
-        if (hs_log_due(&h->query_log_seen, &h->query_log_ms, now))
-            hs_log(h, "QUERY received; ignored (QUERY/ANSWER not implemented in this slice)");
+        hs_handle_query(h, from_ip, &ev.u.query, now);
+        return;
+    }
+    if (rc == RMHS_INGEST_ANSWER) {
+        hs_handle_answer(h, from_ip, &ev.u.answer, now);
         return;
     }
     if (rc < 0 && rc != RMHS_INGEST_DROP_SELF && rc != RMHS_INGEST_DROP_DISABLED) {
@@ -401,6 +795,9 @@ void rm_hs_host_stats(const RmHsHost *h, RmHsHostStats *out) {
                  h->state.stats.dropped_spoofed + h->state.stats.dropped_stale + h->dropped_offline;
     out->send_fail = h->send_fail;
     out->dropped_offline = h->dropped_offline;
+    out->query_tx = h->query_tx;
+    out->answer_tx = h->answer_tx;
+    out->answer_rx = h->answer_rx;
 }
 
 /* ---- compatibility.json.handshake ---------------------------------------------------------------------------- */
@@ -423,7 +820,6 @@ size_t rm_hs_host_format_report_json(const RmHsHost *h, char *out, size_t cap) {
     }
     if (h->ops && h->ops->now_ms) now = h->ops->now_ms(h->ctx);
     n = rm_hs_state_peers(&h->state, now, peers, RMHS_MAX_PEERS);
-    /* deterministic order: numeric IP ascending, then instance ascending */
     for (size_t i = 1; i < n; i++) {
         RmHsPeer key = peers[i];
         size_t j = i;
@@ -457,9 +853,18 @@ size_t rm_hs_host_format_report_json(const RmHsHost *h, char *out, size_t cap) {
                   (unsigned)hh->wid_ver, (unsigned)hh->save_ver, (unsigned)hh->icon_bits, hs_lag_name(hh->lag_comp),
                   (unsigned long long)age);
     }
-    hb_printf(&b, "],\"stats\":{\"hello_tx\":%llu,\"hello_rx\":%llu,\"drops\":%llu,\"malformed\":%llu}}",
+    hb_printf(&b, "],\"stats\":{\"hello_tx\":%llu,\"hello_rx\":%llu,\"drops\":%llu,\"malformed\":%llu}",
               (unsigned long long)st.hello_tx, (unsigned long long)st.hello_rx, (unsigned long long)st.drops,
               (unsigned long long)st.malformed);
+    if (h->has_last_gate) {
+        const RmHsGateResult *lg = &h->last_gate;
+        hb_printf(&b, ",\"last_gate\":{\"quest\":%u,\"mode\":\"%s\",\"verdict\":\"%s\",\"peers\":%u,\"timed_out\":%s,\"summary\":",
+                  (unsigned)lg->quest_id, hs_mode_name(lg->mode), rm_hs_verdict_name(lg->verdict),
+                  (unsigned)lg->peer_count, lg->timed_out ? "true" : "false");
+        hb_json_str(&b, lg->summary);
+        hb_putc(&b, '}');
+    }
+    hb_putc(&b, '}');
     return hb_finish(&b);
 }
 

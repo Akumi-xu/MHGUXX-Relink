@@ -269,7 +269,22 @@ static bool pj_poll(Cpu*c){
             pj.task=m->task;pj.map=m->map;pj.entry=m->entry;pj.group=m->group;pj.members=m->members;pj.newcomer=me;
             if(!pj_select(slot)){pj_stop("owner_identity");continue;}
             bentry_selected_task=pj.task;bentry_selected_map=pj.map;bentry_entry_area=pj.entry;
-            pj.phase=3;quest_B_entry_request();atomic_store(&lj_display,2);
+            /* B4-min midjoin gate (before quest_B_entry_request / bentry_quarantine). */
+            RmHsTaskInfo ti={0};ti.quest_id=pj.task;ti.map_id=pj.map;
+            if(handshake_gate_begin(RMHS_MODE_MIDJOIN,&ti,ip)==RMHS_ERR_OK){
+                RmHsGateResult gr;int gst=handshake_gate_poll(&gr);
+                if(gst==RMHS_GATE_PENDING){pj.phase=8;atomic_store(&lj_display,1);}
+                else if(gst==RMHS_GATE_DONE&&gr.verdict==RMHS_BLOCK){
+                    overlay_notice_for("Mid-Join Blocked (Mod Handshake)",gr.summary,7000);
+                    pj_stop("handshake_blocked");
+                }else{
+                    if(gst==RMHS_GATE_DONE&&gr.verdict==RMHS_DEGRADE)
+                        overlay_notice_for("Mod Handshake Warning",gr.summary,5000);
+                    pj.phase=3;quest_B_entry_request();atomic_store(&lj_display,2);
+                }
+            }else{
+                pj.phase=3;quest_B_entry_request();atomic_store(&lj_display,2);
+            }
         }
         if(m->op==PJ_PREPARE&&slot==m->owner&&(m->members&(1u<<me))&&m->owner<4&&m->newcomer<4&&
            m->members<=15&&(m->members&(1u<<m->owner))&&(m->members&(1u<<m->newcomer))&&!(m->members&~connected)&&m->group){
@@ -307,6 +322,20 @@ static bool pj_poll(Cpu*c){
             if(offers==1){pj.owner=owner;pj.newcomer=me;pj.ticket=(uint32_t)(now^(now>>32));if(!pj.ticket)pj.ticket=1;
                 pj.phase=1;pj.next=0;pj.until=now+120000000000ull;atomic_store(&lj_display,1);}
             else LOG("[party272] need one active task offer, found=%u; wait for task load then click again\n",offers);
+        }
+    }
+    if(pj.phase==8){
+        RmHsGateResult gr;int gst=handshake_gate_poll(&gr);
+        if(gst==RMHS_GATE_DONE){
+            if(gr.verdict==RMHS_BLOCK){
+                overlay_notice_for("Mid-Join Blocked (Mod Handshake)",gr.summary,7000);
+                pj_stop("handshake_blocked");
+            }else{
+                if(gr.verdict==RMHS_DEGRADE)overlay_notice_for("Mod Handshake Warning",gr.summary,5000);
+                pj.phase=3;quest_B_entry_request();atomic_store(&lj_display,2);
+            }
+        }else if(gst==RMHS_GATE_IDLE){
+            pj_stop("handshake_cancelled");
         }
     }
     if(pj.phase==3&&!bentry_phase&&!atomic_load(&bentry_request)&&!atomic_load(&bentry_quarantine))pj_stop("resource_preparation_failed");

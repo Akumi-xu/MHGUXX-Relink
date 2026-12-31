@@ -196,6 +196,13 @@ transport GUID before acting. `quest_join_trial.c` keeps XTH's retired pre-admis
   keeps talking. It is released at commit/active; before that, a failure leaves the state for the town
   cleanup to clear (return to town, or restart the joining game). A failed transaction is not rolled back
   in place.
+- **B4-min handshake gate (2026-12-31, offline only):** after `PJ_GRANT` and before `quest_B_entry_request()`,
+  `runtime/hle/quest_party_join.h` runs a `RMHS_MODE_MIDJOIN` gate against the host (`handshake_gate_begin/poll`
+  in `runtime/hle/handshake_gate.c`): a pending QUERY parks the transaction in the new `phase=8` (`lj_display=1`);
+  `BLOCK` shows `Mid-Join Blocked (Mod Handshake)` and stops with `handshake_blocked`; `DEGRADE` shows a warning and
+  continues; a cancelled gate (e.g. network down) stops with `handshake_cancelled`. Hosts that do not answer within
+  1500 ms are evaluated as legacy (v1 tasks pass with an advisory). Only offline host tests cover the gate state
+  machine (`tests/test_handshake_host.c`, 551 checks); the mid-join path was not re-run live after the gate was added.
 - **Crossplay:** the sidecar is UDP and therefore works in Ryujinx and room hubs. The port-only `F_AUX`
   features (small-monster sync, HP scaling, hitsync/partsync, friend/mod messages) are already off in
   crossplay hubs and are not used by live join.

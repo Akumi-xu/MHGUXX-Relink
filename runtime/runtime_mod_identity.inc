@@ -1370,3 +1370,109 @@ void runtime_mods_identity_snapshot(uint32_t *out_version, uint8_t out_digest[16
     if (out_digest) memcpy(out_digest, dig, sizeof dig);
     if (out_available) *out_available = avail;
 }
+
+// ---- B4-min handshake provider & quest online snapshots (Slice 2b) -------------------------------------------------
+// Map content_kind() (1..13) to canonical handshake wire category + RMHS_KIND_*.
+static bool hs_claim_kind_map(uint8_t claim_kind, uint8_t *out_cat, uint8_t *out_kind) {
+    switch (claim_kind) {
+    case 1: *out_cat = RMHS_CAT_EQUIPMENT; *out_kind = RMHS_KIND_WEAPON_PIECE; return true;
+    case 2: *out_cat = RMHS_CAT_EQUIPMENT; *out_kind = RMHS_KIND_ICON_SLOT; return true;
+    case 3: *out_cat = RMHS_CAT_EQUIPMENT; *out_kind = RMHS_KIND_STYLE_ID; return true;
+    case 4: *out_cat = RMHS_CAT_EQUIPMENT; *out_kind = RMHS_KIND_MODEL_ID; return true;
+    case 5: *out_cat = RMHS_CAT_REWARD;    *out_kind = RMHS_KIND_ITEM; return true;
+    case 6: *out_cat = RMHS_CAT_EQUIPMENT; *out_kind = RMHS_KIND_EQUIPMENT; return true;
+    case 7: *out_cat = RMHS_CAT_EQUIPMENT; *out_kind = RMHS_KIND_TRAIT; return true;
+    case 8: *out_cat = RMHS_CAT_SPECIES;   *out_kind = RMHS_KIND_MONSTER; return true;
+    case 9: *out_cat = RMHS_CAT_QUEST;     *out_kind = RMHS_KIND_QUEST; return true;
+    case 10: *out_cat = RMHS_CAT_MAP;      *out_kind = RMHS_KIND_MAP; return true;
+    case 11: *out_cat = RMHS_CAT_REWARD;   *out_kind = RMHS_KIND_RECIPE; return true;
+    case 12: *out_cat = RMHS_CAT_EQUIPMENT;*out_kind = RMHS_KIND_WEAPON_TYPE; return true;
+    case 13: *out_cat = RMHS_CAT_REWARD;   *out_kind = RMHS_KIND_CUSTOM; return true;
+    default: return false;
+    }
+}
+
+size_t runtime_mods_handshake_providers(RmHsProvider *out, size_t cap) {
+    size_t count = 0;
+    if (!out || cap == 0 || !H) return 0;
+
+    /* 1. Snapshot active claims and parse their optional top-level `online` declarations under report_mu. */
+    pthread_mutex_lock(&report_mu);
+    for (int i = 0; i < H->nclaims && count < cap; i++) {
+        const RmClaim *c = &H->claims[i];
+        uint8_t cat = 0, kind = RMHS_KIND_NONE;
+        RmHsOnline on;
+        bool has_on = false;
+        if (!c->owner || !hs_claim_kind_map(c->kind, &cat, &kind)) continue;
+        memset(&on, 0, sizeof on);
+        if (c->json && rm_hs_online_parse(c->json, &on) == RMHS_ERR_OK && on.present) has_on = true;
+
+        RmHsProvider *p = &out[count++];
+        memset(p, 0, sizeof *p);
+        p->category = cat;
+        p->kind = kind;
+        p->status = RMHS_PROVIDER_ACTIVE;
+        p->catalog_id = c->id;
+        snprintf(p->owner, sizeof p->owner, "%s", c->owner->id);
+        if (has_on) {
+            p->guest_id = on.guest_id;
+            p->version = on.version;
+            p->formats = on.formats;
+            for (uint8_t j = 0; j < on.provides_count && count < cap; j++) {
+                RmHsProvider *bp = &out[count++];
+                memset(bp, 0, sizeof *bp);
+                bp->category = RMHS_CAT_BEHAVIOR;
+                bp->kind = RMHS_KIND_NONE;
+                bp->status = RMHS_PROVIDER_ACTIVE;
+                bp->version = on.provides[j].version;
+                snprintf(bp->key, sizeof bp->key, "%s", on.provides[j].key);
+                snprintf(bp->owner, sizeof bp->owner, "%s", c->owner->id);
+            }
+        }
+    }
+    pthread_mutex_unlock(&report_mu);
+
+    /* 2. Enrich content providers with logical keys and legacy_ids from the B1.2b identity mapping under identity_mu. */
+    pthread_mutex_lock(&identity_mu);
+    if (H->identity_ok && H->identity_entries) {
+        for (size_t i = 0; i < count; i++) {
+            RmHsProvider *p = &out[i];
+            if (p->category == RMHS_CAT_BEHAVIOR || p->catalog_id == 0) continue;
+            for (int j = 0; j < H->nidentity; j++) {
+                const RmIdentityEntry *e = &H->identity_entries[j];
+                uint8_t ecat = 0, ekind = RMHS_KIND_NONE;
+                if (!hs_claim_kind_map(e->kind, &ecat, &ekind)) continue;
+                if (ekind != p->kind || e->id != p->catalog_id) continue;
+                snprintf(p->key, sizeof p->key, "%s", e->key);
+                p->legacy_count = 0;
+                for (int k = 0; k < e->nlegacy && p->legacy_count < RMHS_MAX_LEGACY_IDS; k++)
+                    p->legacy_ids[p->legacy_count++] = e->legacy_ids[k];
+                if (e->status == RM_IDENTITY_STATUS_DISABLED) p->status = RMHS_PROVIDER_DISABLED;
+                else if (e->status == RM_IDENTITY_STATUS_ORPHAN) p->status = RMHS_PROVIDER_ORPHAN;
+                break;
+            }
+        }
+    }
+    pthread_mutex_unlock(&identity_mu);
+    return count;
+}
+
+bool runtime_mods_handshake_quest_online(uint32_t quest_id, RmHsOnline *out) {
+    bool found = false;
+    if (!out || quest_id == 0 || !H) return false;
+    memset(out, 0, sizeof *out);
+    pthread_mutex_lock(&report_mu);
+    for (int i = 0; i < H->nclaims; i++) {
+        const RmClaim *c = &H->claims[i];
+        RmHsOnline on;
+        if (c->kind != 9 || !c->json) continue; /* kind 9 == quest */
+        if (rm_hs_online_parse(c->json, &on) == RMHS_ERR_OK && on.present &&
+            (on.guest_id == quest_id || (on.guest_id == 0 && c->id == quest_id))) {
+            *out = on;
+            found = true;
+            break;
+        }
+    }
+    pthread_mutex_unlock(&report_mu);
+    return found;
+}

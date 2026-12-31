@@ -19,6 +19,7 @@
 #include "runtime_mod.h"
 #include "runtime_mod_internal.h"
 #include "runtime_mod_identity.h"
+#include "mod_handshake_deps.h"
 #include "runtime_mod_pcm.h"
 #include "runtime_mod_lua.h"
 #include "runtime_mod_wasm.h"
