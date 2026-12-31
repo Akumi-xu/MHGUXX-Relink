@@ -1,2 +1,5 @@
 runtime/effects/sdk-tree.sha256 text eol=lf
 scripts/ci-effects.sh text eol=lf
+runtime/main.c whitespace=cr-at-eol
+runtime/hle/input.c whitespace=cr-at-eol
+runtime/nvn/vulkan/device.c whitespace=cr-at-eol

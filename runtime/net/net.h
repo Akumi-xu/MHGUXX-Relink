@@ -138,6 +138,14 @@ void vsock_deliver(const VPacket *p, const void *data, uint32_t len);  // from t
 void vsock_peer_gone(uint32_t ip);  // a node left: its TCP connections end
 void vsock_network_down(void);      // the network is gone: every connection ends, queues empty
 
+// handshake.c: B4-min minimal handshake (HELLO only; wiring slice 1). Host state lives in mod_handshake_host.c;
+// this adapter binds LDN/vsock/clock/identity/config and the port-47360 virtual UDP socket. No new thread.
+void handshake_init(void);       // main.c: after runtime_mods_init (identity mapping loaded), before the game starts
+void handshake_shutdown(void);   // clean exit: close the UDP socket (report then formats handshake:null)
+void handshake_tick(void);       // each frame, from the game's input polling (same place as hitsync_tick)
+void handshake_udp_received(uint32_t src_ip, const uint8_t *data, size_t len);  // vsock_deliver intercept, port 47360
+#define RM_HANDSHAKE_UDP_PORT 47360  // reserved: every UDP datagram to this port is consumed by the handshake
+
 // emsync.c: small monsters synced between the players in a zone
 void emsync_tick(void);             // each frame, from the game's input polling
 void emsync_aux_received(const void *data, uint32_t len);  // an F_AUX message from another game

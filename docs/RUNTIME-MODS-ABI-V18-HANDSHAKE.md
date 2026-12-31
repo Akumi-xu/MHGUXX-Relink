@@ -1,8 +1,8 @@
 # Runtime Mods ABI V18：最小联机握手（B4-min，B2 新格式前置门禁）
 
-- 状态：**核心协议/离线判定/状态机/离线测试已实现（2026-12-31，纯 C 协议库，仅离线验证）；未接入 LDN/UDP/游戏线程/F1/报告 `handshake`，B4-min 门禁未达成**。B4-min 是 **B2 新格式启用前的门禁**：在它落地并通过双实例验证之前，不启用 `>0xffff` 的 guest 内容 ID、`WID3`/新 `mAttr` 编码、新的存档内容版本、`WPN10`/u16 图标槽等跨端或跨存档格式（见 [身份规则](RUNTIME-MODS-ABI-V18-IDENTITY.md) §3）。**已冻结**：§3.3 的 wire format（core v1）与 §4.1 的判定口径；**仍为提案/未实现**：§3.1 传输承载与端口、§5 发送时机/UX/日志、报告 `handshake` 节与 B1.2b 身份映射（`mapping.json`/`mapping_version`/`digest`/`content_hash`）、双实例网络验证。本文不表示“B4-min 已完成/可联机/已实机验证”。
-- 依据：issue [#85](https://github.com/MHRelink/MHGUXX-Relink/issues/85) 评论（slamacraft、Akumi-xu、CDD0321、XiaoWoNiubBo，2026-12-31）与维护者 B1 设计回复；[B1 RFC](RUNTIME-MODS-ABI-V18-RFC.md)、[身份规则](RUNTIME-MODS-ABI-V18-IDENTITY.md)、[注册表上限评估](evidence/2026-12-30-registry-limits.md)、[加载器依赖/诊断](evidence/2026-12-30-loader-deps-diagnostics.md)、[B4-min 核心证据](evidence/2026-12-31-abi-v18-b4min-core.md)。
-- 基线：`b225ee2e` + `feat/abi-v18`（B1.1）；B4-min 核心在 `feat/abi-v18-b4min-core`（基于 `origin/master` `5cbe6218`，含 B1.1 + B1.2 报告 schema 2 + U28a）落地。**B1.1 不实现本握手的发包/配置/LDN/存档/报告改动**（B1.1 自身范围见 [B1 RFC](RUNTIME-MODS-ABI-V18-RFC.md) §3）；B4-min 核心只交付纯协议库与离线测试，接线（LDN/UDP、游戏/UI、开关、报告）仍待后续。
+- 状态：**核心协议/离线判定/状态机/离线测试已实现；接线 Slice 1（2026-12-31）已接入真实 LDN 虚拟网络 UDP 47360 的 HELLO 收发、`MHGU_RM_HANDSHAKE=0` 开关、游戏线程 tick、`compatibility.json.handshake` 对象与 B1.2b 身份/格式/LagCompensation 快照**；**仍是离线/无头验证（Linux 无头 + 纯 C 测试）**，未做 QUERY/ANSWER 发送/应答/门禁/UX、F1/失败提示、T14 双实例/真实联机、F_AUX、effects owner 整合；**B4-min 门禁未达成**。B4-min 是 **B2 新格式启用前的门禁**：在它落地并通过双实例验证之前，不启用 `>0xffff` 的 guest 内容 ID、`WID3`/新 `mAttr` 编码、新的存档内容版本、`WPN10`/u16 图标槽等跨端或跨存档格式（见 [身份规则](RUNTIME-MODS-ABI-V18-IDENTITY.md) §3）。**已冻结**：§3.3 的 wire format（core v1）与 §4.1 的判定口径、§5.4 的 Slice 1 接线行为；**仍未实现**：§5 的 QUERY/ANSWER 时机与失败 UX/日志、T14 双实例网络验证、F_AUX 传输；B2 格式 v2 仍关闭。本文不表示“B4-min 已完成/可联机/已实机验证”。
+- 依据：issue [#85](https://github.com/MHRelink/MHGUXX-Relink/issues/85) 评论（slamacraft、Akumi-xu、CDD0321、XiaoWoNiubBo，2026-12-31）与维护者 B1 设计回复；[B1 RFC](RUNTIME-MODS-ABI-V18-RFC.md)、[身份规则](RUNTIME-MODS-ABI-V18-IDENTITY.md)、[注册表上限评估](evidence/2026-12-30-registry-limits.md)、[加载器依赖/诊断](evidence/2026-12-30-loader-deps-diagnostics.md)、[B4-min 核心证据](evidence/2026-12-31-abi-v18-b4min-core.md)、[B4-min 接线 Slice 1 证据](evidence/2026-12-31-abi-v18-b4min-wiring.md)。
+- 基线：`b225ee2e` + `feat/abi-v18`（B1.1）；B4-min 核心在 `feat/abi-v18-b4min-core`（基于 `origin/master` `5cbe6218`，含 B1.1 + B1.2 报告 schema 2 + U28a）落地；**B4-min 接线 Slice 1** 在 `feat/abi-v18-b4min-wiring`（基于 `origin/master` `0dc8cedf`，含 B1.1 + B1.2 报告 schema 2 + U28a + B1.2b 身份映射 + B4-min 核心）落地。**B1.1 不实现本握手的发包/配置/LDN/存档/报告改动**（B1.1 自身范围见 [B1 RFC](RUNTIME-MODS-ABI-V18-RFC.md) §3）；B4-min 核心只交付纯协议库与离线测试；Slice 1 只接线 HELLO 传输/开关/报告（见 §5.4），QUERY/ANSWER 门禁/UX 与 T14 仍待后续。
 
 ## 1. 目标与门禁
 
@@ -18,7 +18,7 @@
 
 **不做**：不要求两端 mod 清单、平台、native ABI 完全相同；不新增账号/大厅服务器/OS socket 依赖；不做完整状态同步、反作弊或存档校验；不把 B4-min 扩成完整 U31（完整握手/协议版本协商仍是后续）。
 
-**当前进度（2026-12-31）**：B4-min **核心协议库**已实现并离线验证——冻结 wire format（§3.3）、离线判定 `rm_hs_eval*`（§4.1）、peer/answer 缓存状态机（§5.3）与 `tests/test_handshake.c`（`make test-handshake`，接入 `make ci`）。上述门禁 1 仅“协议/字段/判定算法定稿并实现”部分完成（**传输承载、超时/失败 UX 未做**）；门禁 2（双实例网络验证）、门禁 3（旧端不接收 v2 数据的实际发送路径）、门禁 4（开关与回滚的实际接线）均**未做**；门禁 5 依赖 B1.2b 身份映射（`mapping.json`/`mapping_version`/`digest`/`content_hash` 未实现；核心只消费调用方传入的 mapping/lookup）。**结论：B4-min 门禁未达成，B2 格式 v2 仍不得启用。**
+**当前进度（2026-12-31，接线 Slice 1 后）**：B4-min **核心协议库**已实现并离线验证——冻结 wire format（§3.3）、离线判定 `rm_hs_eval*`（§4.1）、peer/answer 缓存状态机（§5.3）与 `tests/test_handshake.c`（`make test-handshake`，1380 checks，接入 `make ci`）。**接线 Slice 1** 已落地（§5.4）：HELLO 通过 LDN 虚拟网络 UDP 47360 广播发送/接收（`vsock_host_*` + `vsock_deliver` 端口拦截）、`MHGU_RM_HANDSHAKE=0` 开关、游戏线程逐帧 tick、按映射/格式/本机 IP/lag 变化立即重发、离线不发不等、B1.2b 身份快照（`mapping_version`/digest 前 16 B）、`compatibility.json.handshake` 对象（未初始化仍 `null`，禁用为 `enabled:false`+空 peers）、`tests/test_handshake_host.c`（`make test-handshake-host`，472 checks，接入 `make ci`）与 B1.2b 身份快照/报告接线测试。门禁 1 的“协议/字段/判定算法 + 传输承载 + HELLO 发送时机/开关/报告”已具备，但 **QUERY/ANSWER 发送/应答、超时/失败 UX、F1/阻断提示未做**；门禁 2（T14 双实例网络验证）**未做**；门禁 3（旧端不接收 v2 数据的实际发送路径）因 B2 格式 v2 尚未启用、v2 载荷未实现，仍只有离线判定与“本 Slice 不发送任何 v2 数据/标志（`supports_v2=false`、格式 1/2/3/8）”的保证；门禁 4（开关与回滚）已接线 `MHGU_RM_HANDSHAKE=0`（仅精确 `"0"`；启动时读取一次，重启生效）并有无头测试，但未做真实回滚演练；门禁 5 依赖的 B1.2b 身份映射已落地，HELLO 已携带其版本/digest 快照。**结论：B4-min 门禁未达成，B2 格式 v2 仍不得启用。**
 
 ## 2. 判定原则（来自协商）
 
@@ -39,10 +39,12 @@
 
 | 方案 | 机制 | 适用 | 评估 |
 | --- | --- | --- | --- |
-| **A（建议主路径）** | LDN 虚拟网络 **UDP 广播**，固定端口（提案 **47360**；避开 47318 hitsync、47319 latejoin、47321/47322 live-join、47350 MSYNC） | 设计上同时覆盖原生 LDN hub 与 Ryujinx/room crossplay（与 hitsync crossplay、MSYNC 同一虚拟网络链路）；`vsock_host_open_udp/sendto/recvfrom` 可复用（`vsock.c:641-700`） | 一套实现覆盖两种联机；旧端无监听端口，自然忽略；广播会回送本机，需按 `from_ip`/`instance` 自过滤；无认证（同 LDN）；**双实例投递尚未实测**（run191 仅单实例；crossplay 上 hitsync 同链路已用于联机，但 RM 握手需单独验证） |
+| **A（建议主路径；Slice 1 已落 UDP 47360）** | LDN 虚拟网络 **UDP 广播**，固定端口 **47360**（避开 47318 hitsync、47319 latejoin、47321/47322 live-join、47350 MSYNC） | 同时覆盖原生 LDN hub 与 Ryujinx/room crossplay（与 hitsync crossplay、MSYNC 同一虚拟网络链路）；`vsock_host_open_udp/sendto/close` 已复用（`runtime/net/handshake.c`） | 一套实现覆盖两种联机；旧端无监听端口，自然忽略；广播会回送本机，接收层按 `from_ip`/`instance` 自过滤（core `DROP_SELF`）；无认证（同 LDN）；**双实例投递尚未实测**（run191 仅单实例；crossplay 上 hitsync 同链路已用于联机，但 RM 握手需单独验证） |
 | B（可选加速） | 新增 F_AUX magic（如 `0xEE`；`0xE5`–`0xED` 已用），沿用 `ldn_send_aux` + 既有 relay/`aux_from` 校验 | 仅原生 LDN（`ldn_send_aux` 在 `ryu`/`room` 直接返回，crossplay 无 F_AUX）；v5 宿主对未知 F_AUX 会转发，旧端忽略 | 可靠有序、hub 内广播；但旧宿主/版本差异与 rate-limit 需逐项验证，且 crossplay 不可用 → 不能作为唯一承载 |
 
-建议 B4-min **只落 A**（UDP 广播）作为必需路径，B 作为以后优化；若实现评审倾向 F_AUX 优先，也必须保留 A 作为 crossplay 回退。发包时机/接收都放在现有 LDN/vsock 线程或 `runtime_mods_frame` 的轮询里，不新增常驻线程；不阻塞游戏线程等待。
+**Slice 1 实现（2026-12-31）**：采用 **A（UDP 47360）作为唯一必需路径**；B（F_AUX）**不在本 Slice**（未实现，留作以后优化/回退）。`runtime/net/handshake.c` 在初始化时 `vsock_host_open_udp(47360)` 打开虚拟 UDP 套接字，`handshake_tick()`（游戏线程，逐帧）经 `vsock_host_sendto(fd, frame, len, 0xFFFFFFFF, 47360)` 广播；`vsock_deliver` 在 XTH sidecar / `quest_B_entry_blocks_native()` / 游戏 socket 分发**之前**拦截 `VPROTO_UDP && dst_port == 47360`，交给 `handshake_udp_received()` → 纯宿主层（§5.4）。不新增常驻线程、不阻塞游戏线程等待。
+**端口保留与风险**：47360 为握手保留；所有目的端口 47360 的 UDP 数据报都被握手消费，游戏/mod 套接字不会再收到（游戏侧不返回错误）。`rm.net_ldn_open(47360)` 或游戏自身的 47360 套接字因此收不到流量；47318/47319/47321/47322/47350 不受影响。当前端口写死为 `RM_HANDSHAKE_UDP_PORT`（未做成配置项）；同一进程内多开握手/与外部程序占 47360 的冲突策略未定义（`vsock` 虚拟网络不触达宿主真实端口，无 OS 端口占用）。
+**B-entry 隔离注意**：接收拦截在 `quest_B_entry_blocks_native()` 之前，因此隔离期的加入者仍能处理对端 HELLO；但 `ldn_send()` 的隔离门目前只放行 47321/47322，隔离期本机 HELLO **发送**仍会被 `ldn_send` 抑制（Slice 1 未改 `ldn.c`）。后续 mid-join 接线时需评估是否为 47360 放行或让隔离端延后发送。
 
 现有 `modlist`（F_AUX `0xEC`，Forge 目录名/作弊列表；见 `runtime/net/modlist.h`）与 `roomkind`（advertise 末尾 `RMOD` 标记）都不覆盖 RM 内容/映射/格式，不足以做依赖判定；B4-min 不依赖它们，也不改动它们（可作为“对端是否加载 mod”的辅助日志）。
 
@@ -94,7 +96,7 @@ typedef struct RmHsDepV1 {             /* 依赖项（QUERY/ANSWER 共用；提�
 
 ### 3.3 已冻结 wire format（core v1，2026-12-31 实现）
 
-> **状态**：纯协议核心已实现并冻结（core v1）：`runtime/mod_handshake.h` + `runtime/mod_handshake.c`（C99；无 OS/网络/时钟/游戏/UI 依赖；无堆分配、无全局可变状态；时间由调用方传入 `now_ms`；线程无关）。离线测试 `tests/test_handshake.c`（`make test-handshake`；接入 `make ci`）。**未接入** LDN/UDP/vsock、游戏线程、F1/UX 或 `compatibility.json`（`handshake` 仍为 `null`）；B4-min 门禁未达成（§1/§7/§8）。
+> **状态**：纯协议核心已实现并冻结（core v1）：`runtime/mod_handshake.h` + `runtime/mod_handshake.c`（C99；无 OS/网络/时钟/游戏/UI 依赖；无堆分配、无全局可变状态；时间由调用方传入 `now_ms`；线程无关）。离线测试 `tests/test_handshake.c`（`make test-handshake`，1380 checks；接入 `make ci`）。接线 Slice 1 已把 **HELLO** 的 LDN 虚拟 UDP 47360 收发、开关、tick、身份/格式/lag 快照与 `compatibility.json.handshake` 对象接到纯宿主层（§5.4）；**QUERY/ANSWER 的发送/应答/门禁/UX 仍未接线**，F1/失败提示未做，T14 双实例未验证；B4-min 门禁未达成（§1/§7/§8）。
 > 本节是**唯一字节级冻结口径**；§3.2 的 C 结构仅保留为最初提案（字段语义一致，布局以本节字节表为准）。`runtime/mod_handshake.h` 是协议库内部头，不是宿主 ABI/导出；不新增 `rm_native_*`、Lua/WASM 或宿主导出（导出仍 69 项），不改 `runtime_mod.c`/claim/identity 路径。
 
 #### 3.3.1 通用约定、上限与拒绝规则
@@ -283,18 +285,19 @@ typedef struct RmHsDepV1 {             /* 依赖项（QUERY/ANSWER 共用；提�
 
 ## 5. 时机、缓存、UX 与诊断（发送/UX 仍为提案；缓存状态机已实现，见 §5.3）
 
-### 5.1 发送时机与失败 UX（提案，未接线）
+### 5.1 发送时机与失败 UX（HELLO 已接线；QUERY/ANSWER/UX 仍为提案）
 
-- **发送时机**：进入 LDN 网络/hub 成员变化时发 `HELLO`，其后每 2 s 保活、格式/映射变化立即重发；离开即停。出发/确认加入/中途加入前发 `QUERY`（到 hub 中所有 peer，或定向到宿主；`to_ip` 过滤）；收到后立即回 `ANSWER`。换区/重聚/任务重开/peer 变化清缓存重查。**离线单人**：`ldn_net_up()` 为假或 `P` 为空 → 不发、不等。
-### 5.2 缓存/刷新与诊断（提案；核心状态机见 §5.3）
+- **发送时机（HELLO，Slice 1 已实现，见 §5.4）**：进入 LDN 网络（`ldn_net_up()` 且本机 ip 非 0）后首个 tick 立即发 `HELLO`，其后每 2 s 保活；映射版本/digest、格式能力、本机 ip、lag 配置变化立即重发；离开网络/本机 ip 变 0 即停并清 peer。**离线单人**：`ldn_net_up()` 为假或本机 ip 为 0 → 不发、不等、不解析入站；`P` 为空但在线时仍广播 HELLO（否则新 peer 无法发现彼此；与 §7 T12 的口径一致：单人=无 LDN 网络）。
+- **QUERY/ANSWER（未接线）**：出发/确认加入/中途加入前发 `QUERY`（到 hub 中所有 peer，或定向到宿主；`to_ip` 过滤）；收到后立即回 `ANSWER`；换区/重聚/任务重开/peer 变化清缓存重查——这些发送/应答/门禁/UX **仍未实现**（§5.4 只在接收路径记录 `query_rx`，不回 ANSWER、不影响任何游戏行为）。
+### 5.2 缓存/刷新与诊断（HELLO 传输/日志/报告已接线；QUERY/ANSWER 缓存与 UX 仍为提案）
 
-- **缓存/刷新**：按 `(hub会话, peer.instance, mapping_digest, 依赖集摘要, 所需格式)` 缓存 `ANSWER`，TTL 建议 5 s 且不跨任务复用；`HELLO` 更新即失效；peer 离房丢弃。不在战斗/加载帧中查询；不阻塞游戏线程。**核心已冻结的键**为 `(request_id, peer.instance, mapping_digest, deps_digest)`，`deps_digest` 覆盖 D 与 F（§5.3）；hub 会话/任务隔离由调用方换 `request_id`/清缓存保证。
+- **缓存/刷新**：按 `(hub会话, peer.instance, mapping_digest, 依赖集摘要, 所需格式)` 缓存 `ANSWER`，TTL 建议 5 s 且不跨任务复用；`HELLO` 更新即失效；peer 离房丢弃。不在战斗/加载帧中查询；不阻塞游戏线程。**核心已冻结的键**为 `(request_id, peer.instance, mapping_digest, deps_digest)`，`deps_digest` 覆盖 D 与 F（§5.3）；hub 会话/任务隔离由调用方换 `request_id`/清缓存保证。Slice 1 只维护 HELLO peer 表；QUERY/ANSWER 缓存未接线。
 - **失败 UX（提案）**：
   - `OK`：正常出发/加入；日志一行摘要。
   - `DEGRADE`：非阻断确认/提示（“部分可选表现将回退/有已知结算风险”+ 逐项），可继续；不自动禁用 mod。
   - `BLOCK`：**拦该任务**，对话框列出缺失/冲突项与归属（“对端缺少地图 `akumi/map/…`”“同号异物：你=…，对端=…”）；不提供“强制出发”给必需 v2/冲突项；引导改用 v1 兼容任务/装备或让双方升级；**其它任务/旧组合不受影响**。
-  - 旧端无握手且需 v2：“对端未响应握手（旧版本或不支持）；该任务需要 v2 内容”；可回退到 v1 任务或更新两端。
-- **诊断**：日志 `[rm] handshake: peer <ip> proto=1 formats=... mapping=... verdict=... missing=... conflicts=...`；可选环境变量 `MHGU_RM_HANDSHAKE_LOG=1` 记录收发明细（不记录存档/资源内容）。`compatibility.json`（schema 2，见 [身份规则](RUNTIME-MODS-ABI-V18-IDENTITY.md) §4）在**显式导出**时写入 `handshake` 节：`{enabled, protocol, mapping{version,digest}, peers:[{instance?, mapping, formats, abi}], quest, verdict, missing[], conflicts[]}`；公开分享前提醒用户复核（对端 IP 默认只给哈希或省略，见开放问题）。
+  - 旧端无握手且需 v2：“对端未响应握手（旧版本或不支持）；该任务需要 v2 内容”；可回退到 v1 任务或更新两端。**这些 UX 均未实现**（Slice 1 不拦任务、不提示）。
+- **诊断（Slice 1 已实现部分）**：日志前缀 `[rm] handshake: …`（见 §5.4；限速 5 s 的发送失败/丢包/过期/首包日志，新/变更 peer 日志受核心 8/s 入站限速约束）；`MHGU_RM_HANDSHAKE_LOG=1` 明细日志**未实现**；判决摘要日志（`verdict=…`）属 QUERY/ANSWER/门禁，未接线。`compatibility.json`（schema 2）在**显式导出**时写入 `handshake` 节：**Slice 1 已实现**为 `null`（宿主未初始化/关闭后）或 `{enabled, protocol, instance, peers:[{ip, instance, mapping_version, mapping_digest, abi_actual, abi_min, abi_max, formats{content,wid,save,icon}, lag_comp, age_ms}], stats{hello_tx,hello_rx,drops,malformed}}`（§5.4、[COMPAT](RUNTIME-MODS-COMPAT.md)）；`mapping` 本地摘要/`quest`/`verdict`/`missing[]`/`conflicts[]` 字段**尚未加入**（QUERY/ANSWER/门禁未实现，不伪造）。**注意**：`peers[].ip`/`instance` 是明文虚拟地址/会话随机值（非真实身份、非账号），报告仍含对端 IP；公开分享前请复核；是否默认脱敏/省略仍是开放问题⑧。
 
 ### 5.3 核心状态机与缓存实现（2026-12-31，已实现，离线）
 
@@ -317,23 +320,39 @@ typedef struct RmHsDepV1 {             /* 依赖项（QUERY/ANSWER 共用；提�
 | deps digest | `rm_hs_deps_digest(D, F, out[16])`：确定性非加密摘要（双 FNV-1a 64 位；覆盖 D 的 category/flags/id/version/key 与 F 的四个字段、依赖数量/顺序）；**仅作缓存键**，不是身份/内容哈希，不用于跨端比较/安全判断。调用方改 D/F/任务需换 digest 或 request_id（不跨任务复用） |
 | 开关 | `rm_hs_enabled_from_env(value)`：**仅**精确字符串 `"0"` 返回 false；`NULL`/`""`/`"1"`/其它值（含 `"00"`、`" 0"`、`"off"`、`"false"`）均为 true（默认开启）。核心**不读环境变量**；由调用方决定传入 `getenv("MHGU_RM_HANDSHAKE")`（或 ini）并传 `enabled`。`enabled=false` 时：状态机在解析/token 前丢弃全部包（`DROP_DISABLED`）；判定按 legacy（v1 放行+ADVISORY，v2 BLOCK NO_HANDSHAKE）；不发/不答由接线层保证。开关切换应重建/重置状态（`rm_hs_state_init`） |
 | 统计 | `RmHsStats`（只诊断，不参与判定）：`hello_rx/duplicate/updated`、`query_rx`、`answer_rx/cached`、`dropped_disabled/self/rate_limit/malformed/spoofed/stale`、`peers_expired/evicted`、`answers_invalidated/expired`；`rm_hs_state_reset_stats`。调用方按需映射为日志；核心不写日志/文件 |
-| 发送时机（未接线） | 仍按 §5 前文：进 hub/变化发 HELLO、每 2 s 保活、离开停；出发/确认/中途前发 QUERY（request_id 自生成，建议单调递增随机起点防碰撞）；离开/换区/重聚/重开清 pending/ANSWER 并重建/重查；离线（`peer_count==0`）不发不等。**这些网络/游戏时机尚未实现**，属后续接线 |
+| 发送时机（HELLO 已在 §5.4 接线；QUERY 未接线） | HELLO：进网络首 tick、每 2 s、映射/格式/本机 ip/lag 变化立即重发，离线停发并清 peer；详见 §5.4。QUERY/ANSWER：出发/确认/中途前发 QUERY（request_id 自生成，建议单调递增随机起点防碰撞）、收到即回 ANSWER、离开/换区/重聚/重开清 pending/ANSWER 并重建/重查——**这些仍未实现**，属后续接线 |
+
+### 5.4 接线实现（Slice 1，2026-12-31：HELLO UDP 传输 + 开关 + 报告）
+
+> **范围**：只接线 **HELLO** 的真实传输、开关、tick、身份/格式/lag 快照、日志与 `compatibility.json.handshake`。**不实现** QUERY/ANSWER 发送/应答、任务依赖判定/门禁/F1/UX、F_AUX、B2 格式 v2、effects owner。测试：`tests/test_handshake_host.c`（`make test-handshake-host`，472 checks）与 `tests/test_runtime_mod.c` 新增报告用例（`test_compat_report_handshake`）。证据：[2026-12-31-abi-v18-b4min-wiring.md](evidence/2026-12-31-abi-v18-b4min-wiring.md)。
+
+**模块拆分**：
+- **纯宿主层** `runtime/mod_handshake_host.h/.c`：在 `mod_handshake` 核心上维护 host 侧状态（`RmHsHost`：核心 `RmHsState` + 开关/实例/格式/ABI/发送快照/限速日志时钟/计数），所有外部效果经 `RmHsHostOps` 注入（`net_up`、`own_ip`、`now_ms`、`send_broadcast`、可选 `log`/`identity`/`lag_comp`）；无 OS/网络/文件/环境读取、无堆分配；报告格式化 `rm_hs_host_format_report_json()` + 可绑定报告宿主 `rm_hs_host_report_bind()`/`rm_hs_host_report_json()`（供 `runtime_mod_report.inc` 读取，headless 测试可绑定假宿主）。C99 严格编译（`-std=c99 -O2 -g -Wall -Wextra -Werror`）。
+- **OS/网络适配层** `runtime/net/handshake.c`（API 声明在 `runtime/net/net.h`）：读取 `MHGU_RM_HANDSHAKE`（`getenv` + `rm_hs_enabled_from_env`，仅精确 `"0"` 关闭；默认开启；**启动时读取一次**，重启生效）；`ldn_net_up()`/`ldn_own_ip()`；`plat_now_ns()/1e6` 单调毫秒；`runtime_mods_identity_snapshot()`；`config_runtime_ready()`/`config_live_lag_compensation()`；`vsock_host_open_udp(RM_HANDSHAKE_UDP_PORT)` / `vsock_host_sendto(..., 0xFFFFFFFF, 47360)` / `vsock_host_close`；日志经 `LOG("[rm] handshake: %s\n")`。单线程模型无新线程：tick 在游戏线程（`runtime/hle/input.c` 的 `fill_state`，与 `hitsync_tick()` 同处），收包在 LDN/vsock 网络线程（`vsock_deliver` 拦截）；适配层用**递归互斥锁**串行 tick/收包/报告快照（递归是必需的：`ldn_send` 会把广播同步回送给本机 `vsock_deliver`，重入 `handshake_udp_received`）。
+- **身份快照** `runtime_mods_identity_snapshot(uint32_t *version, uint8_t digest[16], bool *available)`（`runtime/runtime_mod.h`，实现在 `runtime/runtime_mod_identity.inc`）：在 `identity_mu` 下读取映射版本与 `sha256:<32hex>` digest 的**前 16 字节**；映射不可用（含 `runtime_mods_shutdown` 后/未初始化）→ `available=false`、version 0、全零 digest。不改变映射语义/文件/版本；HELLO 无“可用”位，**零 digest + version 0 表示不可用**（与可用空映射 `4f53cda18c2baa0c0354bb5f9a3ecbe5` 可区分）。
+- **实例**：进程级随机会话 ID，混合 `plat_now_ns()`、`plat_process_id()`、`ldn_own_ip()`、静态地址与 `arc4random()` 后经 splitmix64 收尾；非零（0 → 1）、不落盘、不持久；同一进程内稳定（HELLO/报告一致）。
+- **HELLO 字段**：`magic/version/type` 由核心编码；`instance` 如上；`ip=ldn_own_ip()`；`mapping_version/digest` 取自身份快照（不可用→0/全零）；`abi_actual=18, abi_min=13, abi_max=18`；格式上界 `content_fmt=1, wid_ver=2, save_ver=3, icon_bits=8`（`save_ver=3` 对应当前存档 `VERSION=2`/`PARAMETERS_VERSION=3` 的能力上界，B2 前运行值=3）；header flags bit0=**0**（不声明内容格式 v2；`supports_v2=false`）；可选 `LAG_COMP` TLV：`config_runtime_ready()` 为真时按 `config_live_lag_compensation()` 写 `1(on)/2(off)`，配置未就绪时 `unknown`（不写 TLV，0）。
+- **tick（每帧，非阻塞、无等待）**：关闭 → 直接返回（不调任何回调、不开套接字、不发包）。离线（`!ldn_net_up()` 或本机 ip=0）→ 不发包；离线边沿清空全部 peer（显式移除，不计 `peers_expired`）并记一次 `network down: paused (no HELLO sent)`；复位发送节奏使重新上线首个 tick 立即发 HELLO。在线 → 过期 peer（TTL 5 s；过期事件限速日志）；当 `!hello_sent`、距上次成功发送 ≥2000 ms、或**当前 HELLO 内容与上次成功发送不同**时发送；成功后 `hello_tx++`、更新快照/时间；失败（编码或发送回调返回 false）→ `send_fail++`、不更新快照/时间 → **下一 tick 立即重试**（即使变化发生在保活周期内），发送失败日志限速 5 s。本机 ip 在线变化 → 清空旧 peer 并立即重发（视为新网络会话）。变化检测覆盖：映射 version/digest（不可用归一化为 0/零）、本机 ip、格式（`rm_hs_host_set_formats`，为后续 B2/动态格式预留；当前适配层不调用，固定 1/2/3/8）、ABI、lag 值；`supports_v2` 恒 false。
+- **接收（`handshake_udp_received`）**：`vsock_deliver` 对 `VPROTO_UDP && dst_port==47360` 在一切游戏侧分发/隔离门之前拦截并 return（游戏不感知、不返回错误）。关闭 → 交核心计数 `DROP_DISABLED`（不解析、不扣限速 token、不建 peer）；离线 → `dropped_offline++`（不解析）；在线 → 核心 `rm_hs_state_ingest`：自 ip/自 instance 丢弃（`DROP_SELF`，含广播回送）、伪造来源（`DROP_SPOOFED`）、限速（16 burst / 8 per s，`DROP_RATE_LIMIT`）、畸形/超长/未知 magic/version/type（`DROP_MALFORMED`；未知 TLV 跳过）、重复/变更/换实例/迁 ip 的 HELLO upsert、QUERY（`query_rx++`，Slice 1 **忽略、不回 ANSWER**）、ANSWER（无 pending → `DROP_STALE`）。新 peer/变更 HELLO 逐条记日志（重复 HELLO 不记）；malformed/rate-limit/spoofed/stale 与 QUERY 忽略记限速日志（5 s）。所有入站路径不阻塞、不抛错给游戏。
+- **限速日志口径**：首包/变更 HELLO、发送失败、入站丢弃、QUERY 忽略、peer 过期日志各至多每 5 s 一条（各自时钟；`network down` 为边沿一次）；新/变更 peer 日志按事件记录（受核心入站 8/s 限速约束）；周期保活 HELLO 不记日志。
+- **报告**：`runtime_mod_report.inc` 在 `"formats"` 之后输出 `"handshake":`，由 `rm_hs_host_report_json()` 提供：未绑定/宿主未初始化/关闭后 → `null`（现有 headless/单元报告保持 `"handshake":null`）；已初始化 → 对象（禁用时 `enabled:false`、`peers:[]`、`instance` 仍为进程实例、stats 全 0 或计数禁用丢弃）。字段/排序/age/stats 口径见 [COMPAT](RUNTIME-MODS-COMPAT.md) §`handshake` 与 §5.4 上文；报告快照在适配层互斥锁下格式化，与 tick/收包一致；不写路径/句柄/原始字节；`peers[].ip` 为明文虚拟 IPv4。
+- **已知限制**：QUERY/ANSWER 生成/应答与缓存/超时/重试未接线；门禁/UX/F1 未做；B-entry 隔离期入站 HELLO 可用但出站 HELLO 仍被 `ldn_send` 隔离门抑制（见 §3.1）；开关启动时读取一次；`MHGU_RM_HANDSHAKE_LOG` 未实现；F_AUX 未实现；端口 47360 写死保留；真实双实例/跨机/crossplay/Windows/Android/OHOS 均未实测。
 
 ## 6. 版本、回滚与旧端行为
 
 - **协议版本化**：`RMHS` 版本只在语义不兼容时递增；同版本内只追加 TLV/字段并忽略未知项；旧端遇到未知版本/类型直接忽略（不回复、不报错）。`formats`/`mapping` 字段各自版本化，与 ABI v18 解耦。
-- **回滚开关**：实现时提供显式关闭开关（环境变量/ini，建议名 `MHGU_RM_HANDSHAKE=0` 或配置项；以实现评审为准）→ 行为退化为“无握手”：不发/不答，所有 v2 依赖按不可用处理（`BLOCK`/不可选），v1 组合与旧行为不变；不写任何持久状态。B2 格式 v2 自身也应有独立特性开关，**只有握手判定 OK 且双方声明格式支持时才启用**。
+- **回滚开关（Slice 1 已接线环境变量）**：`MHGU_RM_HANDSHAKE=0`（**仅精确字符串 `"0"`**；`NULL`/`""`/`"1"`/`"00"`/`"off"`/`"false"` 等均保持默认开启）在 `handshake_init()` 启动时读取一次（重启生效；无 ini 项、无运行时热切换）→ 行为退化为“无握手”：不打开 47360 套接字、不发 HELLO；入站 47360 数据报由核心按 `DROP_DISABLED` 计数并忽略（不解析、不建 peer）；`compatibility.json.handshake` 输出 `{"enabled":false,"protocol":1,"instance":"0x…","peers":[],"stats":{"hello_tx":0,"hello_rx":0,"drops":<n>,"malformed":0}}`；不写任何持久状态；v1 组合与旧行为不变（核心判定 `enabled=false` 按 legacy：v1 放行+ADVISORY，v2 依赖 BLOCK(NO_HANDSHAKE)）。B2 格式 v2 自身独立特性开关仍未实现（本 Slice 恒 `content_fmt=1`、header flags bit0=0，不发任何 v2 数据/标志）；**只有握手判定 OK 且双方声明格式支持时才启用**。真实游戏内回滚演练未做。
 - **旧端无握手**：旧端不监听 47360、不识别 `RMHS`/F_AUX 新 magic → 无 `HELLO`；新端按 legacy 处理（见 §4.2），保留旧组合，不发送 v2 数据。旧宿主即使不转发 F_AUX 未知消息，也只会让新端互相看不到握手 → 安全退回 legacy（v2 被拦），不会误发。旧端自己发的数据（`WID2`/v1 存档/旧协议）继续被新端按 v1 处理。
 - **首次启用顺序**：先合入 B4-min（默认握手开启但 v2 格式仍关闭）→ 双实例验证 → 再启 B2 格式 v2；若回滚，先关格式 v2 再考虑握手开关。
 - **B2 前置**：`GSP1` 等 mod 私有协议不在本协议内；它们可在 B4 完整版/各自握手中声明，B4-min 只提供 `behaviors[]` 字段与判定位置，不替 mod 决定语义。
 
 ## 7. 测试矩阵（B4-min 验收）与当前离线覆盖
 
-> **口径（2026-12-31）**：下表“离线核心覆盖”= `tests/test_handshake.c`（`make test-handshake`，1380 checks / 0 failures；纯协议库 + 离线判定/状态机，无真实网络/游戏/UI）。**离线等价通过 ≠ B4-min 验收项完成**：T14 及所有“仍待”列均未做；B4-min 门禁仍未达成（§1/§8）。
+> **口径（2026-12-31，接线 Slice 1 后）**：下表“离线核心覆盖”= `tests/test_handshake.c`（`make test-handshake`，1380 checks / 0 failures；纯协议库 + 离线判定/状态机，无真实网络/游戏/UI）；“仍待”列中标明已由 Slice 1 接线层离线覆盖的部分见 §7.1（`tests/test_handshake_host.c`，`make test-handshake-host`，472 checks / 0 failures；假 ops/时钟/发送/日志/身份，无 OS/网络/游戏/UI）与 `test-runtime-mod` 新增报告用例。**离线/假传输通过 ≠ B4-min 验收项完成**：T14、QUERY/ANSWER/门禁/UX、真实游戏线程与回滚演练均未做；B4-min 门禁仍未达成（§1/§8）。
 
 | # | 场景 | 期望 | 离线核心覆盖（已实现，`tests/test_handshake.c`） | 仍待（接线/实机/未实现） |
 | --- | --- | --- | --- | --- |
-| T1 | 旧端 + 旧端（无握手） | 完全旧行为；不发 `RMHS`；无 v2 | 等价覆盖：`rm_hs_eval_peers` 0 peers → `OK`/0 reasons/0 peers（含 F 需要 v2 仍 `OK`）；legacy+v1 → `OK`+`ADVISORY`；禁用开关 → 忽略包/legacy；核心无任何发送路径 | 旧端实机（真实旧构建无端口/无报包）；接线层“无 peer 不发不等” |
+| T1 | 旧端 + 旧端（无握手） | 完全旧行为；不发 `RMHS`；无 v2 | 等价覆盖：`rm_hs_eval_peers` 0 peers → `OK`/0 reasons/0 peers（含 F 需要 v2 仍 `OK`）；legacy+v1 → `OK`+`ADVISORY`；禁用开关 → 忽略包/legacy；核心无任何发送路径 | **Slice 1 接线层离线**：离线不发/不等、开关关闭不发/入站丢弃且报告 `enabled:false`、v2 标志恒 0（不发 v2 数据）；**仍待**：旧端实机（真实旧构建无端口/无报包）、真实 LDN 中旧端混房 |
 | T2 | 旧端 + 新端，v1 任务 | 新端按 legacy 放行；旧端无感；`OK`+advisory | 等价覆盖：legacy peer + v1 F（含 WID2/save3/icon8 不算 v2）→ `OK`、`reasons=[ADVISORY]`、逐项 ADVISORY、不调用 lookup；摘要 `verdict=OK advisory=...` | 真实旧端对局；接线层不向旧端发 v2 |
 | T3 | 旧端 + 新端，任务需要 v2（>0xffff/WID3/新存档） | `BLOCK(NO_HANDSHAKE/FORMAT_UNSUPPORTED)`；不向旧端发 v2 数据 | 等价覆盖：legacy + `content_v2`/`wid_min=3`/`save_min=4`/`icon_min=16` 任一 → `BLOCK` + `NO_HANDSHAKE`、逐项 NO_HANDSHAKE、不调用 lookup | 实际发送路径的硬门（不得先发 v2 再降级）；真实旧端混房 |
 | T4 | 新端 + 新端，v1 任务 | `OK`；无握手也允许旧组合 | 等价覆盖：HELLO v1 + 匹配 keyed 项 → `OK` 无 reasons；unkeyed/unknown v1 数字依赖（`version_or_hash=0`）→ `OK`+`ADVISORY`（lookup 找到同 id 或找不到均放行）；legacy 路径见 T2 | 真实双新端；双端 HELLO 实机送达 |
@@ -341,33 +360,53 @@ typedef struct RmHsDepV1 {             /* 依赖项（QUERY/ANSWER 共用；提�
 | T6 | 新端 + 新端，只有单端支持 v2 | `BLOCK(FORMAT_UNSUPPORTED)`；任务不可出发；其它任务可玩 | 等价覆盖：peer v1 HELLO + F v2 → `BLOCK`+`FORMAT_UNSUPPORTED`、逐项 FORMAT_UNSUPPORTED、不调用 lookup、摘要 `format_unsupported=...`；矛盾 HELLO（flag 与 content_fmt 不一致）同样拒绝 v2；wid/save/icon 低于最小值的逐字段 gate；其它任务（换 D/F）不受影响 | 真实双端；B2 启用前的实际门禁接线 |
 | T7 | 单端缺地图提供者（地图 78 / 自定义场景；Akumi 三种眠鸟） | `BLOCK(MISSING)` 并列出 map key/id；其它任务正常 | 等价覆盖：keyed 必需 map 在 peer lookup 无提供项 → `BLOCK`+`MISSING`、摘要 `missing=map:akumi/map/sleeping-bird`、peer_id 0；同一 peer 提供另一地图时换 D → `OK`；端到端 QUERY/ANSWER 缓存路径；缺失项与 optional/cosmetic 混合同测 | 真实 map 78/自定义场景与 Akumi 三种眠鸟实机；地图提供者声明来源（开放问题③） |
 | T8 | 同号异物（蛮颚龙 1.1 vs gu-levels 0.9.21 道具 3180–3187） | `BLOCK(SAME_ID_DIFF_CONTENT)`；指出双方 key/ID | 等价覆盖：同 key 同 id 哈希不同 → `SAME_ID_DIFF_CONTENT`；同 id 不同 key（anjanath-lab vs gu-levels 3180）→ `SAME_ID_DIFF_CONTENT`；unkeyed 同 id 哈希不同 → `SAME_ID_DIFF_CONTENT`；test 逐项回显 `id`/`peer_id`/`peer_version_or_hash` 与本地 key；摘要 `same_id_diff_content=reward:...`；端到端 ANSWER 字节 | 真实 3180–3187 夹具/双实例（Akumi）；`content_hash` 定义与身份层映射（B1.2b） |
-| T9 | 映射版本不同但所需项 key↔id↔内容一致 | `OK`（逐项比较）；报告标出 digest 差异 | 等价覆盖：key 相同/哈希相同、`mapping_version` 与 digest 不同 → `OK`（`local_mapping_known` 时 reasons=`[ADVISORY]`，不 BLOCK）；同 key 跨数字 id（3510↔3180）→ `OK`、`peer_id` 回显；同 key 不同 id 且哈希不同 → `SAME_ID_DIFF_CONTENT`；版本相同 digest 不同 → ADVISORY | 真实 `mapping.json`/`mapping_version`/digest 生成（B1.2b）；报告展示 digest 差异（`handshake` 节仍 null） |
+| T9 | 映射版本不同但所需项 key↔id↔内容一致 | `OK`（逐项比较）；报告标出 digest 差异 | 等价覆盖：key 相同/哈希相同、`mapping_version` 与 digest 不同 → `OK`（`local_mapping_known` 时 reasons=`[ADVISORY]`，不 BLOCK）；同 key 跨数字 id（3510↔3180）→ `OK`、`peer_id` 回显；同 key 不同 id 且哈希不同 → `SAME_ID_DIFF_CONTENT`；版本相同 digest 不同 → ADVISORY | B1.2b 真实 `mapping.json`/`mapping_version`/digest 已可生成；**Slice 1** `handshake.peers[]` 已输出各 peer 的 `mapping_version`/`mapping_digest`（可对比差异）；**仍待**：逐项比较/ADVISORY 判定接线与真实双端映射差异实机 |
 | T10 | 仅表现不同（Effekseer 刀光 vs 原生刀光；HUD/音效） | `OK` 或 `DEGRADE(COSMETIC)`；不拦（CDD） | 等价覆盖：cosmetic 项缺失 → `DEGRADE`+`COSMETIC`；cosmetic 内容哈希不同 → `DEGRADE`+`COSMETIC`；cosmetic 行为版本不同 → `DEGRADE`+`BEHAVIOR_MISMATCH`；cosmetic 匹配 → `OK`；optional 内容/行为不匹配 → `DEGRADE`（保留真实 reason）；required 同情况 → `BLOCK`；摘要/聚合 | 真实 Effekseer vs 原生刀光、HUD/音效差异与 effects owner（B1.2b/U32）；mod 声明 cosmetic 的来源 |
 | T11 | 双方均关闭 `LagCompensation` | 命中/结算相关任务 `DEGRADE`/advisory；非阻断 | 等价覆盖：`local_lag_comp=false`+`hit_settlement=true`+HELLO LAG_COMP=off → `DEGRADE`+`ADVISORY`（逐项仍 `NONE`）；peer on/未声明、local on、非命中任务 → 无效果；同时有缺失必需项 → 仍 `BLOCK`（`MISSING`+`ADVISORY`）；LAG TLV 编解码/畸形拒绝 | 本机设置读取与任务类型判定接线；对端实际 `LagCompensation` 上报；真实命中/结算回归（slamacraft/CDD） |
 | T12 | 离线单人 | 不发包、不等待；本地 U32 就绪/状态照常 | 等价覆盖：0 peer → `OK`/0 reasons/0 peers（含 F v2）；禁用状态无 peer；核心无时钟/无 socket/无发送路径 | 游戏线程接线：`ldn_net_up()`/hub 成员为空时确实不发不等；U32 就绪/状态路径不受影响（未接入，天然不影响） |
 | T13 | 3–4 人局、中途加入、peer 离房/换区/重聚、重开任务 | 每人独立 `ANSWER`、聚合正确；缓存失效/重查；无残留 | 等价覆盖：3 peers（OK/DEGRADE/OK → DEGRADE；OK/BLOCK/DEGRADE → BLOCK）、4 peers 评估聚合；peer leave 移除 peer+失效缓存+迟到 ANSWER stale；重复 HELLO 保缓存、变更 HELLO 失效、requery/clear/新 request_id、ANSWER 缓存 TTL 5 s、pending TTL 5 s、满表淘汰（peer 4/pending 4/answer 8）；3 peer 状态机缓存与聚合；同 request 覆盖；实例变更/迁移 ip | 真实 3–4 人局、中途加入流程、换区/重聚/任务重开、真实成员离开事件；`to_ip`/广播路由（QUERY 未带 to_ip，传输层过滤） |
-| T14 | 双实例 Windows 原生 LDN；以及 Ryu/room crossplay（UDP 路径） | `HELLO/QUERY/ANSWER` 可送达；F_AUX 不可用时仍工作 | **未覆盖**（离线核心无 socket/传输；不能替代） | **全部待做**：UDP 47360（/F_AUX 可选）接线、vsock/ldn 复用、双实例 Windows 原生 LDN、Ryu/room crossplay UDP 投递、F_AUX 回退；`run191` 仅单实例 LDN |
-| T15 | 畸形包/超长/未知版本/伪造来源/高频重放/本机广播回送 | 丢弃或限速；不崩溃、不计 BLOCK；自过滤生效 | 等价覆盖：HELLO/QUERY/ANSWER 逐项畸形（magic/version/type/保留位/保留字/长度不匹配/截断/尾随/TLV 截断或越界/已知 TLV 非法/重复/未知 TLV 跳过/坏 key/超上限/超 1024 B）→ 拒绝或 malformed 丢弃；伪造来源（`hello.ip != from_ip`）→ spoofed；自 ip/自 instance → self；令牌桶 16 burst/8 per s（含 124/125/249/250 ms 边界、畸形包扣 token、限速先于解析）；重复 HELLO 刷新；未知版本/类型不 BLOCK、不改缓存；无堆/无全局（valgrind 0 errors/0 leaks） | 真实 UDP 广播回送/伪造源地址/跨机重放压力；真实收包循环限速与日志 |
-| T16 | 关闭握手开关 / 回滚 | 退化为 legacy；v2 全部不可用；旧组合不受影响 | 等价覆盖：`rm_hs_enabled_from_env`（仅 `"0"` 关闭）；`eval` `enabled=false` + HELLO → legacy（v1 `OK`+ADVISORY、v2 `BLOCK`+NO_HANDSHAKE、不调用 lookup）；state `enabled=false` → 全部包 `DROP_DISABLED`（不解析/不扣 token/不建 peer）；离线 0 peer `OK` | 环境变量/ini 实际读取与配置项接线；回滚演练（关握手→v2 不可用→旧组合正常）；B2 格式 v2 自身独立开关（未实现） |
+| T14 | 双实例 Windows 原生 LDN；以及 Ryu/room crossplay（UDP 路径） | `HELLO/QUERY/ANSWER` 可送达；F_AUX 不可用时仍工作 | **未覆盖**（离线核心无 socket/传输；不能替代） | **Slice 1 已接线** UDP 47360 HELLO 广播（`vsock_host_open_udp/sendto` + `vsock_deliver` 端口拦截）、vsock/ldn 复用、报告；**仍待**：双实例 Windows 原生 LDN、Ryu/room crossplay 实际 UDP 投递、F_AUX 回退、QUERY/ANSWER 送达与门禁/UX；`run191` 仅单实例 LDN；T14 **未通过** |
+| T15 | 畸形包/超长/未知版本/伪造来源/高频重放/本机广播回送 | 丢弃或限速；不崩溃、不计 BLOCK；自过滤生效 | 等价覆盖：HELLO/QUERY/ANSWER 逐项畸形（magic/version/type/保留位/保留字/长度不匹配/截断/尾随/TLV 截断或越界/已知 TLV 非法/重复/未知 TLV 跳过/坏 key/超上限/超 1024 B）→ 拒绝或 malformed 丢弃；伪造来源（`hello.ip != from_ip`）→ spoofed；自 ip/自 instance → self；令牌桶 16 burst/8 per s（含 124/125/249/250 ms 边界、畸形包扣 token、限速先于解析）；重复 HELLO 刷新；未知版本/类型不 BLOCK、不改缓存；无堆/无全局（valgrind 0 errors/0 leaks） | **Slice 1 接线层离线**：经 `rm_hs_host_receive` 真入口覆盖零长/短包/坏 magic/版本/未知 type/保留位/保留字/长度不符/截断/超 1024 B/未知 TLV 跳过/自 ip 回送/自 instance/伪造来源/限速（16 burst、124/125 ms、畸形扣 token、self 不扣）/禁用/离线/QUERY 忽略/报告 stats/限速日志；**仍待**：真实 UDP 广播回送、跨机伪造/重放压力与真实日志观测 |
+| T16 | 关闭握手开关 / 回滚 | 退化为 legacy；v2 全部不可用；旧组合不受影响 | 等价覆盖：`rm_hs_enabled_from_env`（仅 `"0"` 关闭）；`eval` `enabled=false` + HELLO → legacy（v1 `OK`+ADVISORY、v2 `BLOCK`+NO_HANDSHAKE、不调用 lookup）；state `enabled=false` → 全部包 `DROP_DISABLED`（不解析/不扣 token/不建 peer）；离线 0 peer `OK` | **Slice 1 接线层已接**：`getenv("MHGU_RM_HANDSHAKE")` + `rm_hs_enabled_from_env`（仅精确 `"0"`；启动时读取一次）；关闭→不开 47360 套接字、不发 HELLO、入站按 disabled 丢弃、报告 `enabled:false`+空 peers；**仍待**：真实游戏回滚演练（关握手→v2 不可用→旧组合正常）、B2 格式 v2 自身独立开关（未实现）、ini/运行时切换 |
 
-**离线测试命令与结果**：`make test-handshake` → 严格 `clang -std=c99 -O2 -g -Wall -Wextra -Werror`（只链接 `runtime/mod_handshake.c`）→ `handshake: 1380 checks, 0 failures` / `OK`；valgrind `--leak-check=full`：`1,380 checks`、`0 errors from 0 contexts`、`0 bytes in 0 blocks`（1 alloc/1 free 为 libc/valgrind 自身）；`git diff --check` 通过。见 [B4-min 核心证据](evidence/2026-12-31-abi-v18-b4min-core.md) 与 [STATUS](RUNTIME-MODS-STATUS.md)。
+**离线测试命令与结果**：`make test-handshake` → 严格 `clang -std=c99 -O2 -g -Wall -Wextra -Werror`（只链接 `runtime/mod_handshake.c`）→ `handshake: 1380 checks, 0 failures` / `OK`；valgrind `--leak-check=full`：`1,380 checks`、`0 errors from 0 contexts`、`0 bytes in 0 blocks`（1 alloc/1 free 为 libc/valgrind 自身）；`git diff --check` 通过。`make test-handshake-host` → 严格 `clang -std=c99 -O2 -g -Wall -Wextra -Werror`（`tests/test_handshake_host.c` + `runtime/mod_handshake_host.c` + `runtime/mod_handshake.c`）→ `handshake-host: 472 checks, 0 failures`，valgrind `--leak-check=full` 0 errors / 0 bytes lost；`test-runtime-mod` 3247 checks（+77，含 `test_compat_report_handshake`）；`make ci` 通过；详见 [B4-min 核心证据](evidence/2026-12-31-abi-v18-b4min-core.md)、[B4-min 接线 Slice 1 证据](evidence/2026-12-31-abi-v18-b4min-wiring.md) 与 [STATUS](RUNTIME-MODS-STATUS.md)。
+
+### 7.1 接线 Slice 1 离线覆盖（`tests/test_handshake_host.c`，472 checks；`test-runtime-mod` 报告用例）
+
+> 假 ops（`net_up`/`own_ip`/单调毫秒/发送捕获/日志捕获/身份快照/lag）驱动纯宿主层；`test_compat_report_handshake` 通过 `rm_hs_host_report_bind()` 把假宿主接入真实 `runtime_mod_report.inc` 导出路径并校验 `compatibility.json`（JSON 合法、对象/`null`/禁用、重复导出逐字节一致）。**仍不是**真实 LDN/UDP/双实例验证。
+
+| T | 本 Slice 已覆盖（离线/假传输） | 仍待（真实/未实现） |
+| --- | --- | --- |
+| T1 | 离线不发；开关关闭不发、入站不解析；报告 `enabled:false`；HELLO flags bit0=0、格式 1/2/3/8（不含 v2） | 旧端实机混房；真实 LDN 无对端场景 |
+| T2/T3 | 本 Slice 不发任何 v2 标志/载荷（`supports_v2=false`、`content_fmt=1`）；开关关闭 HELLO 不发出；QUERY/ANSWER 未实现（收到 QUERY 只记 `query_rx`，不回） | 旧端对局、QUERY/ANSWER 判定与“不向旧端发 v2”的实际发送路径 |
+| T4/T5/T6 | HELLO 真实编码/广播（2 s 保活、变化立即重发）、接收/解析/建立 peer、报告 peers（含格式/ABI/映射/lag/age）；QUERY/ANSWER 未接线 | 双新端实机、v2 载荷/WID3/存档 v4、格式门实际接线 |
+| T7/T8/T9/T10/T11 | 映射 version/digest 进入 HELLO（不可用→0/全零；B1.2b 快照）；peer 映射/格式/lag 进入报告；lag TLV on/off/unknown 与变化重发 | 任务依赖 D/F 解析、判定/门禁/UX、真实内容/表现/lag 回归 |
+| T12 | 离线（`ldn_net_up` 假/本机 ip 0）不发、不等、清 peer、入站丢弃；开关关闭无发包；在线 0 peer 仍发 HELLO 以发现对端 | 真实游戏离线/单人 tick 实测；U32 路径实机回归（未改 U32） |
+| T13 | peer 表：2 peer 报告排序、重复 HELLO、变更 HELLO、同 ip 换实例、同实例迁 ip、满 4 淘汰最旧、TTL 5 s 过期、离网清空 | 真实 3–4 人局/中途加入/换区重聚/重开任务；QUERY/ANSWER 缓存与 pending |
+| T14 | **未覆盖**（仅 Adapter 代码 + 假发送；无真实 socket/双实例） | 全部：Windows 双实例原生 LDN、Ryu/room crossplay UDP 送达、F_AUX 回退、实机双端 HELLO 互见 |
+| T15 | 真入口 `rm_hs_host_receive`：零长/短包/坏 magic/版本/未知 type/保留位/保留字/长度不符/截断/超 1024 B/未知 TLV 跳过/自 ip 回送/自 instance/伪造来源/限速（16 burst、124/125 ms、畸形扣 token、self 不扣）/禁用/离线/QUERY 忽略；报告 stats；限速日志 | 真实 UDP 广播回送/跨机伪造/重放压力；真实收包线程与日志观测 |
+| T16 | `MHGU_RM_HANDSHAKE` 仅精确 `"0"` 关闭（NULL/""/"1"/"00"/" 0"/"off"/"false" 均启用）；关闭→无发送/无 socket/入站 disabled 丢弃/报告 `enabled:false`；禁用状态不扣 token | 真实游戏内回滚演练；B2 格式 v2 独立开关；ini/运行时切换；`MHGU_RM_HANDSHAKE_LOG` |
+| 报告 | `test_compat_report_handshake`：未绑定→`handshake:null`、启用+1 peer→精确对象+JSON 合法+重复导出字节一致、解绑→`null`、禁用→`enabled:false`+空 peers；`runtime_mods_identity_snapshot` 空映射/不可用/关闭后 | 真实游戏内 F1 导出、真实 peer 报告、脱敏策略（当前含明文虚拟 IP+实例） |
 
 ## 8. 分工、验证依赖与未决
 
 - **自动化（实现时）**：假 LDN 传输的 `HELLO/QUERY/ANSWER` 状态机、超时/缓存/聚合、格式门、未知 TLV/版本、限速；`compatibility.json` handshake 节、日志/开关；CI 夹具不依赖真实网络。
 - **实机/联机（当前均未做，V18 无实测）**：slamacraft — Windows 双实例（旧/新混房、单端停用、跨武器观察、换区重聚、退房清理、客机上报与两端 HP 核对；GS 4100；可借 #76 队员快照、#78 TX/RX 统计定位）；Akumi-xu — Windows 隔离混装与四组联机用例（旧端混房、单端缺地图、同号异物、仅表现不同）、三种眠鸟地图 78、司银龙两形态、RP5 Android ARM64；CDD0321 — Windows 普通版 vs 启用版、旧插件、Effekseer vs 原生刀光不阻断、特效 owner 回收；维护者 — 协议/宿主实现、测试夹具、文档与矩阵。
-### 8.1 当前实现状态（2026-12-31，B4-min 核心）
+### 8.1 当前实现状态（2026-12-31，B4-min 核心 + 接线 Slice 1）
 
-- **已交付（仅离线）**：`runtime/mod_handshake.h` + `runtime/mod_handshake.c`（纯 C99 协议库：冻结 wire format、HELLO/QUERY/ANSWER 编解码、`rm_hs_eval*` 判定与聚合、摘要、`rm_hs_deps_digest`、peer/pending/ANSWER 缓存、限速、自过滤/伪造过滤、开关解析）；`tests/test_handshake.c`（1380 checks）与 `make test-handshake`（接入 `make ci`）；§3.3/§4.1/§5.3 冻结口径；证据 [2026-12-31-abi-v18-b4min-core.md](evidence/2026-12-31-abi-v18-b4min-core.md)。不改 ABI/导出/claim/identity/`runtime_mod.c`/`runtime_mod_report.inc`，不改 `ldn.c`/`vsock.c`/`hitsync.c`；不写文件、不读环境变量、无全局可变状态。
+- **已交付（核心离线 + Slice 1 接线离线/无头；均未实机）**：
+  - **核心**：`runtime/mod_handshake.h` + `runtime/mod_handshake.c`（纯 C99 协议库：冻结 wire format、HELLO/QUERY/ANSWER 编解码、`rm_hs_eval*` 判定与聚合、摘要、`rm_hs_deps_digest`、peer/pending/ANSWER 缓存、限速、自过滤/伪造过滤、开关解析）；`tests/test_handshake.c`（1380 checks）与 `make test-handshake`（接入 `make ci`）。
+  - **接线 Slice 1（HELLO 传输/开关/报告）**：`runtime/mod_handshake_host.h/.c`（纯宿主层，回调注入，C99，无 OS/网络/heap）、`runtime/net/handshake.c`（适配层：`MHGU_RM_HANDSHAKE`、LDN 状态、`plat_now_ns`、B1.2b 身份快照、`config_live_lag_compensation`、虚拟 UDP 47360 套接字、端口拦截、递归锁、日志）、`vsock.c` 端口拦截、`main.c`/`hle/input.c`/`nvn/vulkan/device.c` 初始化/tick/关闭接线、`runtime_mods_identity_snapshot()`（`runtime_mod.h` + `runtime_mod_identity.inc`）、`runtime_mod_report.inc` 的 `handshake` 对象（未初始化/关闭后仍 `null`）；`tests/test_handshake_host.c`（472 checks，`make test-handshake-host` 接入 `make ci`）与 `test-runtime-mod` 的 `test_compat_report_handshake`（+77 checks）。
+  - 证据 [2026-12-31-abi-v18-b4min-core.md](evidence/2026-12-31-abi-v18-b4min-core.md)、[2026-12-31-abi-v18-b4min-wiring.md](evidence/2026-12-31-abi-v18-b4min-wiring.md)；口径 §3.3/§4.1/§5.3/§5.4。
 - **未实现/仍待（不宣称完成）**：
-  1. **传输与接线**：UDP 47360（/可选 F_AUX）收发、`vsock_host_*`/`ldn_send_aux` 接入、hub 成员/离开事件、发送时机（HELLO 2 s 保活、QUERY 重试/超时 1.5–2 s）、`to_ip` 路由/广播回送处理、线程同步与限速接入、日志 `MHGU_RM_HANDSHAKE_LOG`；
-  2. **游戏/UX**：任务依赖 D 的解析来源（quest/species/map/behavior/equipment/reward）、F 的推导、F1/确认/出发前阻断/降级提示与失败 UX、中途加入 `need_resolved` 的实际回填、换区/重聚/重开清缓存；
-  3. **开关接线**：`MHGU_RM_HANDSHAKE=0`（或 ini）实际读取并传入 `rm_hs_enabled_from_env`；回滚演练；
-  4. **报告**：`compatibility.json` 的 `handshake` 节仍为 `null`（不伪造 peer/verdict/missing/conflicts）；
-  5. **身份依赖**：`mapping.json`/`mapping_version`/`digest`/`content_hash`/owner/legacy_ids 属 B1.2b（未实现）；当前核心消费调用方传入的 HELLO 映射字段与 lookup 回调，不自己生成映射；
-  6. **实机/联机**：T14（Windows 双实例原生 LDN、Ryu/room crossplay UDP、F_AUX 回退）与 T1–T13/T15/T16 的真实对局等价验证全部未做；
-  7. **B2 格式 v2**：`WID3`/新 `mAttr`/存档 v4/`WPN10`/u16 图标槽均未实现；核心只做能力门，不实现格式。
-- **门禁判定**：§1 五条门禁中，第 1 条仅“协议/字段/判定算法定稿并实现”部分完成（承载、超时、失败 UX 未做）；第 2、3、4 条未做；第 5 条依赖未实现的 B1.2b。**B4-min 门禁未达成，B2 格式 v2 仍不得启用。**
+  1. **QUERY/ANSWER 与门禁/UX**：QUERY 发送/重试/超时、收到 QUERY 生成 ANSWER、收 ANSWER 缓存/聚合、任务依赖 D 的解析来源（quest/species/map/behavior/equipment/reward）、F 的推导、F1/确认/出发前阻断/降级提示、`to_ip` 路由、中途加入 `need_resolved` 回填、换区/重聚/重开清缓存；
+  2. **传输后续**：F_AUX 可选路径、`MHGU_RM_HANDSHAKE_LOG=1` 明细日志、B-entry 隔离期 HELLO 出站（`ldn_send` 隔离门当前抑制 47360；接收拦截已生效）、47360 配置化/端口冲突策略、真实 `vsock/ldn` 双实例投递验证；
+  3. **开关/回滚**：`MHGU_RM_HANDSHAKE=0` 已接线（启动读取一次，仅精确 `"0"`），但真实游戏内回滚演练与 ini/运行时切换未做；
+  4. **报告**：`handshake` 已输出宿主对象（enabled/protocol/instance/peers/stats），但 `mapping` 本地摘要、`quest/verdict/missing/conflicts` 等 QUERY/ANSWER 字段未实现（不伪造）；`peers[].ip` 当前为明文虚拟 IPv4（脱敏策略未定）；
+  5. **身份依赖**：B1.2b 身份映射已落地，HELLO 携带其 version/digest 快照（映射不可用→0/全零）；跨端映射对比/ADVISORY 判定接线属 QUERY/ANSWER 阶段；
+  6. **实机/联机**：T14（Windows 双实例原生 LDN、Ryu/room crossplay UDP、F_AUX 回退）与 T1–T13/T15/T16 的真实对局验证全部未做；真实游戏内 `handshake` 报告导出/日志/回滚未实机；
+  7. **B2 格式 v2**：`WID3`/新 `mAttr`/存档 v4/`WPN10`/u16 图标槽均未实现；核心只做能力门，本 Slice 恒 `content_fmt=1`、flags bit0=0、不发 v2 数据。
+- **门禁判定**：§1 五条门禁中，第 1 条已具备“协议/字段/判定算法 + 传输承载（UDP 47360 HELLO）+ HELLO 发送时机/开关/报告”，但 **QUERY/ANSWER 与超时/失败 UX 未做**；第 2 条（T14 双实例网络验证）**未做**；第 3 条（旧端不接收 v2 数据的实际发送路径）因 B2 v2 未启用、无 v2 载荷，仅有“不发 v2 标志/数据”的离线保证，真实旧端混房未验证；第 4 条（开关与回滚）已接线 `MHGU_RM_HANDSHAKE=0` 并离线测试，真实回滚演练未做；第 5 条依赖 B1.2b 身份映射（已落地，HELLO 已携带快照）。**B4-min 门禁未达成，B2 格式 v2 仍不得启用。**
 
 - **开放问题**：① B4-min 是否只落 UDP（F_AUX 延后）及 47360 端口是否需要避让/可配置；Lua `rm.net_ldn_open` 也能绑 47360，需声明保留端口/冲突策略；② 握手放宿主核心还是内置 RM 模块、是否复用 `rm.net_ldn_*` 句柄；③ 任务依赖的声明来源（guest 任务行推导 vs `content_meta` 的 `online` 字段 vs manifest `[online]`/可选导出，谁填 `behaviors/equipment/rewards`）；④ “同一内容”的 `version_or_hash` 定义（定义 JSON 摘要 vs 含资源哈希；与身份文档 `content_hash` 统一）；⑤ 判定是各端自算还是宿主汇总、加入端在只知道 `quest_id` 时的查询轮次；⑥ 旧端“不支持”与“暂时没回”在超时内不可区分时的 UX；⑦ 是否允许旧端混房时降级使用 v1 装备/任务（哪些内容可降级由 mod 声明）；`providers[]`/`mod_version` 的来源（`[mod] version` 是否必填、与 content hash 的关系）；⑧ 对端 IP 是否写入导出报告/默认脱敏；⑨ 关闭开关的精确语义（仅停发包 vs 同时禁 v2）；⑩ 跨平台（Android/OHOS）对 LDN 虚拟网络 UDP 的覆盖与端口占用测试。
 
@@ -375,7 +414,7 @@ typedef struct RmHsDepV1 {             /* 依赖项（QUERY/ANSWER 共用；提�
 
 B1.1 不实现本协议的任何部分：没有握手报文/端口/缓存/开关/UI/报告字段，不修改 `modlist`/`roomkind`/`ldn`/`vsock`/`rm.net_ldn_*`/`rm_native_quest_party_v1`/`rm_native_net_ldn_status_v1`，不宣称联机验证。B1.1 只交付 v18 表、能力查询、生命周期/就绪、环境查询与文档；B4-min 的设计以本文为准，实现前需按 §1 门禁评审并补 wire-format 细节。
 
-**B4-min 核心状态（2026-12-31）**：本节描述的是 B1.1 的边界；B4-min 的**纯协议库/离线判定/状态机/离线测试**已作为后续独立交付落地（`runtime/mod_handshake.{h,c}`、`tests/test_handshake.c`、`make test-handshake`；见 §3.3/§4.1/§5.3/§7/§8.1 与 [证据](evidence/2026-12-31-abi-v18-b4min-core.md)）。B1.1 本身仍未包含握手。B4-min 的**网络/游戏/UI/开关/报告/双实例**与 B2 格式 v2 仍不在本次交付内，B4-min 门禁未达成。
+**B4-min 状态（2026-12-31，接线 Slice 1 后）**：本节描述的是 B1.1 的边界；B4-min 的**纯协议库/离线判定/状态机/离线测试**已作为后续独立交付落地（`runtime/mod_handshake.{h,c}`、`tests/test_handshake.c`、`make test-handshake`；见 §3.3/§4.1/§5.3/§7/§8.1 与 [核心证据](evidence/2026-12-31-abi-v18-b4min-core.md)）；**接线 Slice 1** 已落地 HELLO 的 LDN 虚拟 UDP 47360 收发、`MHGU_RM_HANDSHAKE=0` 开关、游戏线程 tick、B1.2b 身份/格式/lag 快照、`compatibility.json.handshake` 对象与 `tests/test_handshake_host.c`（见 §5.4/§7.1 与 [接线证据](evidence/2026-12-31-abi-v18-b4min-wiring.md)）。B1.1 本身仍未包含握手。B4-min 的 **QUERY/ANSWER 门禁/UX、F1、T14 双实例网络验证、F_AUX、`MHGU_RM_HANDSHAKE_LOG`** 与 B2 格式 v2 仍不在已交付范围；B4-min 门禁未达成。
 
 ## 10. 参考
 
@@ -385,4 +424,5 @@ B1.1 不实现本协议的任何部分：没有握手报文/端口/缓存/开关
 - 源码：`runtime/net/ldn.c`（F_AUX、`ldn_send_aux`、modlist 0xEC）、`runtime/net/vsock.c`（`vsock_host_open_udp/sendto/recvfrom`、47318/47319 保留端口）、`runtime/net/modlist.h`、`runtime/net/roomkind.h`、`runtime/net/hitsync.c`（Hello 1 s/TTL 3.5 s、crossplay UDP 47318）、`runtime/net/ldn_mod.h`、`runtime/mod_quest_party.h`、`runtime/mod_ldn_status.h`
 - [注册表上限评估](evidence/2026-12-30-registry-limits.md)、[加载器依赖/诊断](evidence/2026-12-30-loader-deps-diagnostics.md)（U31 阻塞点）
 - [B4-min 核心交付证据](evidence/2026-12-31-abi-v18-b4min-core.md)（wire format/判定/状态机/测试/限制）；源码 `runtime/mod_handshake.h`、`runtime/mod_handshake.c`、`tests/test_handshake.c`
+- [B4-min 接线 Slice 1 证据](evidence/2026-12-31-abi-v18-b4min-wiring.md)（HELLO UDP 47360 传输/开关/报告/测试/限制）；源码 `runtime/mod_handshake_host.h/.c`、`runtime/net/handshake.c`、`runtime/net/vsock.c`（47360 拦截）、`runtime/runtime_mod_report.inc`、`runtime/runtime_mod_identity.inc`、`tests/test_handshake_host.c`
 - issue [#85](https://github.com/MHRelink/MHGUXX-Relink/issues/85)

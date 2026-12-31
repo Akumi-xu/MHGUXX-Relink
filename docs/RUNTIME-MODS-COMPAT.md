@@ -4,7 +4,7 @@
 
 每次手动导出会替换上一次报告。若要比较两种加载顺序，先另存第一份，再重启并导出第二份。写入或替换失败时保留上次成功的文件，请确认界面出现“报告已保存”。如果上次异常退出遗留了 `compatibility.json.tmp`，请退出后先移走它。
 
-当前导出 **schema 2**（2026-12-31，V18 B1.2 报告部分 + B1.2b 身份映射）。schema 2 是**加法扩展**：`format` 仍为 `mhguxx-rm-compat`，schema 1 的全部键（`launcher`、`platform`、`game`、`api`、`native_abi`、`hook_stats`、`modules`、`registrations`、`claims`、`conflicts`）保留原名、原顺序与原语义；新增 `host`、`modules[]` 扩展字段、`hook_order`、`identity`、`resources`、`formats`、`handshake`。**schema 只在破坏性变更时递增**；新增可选字段保持 2。只按 schema 1 读取的旧消费者应继续忽略未知键，并接受 `schema` 为 `2`（按 `format` 与 `schema >= 1` 判断，或按 `schema` 精确匹配时放宽到 `>= 2`）。B1.2b 在 schema 2 内补全 `identity`（映射/逻辑键/冲突）并在顶层 `conflicts` 追加 `identity`/预留行，不升 schema。字段/范围/限制见下表与 [B1.2 报告证据](evidence/2026-12-31-abi-v18-b12-report.md)、[B1.2b 身份映射证据](evidence/2026-12-31-abi-v18-b12-identity.md)。
+当前导出 **schema 2**（2026-12-31，V18 B1.2 报告部分 + B1.2b 身份映射 + B4-min 接线 Slice 1 的 `handshake` 对象）。schema 2 是**加法扩展**：`format` 仍为 `mhguxx-rm-compat`，schema 1 的全部键（`launcher`、`platform`、`game`、`api`、`native_abi`、`hook_stats`、`modules`、`registrations`、`claims`、`conflicts`）保留原名、原顺序与原语义；新增 `host`、`modules[]` 扩展字段、`hook_order`、`identity`、`resources`、`formats`、`handshake`。**schema 只在破坏性变更时递增**；新增可选字段保持 2。只按 schema 1 读取的旧消费者应继续忽略未知键，并接受 `schema` 为 `2`（按 `format` 与 `schema >= 1` 判断，或按 `schema` 精确匹配时放宽到 `>= 2`）。B1.2b 在 schema 2 内补全 `identity`（映射/逻辑键/冲突）并在顶层 `conflicts` 追加 `identity`/预留行，不升 schema。**B4-min 接线 Slice 1（2026-12-31）**把 `handshake` 从恒 `null` 扩展为“未初始化/关闭后仍 `null`，运行时宿主已初始化则输出对象（禁用时 `enabled:false`）”的加法取值；仍不升 schema。字段/范围/限制见下表与 [B1.2 报告证据](evidence/2026-12-31-abi-v18-b12-report.md)、[B1.2b 身份映射证据](evidence/2026-12-31-abi-v18-b12-identity.md)、[B4-min 接线 Slice 1 证据](evidence/2026-12-31-abi-v18-b4min-wiring.md)。
 
 The **Export compatibility report** action in the F1 Runtime Mods diagnostics view writes a local UTF-8 JSON file. It never uploads anything. Only an explicit export writes a file. It includes installed mod IDs and versions, including disabled ones. Review these before sharing. It omits absolute paths, logs, free-form error strings, configuration values, save data, raw addresses, register values, patch bytes, network data and resource contents.
 
@@ -25,7 +25,7 @@ Report markers: `"format": "mhguxx-rm-compat"`, `"schema": 2`. Top-level keys in
 | `identity` | new in 2; completed by B1.2b | Mapping version/digest/implemented, mapped entries + uncovered unkeyed claims, numeric + identity conflicts, `unresolved: []`. See “`identity`” below. |
 | `resources` | new in 2 | Static subset of host resources; empty arrays where the host does not expose owners/sockets yet. |
 | `formats` | new in 2 | Static current format facts only (`content`, `wid`); not a format-v2 capability signal. |
-| `handshake` | new in 2 | `null`: B4-min handshake is not implemented. |
+| `handshake` | new in 2; B4-min Slice 1 object | `null` when no handshake host is bound/initialised (headless/unit reports and after `handshake_shutdown`); otherwise the deterministic HELLO/peer/stats object (`enabled:false` + empty peers when `MHGU_RM_HANDSHAKE=0`). See “`handshake`” below. |
 
 ### `host`
 
@@ -126,8 +126,29 @@ Static diagnostic subset; counts/identifiers only, never paths or payloads.
 
 ### `formats` and `handshake`
 
-- `formats` is `{"content": 1, "wid": 2}`: a **static** statement of the formats this host currently uses — content registration/catalog format generation 1 (no format v2) and WID2 weapon profile payload. It is not a capability offer and does not mean format v2 is supported. `save`, `icon`, migration/rollback summaries and dynamic negotiation belong to B2 and are omitted until then. When B2 lands, `formats` will gain fields (or a defined value set) without bumping schema 2 for additive fields.
-- `handshake` is `null`: the B4-min handshake is designed ([HANDSHAKE](RUNTIME-MODS-ABI-V18-HANDSHAKE.md)) but not implemented. No peers/verdict fields are claimed.
+- `formats` is `{"content": 1, "wid": 2}`: a **static** statement of the formats this host currently uses — content registration/catalog format generation 1 (no format v2) and WID2 weapon profile payload. It is not a capability offer and does not mean format v2 is supported. `save`, `icon`, migration/rollback summaries and dynamic negotiation belong to B2 and are omitted until then. When B2 lands, `formats` will gain fields (or a defined value set) without bumping schema 2 for additive fields. (The **handshake** object below has its own `formats` block for HELLO capability upper bounds: `{"content":1,"wid":2,"save":3,"icon":8}`; it is not the top-level `formats` section and does not change it.)
+
+#### `handshake`
+
+B4-min wiring Slice 1 (2026-12-31; [HANDSHAKE](RUNTIME-MODS-ABI-V18-HANDSHAKE.md) §5.4). The value is **nullable** and additive; schema stays 2.
+
+- **`null`**: no handshake host is bound/initialised — headless/unit reports (`test-runtime-mod`), and after `handshake_shutdown()` on exit. Consumers must keep treating `null` as “no handshake state available; do not infer peers/verdicts”.
+- **Object** when the runtime handshake host is initialised (`handshake_init()` runs after `runtime_mods_init()` at boot):
+  `{"enabled":bool,"protocol":1,"instance":"0x<16 lowercase hex>","peers":[...],"stats":{"hello_tx":N,"hello_rx":N,"drops":N,"malformed":N}}`
+  - `enabled`: `true` by default; `false` when `MHGU_RM_HANDSHAKE=0` was set at start (switch read once at init; only the exact string `"0"` disables). A disabled host still reports its object with `enabled:false`, `peers:[]`, `hello_tx:0`, `hello_rx:0`.
+  - `protocol`: handshake wire protocol version, currently `1`.
+  - `instance`: this process's random per-start session id (`0x` + 16 lowercase hex digits; nonzero, not persisted, not an identity/authentication token).
+  - `peers`: **fresh** HELLO peers only (age `< 5000 ms`), sorted deterministically by numeric IPv4 ascending (tie-break instance ascending). Each row:
+    `{"ip":"a.b.c.d","instance":"0x<16 hex>","mapping_version":N,"mapping_digest":"<32 lowercase hex>","abi_actual":18,"abi_min":13,"abi_max":18,"formats":{"content":1,"wid":2,"save":3,"icon":8},"lag_comp":"on|off|unknown","age_ms":N}`
+    - `ip`/`instance`: the peer's HELLO-claimed virtual IPv4 and session instance (core rejects a claimed `ip` that differs from the transport source; self/loopback is filtered).
+    - `mapping_version`/`mapping_digest`: B1.2b identity snapshot the peer advertised (digest = first 16 bytes of its `sha256:<32hex>` mapping digest, lowercase hex). A peer with an unavailable mapping advertises `mapping_version: 0` + all-zero digest (no availability bit on the wire).
+    - `abi_actual`/`abi_min`/`abi_max`, `formats`: peer HELLO capability/diagnostic fields; `formats` are upper bounds (not active format values). Current builds send `18/13/18` and `1/2/3/8`; header flags bit0 (content format v2) is **0** (B2 format v2 off).
+    - `lag_comp`: peer's `LAG_COMP` TLV (`"on"`/`"off"`), or `"unknown"` when absent. Self-reported diagnostic, never proof.
+    - `age_ms`: `now_ms - seen_ms` at export time, clamped to `0` if the clock is behind; `< 5000`.
+  - `stats`: `hello_tx` = HELLO frames accepted by the broadcast-send callback (0 while disabled/offline or when sends fail); `hello_rx` = accepted valid HELLOs (new, duplicate and updated; core `hello_rx`); `drops` = all rejected inbound 47360 datagrams (disabled, self/loopback, rate-limited, malformed/unknown-type/oversized, spoofed, stale, offline; includes `malformed`); `malformed` = subset rejected as malformed/unknown-type/oversized frames. Valid QUERY frames are decoded by the core (`query_rx`) and ignored in Slice 1 — they are **not** counted in `drops`. Send failures and offline drops have host-only counters (`send_fail`/`dropped_offline`) that are not exported.
+  - **Not present yet**: local `mapping{version,digest}`, `quest`, `verdict`, `missing[]`, `conflicts[]` (QUERY/ANSWER gating not implemented; never fabricated). The report remains diagnostic-only and never changes game behavior.
+  - **Privacy**: the report already omits paths/logs/settings/save data/raw bytes, but `peers[].ip` is the peer's plain virtual IPv4 and `instance`/`mapping_digest` are session/mapping identifiers. Review before sharing; masking/omission of peer IP is still an open question (HANDSHAKE §5.2/§8.1).
+  - **Consumers**: old consumers ignore `handshake` or treat `null`; new consumers must accept both `null` and the object (and `enabled:false`), never require `peers` non-empty, and never treat the report as proof of compatibility. Export stays explicit (F1 action), atomic tmp+replace, deterministic for unchanged state.
 
 ## Schema 1 fields (preserved in schema 2)
 
@@ -156,13 +177,13 @@ Start with `MHGU_RM_HOOK_STATS=1` to include existing function-hook `stats` wher
 
 使用支持 schema 2 的 [兼容登记工具](https://github.com/MHRelink/MHGUXX-Mod-Compatibility) 在本地比较版本差异。报告中的同址注册、实际写入冲突和登记库中的阻断规则有不同含义。手工登记的写入目标、配置条件和归属范围仍需作者确认。公开登记时只提交经过复核的元数据。
 
-B1.2b 起 `identity` 的 `mapping_version`/`digest`/`entries[].key`/`status`/`aliases`/`legacy_ids`/`content_hash` 与 `conflicts` 可用于跨版本/跨端身份与内容一致性比对（`digest` 比较映射整体；`content_hash` 比较同一逻辑键的 meta；`status` 可见孤儿/禁用/冲突影响）。但 B1.2b **不做跨端合并或握手**：`content_hash` 只覆盖 `content_meta` 原始字节，不覆盖资源/定义文件/mod 版本；`unresolved` 恒为 `[]`；`legacy_ids` 只来自预置映射；两端映射不同步时报告只能暴露差异，不会自动修复。实际联机拦截/降级仍待 B4-min 握手（`handshake` 目前为 `null`）。
+B1.2b 起 `identity` 的 `mapping_version`/`digest`/`entries[].key`/`status`/`aliases`/`legacy_ids`/`content_hash` 与 `conflicts` 可用于跨版本/跨端身份与内容一致性比对（`digest` 比较映射整体；`content_hash` 比较同一逻辑键的 meta；`status` 可见孤儿/禁用/冲突影响）。但 B1.2b **不做跨端合并或握手**：`content_hash` 只覆盖 `content_meta` 原始字节，不覆盖资源/定义文件/mod 版本；`unresolved` 恒为 `[]`；`legacy_ids` 只来自预置映射；两端映射不同步时报告只能暴露差异，不会自动修复。**B4-min 接线 Slice 1** 起 `handshake.peers[]` 可显示各 peer HELLO 的 `mapping_version`/`mapping_digest`/`formats`/`abi`/`lag_comp` 与本机 `handshake.instance`（便于对比两端映射差异）；但 QUERY/ANSWER 判定、逐项核对、联机拦截/降级与 `verdict/missing/conflicts` 仍**未实现**；B4-min 门禁未达成，B2 格式 v2 仍禁用。
 
 ## 限制与后续
 
 - **身份映射（B1.2b 已实现，但仅 host 侧无头验证）**：`<runtime_mods>/.identity/mapping.json` 承载逻辑键/映射版本/digest/content_hash/`legacy_ids`/`aliases`/`status`；所有映射 `id`/`legacy_ids` 预留（他人显式 claim 报 reserved 数字冲突，自动分配跳过）；逻辑键冲突记 `RM_CONFLICT_IDENTITY` 且不改映射；加载失败不改写文件并降级为 unavailable。**限制**：不自动创建 `legacy_ids`、不自动迁移/换号、无删除/孤儿清理 API、无引用解析（`unresolved` 恒 `[]`）、无跨端合并、无 per-mod 版本、无多存档目录隔离、无 F1 身份/映射展示；`content_hash` 只覆盖 `content_meta` 原始字节（不含资源/定义/mod 版本）；`status` 有效值由报告按加载情况计算，文件不被自动改写；未映射内容的数字 ID 首次归属仍受加载顺序/first-claim-wins/自动分配影响。真实游戏、Windows/Android、联机双实例未验证。
 - **`resources` 是静态子集**：`effects_owners` 为空（Windows `EFFEKSEER=1` effects owner 计数/失败回滚是独立 follow-up，需要 enabled build helper）；`ldn_sockets` 为空（net 层未暴露 owner 归属）；`guest_blocks` 是 host arena span 数，不是 mod 级归属。
-- **`formats`/`handshake` 不是实现声明**：`formats` 只述当前静态格式（content 1 / WID2），没有 save/icon/迁移信息；`handshake` 为 null（B4-min 未实现）。
+- **`formats`/`handshake` 不是实现声明**：`formats` 只述当前静态格式（content 1 / WID2），没有 save/icon/迁移信息；`handshake` 在运行时宿主初始化后为 HELLO/peer/stats 对象（未初始化/关闭后为 `null`），**不含** QUERY/ANSWER 判定（`verdict/missing/conflicts` 未实现，不伪造）；`enabled:false` 仅表示开关关闭；`peers` 为空可能只是尚无 HELLO 或离线。B4-min 门禁未达成，B2 格式 v2 仍禁用；真实游戏/双实例/Windows/Android 未验证。
 - **`modules` 未导出的设计字段**：`dependencies`、`error`、`registration.result.rolled_back`、`identity.mapped` 未实现；`reason` 是粗粒度安全码（`missing_capabilities`/`load_failed`/`content_rejected`/`content_unavailable`），不替代 F1/日志里的完整原因与阶段。
 - **采样而非原子快照**：各段在导出瞬间收集，可能相差极短时间；报告不含时间戳，同一状态重复导出应逐字节确定。写入仍是 `compatibility.json.tmp` + 原子替换；`.tmp` 已存在时导出失败并保留旧报告。
 - **未实机**：Linux 无头/CI 验证；真实游戏、Windows/Android、联机、特效启用版对照未验证。
