@@ -120,7 +120,8 @@ typedef struct {
     int volume;               // host master volume, 0..100; independent of the game's music / SFX settings
     int button_icons;         // 0: Xbox, 1: Switch, 2: PlayStation (visual guides only)
     int language;             // 0: English, 1: Spanish, 2: Simplified Chinese, 3: Korean, 4: Japanese,
-                              // 5: French, 6: German, 7: Russian (host menu only)
+                              // 5: French, 6: German, 7: Russian, 8: Traditional Chinese, 9: Meme Chinese,
+                              // 10: Thai (host menu only; settings_locale.h)
     int menu_scale;           // host UI text/layout scale, 50..200 percent
     int forge_scale;          // [Application] ForgeMenuScale: Forge's window (runtime/overlay.cpp), 50..300 percent
     int menu_confirm;         // independent confirmation policy for the host settings menu

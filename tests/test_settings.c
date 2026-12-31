@@ -146,6 +146,19 @@ int main(int argc, char **argv) {
     assert(!strcmp(settings_text(6, "SETTINGS"), "EINSTELLUNGEN"));
     assert(!strcmp(settings_text(7, "Language"), "Язык"));
     assert(!strcmp(settings_text(7, "SETTINGS"), "НАСТРОЙКИ"));
+    assert(!strcmp(settings_text(8, "Language"), "語言"));  // Traditional Chinese (language 8)
+    assert(!strcmp(settings_text(8, "SETTINGS"), "設定"));
+    assert(!strcmp(settings_text(8, "Misc"), "雜項"));
+    assert(!strcmp(settings_text(9, "SETTINGS"), "设置（迫真）"));  // Meme Chinese (language 9)
+    assert(!strcmp(settings_text(9, "Language"), "语言（迫真）"));
+    assert(!strcmp(settings_text(10, "Language"), "ภาษา"));  // Thai (language 10, partial table)
+    assert(!strcmp(settings_text(10, "SETTINGS"), "การตั้งค่า"));
+    assert(!strcmp(settings_text(10, "Save"), "บันทึก"));
+    // Thai: long help paragraphs are not translated yet and fall back to English.
+    assert(!strcmp(settings_text(10, "Language of the settings menu (F1, or Minus + Plus on a controller)"),
+                   "Language of the settings menu (F1, or Minus + Plus on a controller)"));
+    // Traditional/Meme Chinese missing a key fall back to Simplified Chinese, then English.
+    assert(!strcmp(settings_text(8, "Not a translated key at all."), "Not a translated key at all."));
     assert(!strcmp(settings_text(1, "Gameplay"), "Jugabilidad"));  // (the formerly missing 131 Spanish strings)
     assert(!strcmp(settings_text(1, "Duplicate quest ID."), "ID de misión repetido."));
     char *text = read_file(path);
@@ -169,7 +182,7 @@ int main(int argc, char **argv) {
     bad.forge_scale=301;assert(!config_save(&bad,error,sizeof error));
     bad = c; bad.button_icons = 3;
     assert(!config_save(&bad, error, sizeof error));
-    bad = c; bad.language = 8;  // (0-7: English, Spanish, Chinese, Korean, Japanese, French, German, Russian)
+    bad = c; bad.language = 11;  // (0-10: English, Spanish, Chinese, Korean, Japanese, French, German, Russian, Hant, Meme, Thai)
     assert(!config_save(&bad, error, sizeof error));
     bad = c; bad.fov = NAN;
     assert(!config_save(&bad, error, sizeof error));
@@ -367,10 +380,11 @@ int main(int argc, char **argv) {
     // A new player (no file yet): the menu in the system's language, when the menu has it, written to the new file;
     // a file that is there keeps its own (English above, with no Language line)
     const char *const locales[][2] = {
-        {"ko-KR", "\nLanguage = 한국어"}, {"zh_TW", "\nLanguage = 中文"}, {"es", "\nLanguage = Spanish"},
+        {"ko-KR", "\nLanguage = 한국어"}, {"zh_TW", "\nLanguage = 繁體中文"}, {"es", "\nLanguage = Spanish"},
         {"ja-JP", "\nLanguage = 日本語"}, {"fr-FR", "\nLanguage = Français"}, {"de-DE", "\nLanguage = Deutsch"},
-        {"ru-RU", "\nLanguage = Русский"}, {"pt-BR", "\nLanguage = English"}, {"en-US", "\nLanguage = English"}};
-    const int want_lang[] = {3, 2, 1, 4, 5, 6, 7, 0, 0};
+        {"ru-RU", "\nLanguage = Русский"}, {"zh_CN", "\nLanguage = 中文"}, {"th_TH", "\nLanguage = ไทย"},
+        {"zh-HK", "\nLanguage = 繁體中文"}, {"pt-BR", "\nLanguage = English"}, {"en-US", "\nLanguage = English"}};
+    const int want_lang[] = {3, 8, 1, 4, 5, 6, 7, 2, 10, 8, 0, 0};
     for (int i = 0; i < (int)(sizeof locales / sizeof locales[0]); i++) {
         set_env("MHGU_LOCALE", locales[i][0]);
         g_config = initial; config_load();
@@ -382,16 +396,31 @@ int main(int argc, char **argv) {
         assert(g_config.language == want_lang[i]);
         remove(path);
     }
-    // The new languages save and reload through [Application] Language (the canonical names and the aliases).
-    for (int i = 4; i < 8; i++) {
+    // The newer languages save and reload through [Application] Language (the canonical names; aliases like
+    // "zh-TW", "hant", "meme", "thai" parse to the same indices).
+    const struct { int index; const char *line; } saved[] = {
+        {4, "\nLanguage = 日本語"}, {5, "\nLanguage = Français"}, {6, "\nLanguage = Deutsch"},
+        {7, "\nLanguage = Русский"}, {8, "\nLanguage = 繁體中文"}, {9, "\nLanguage = 梗体中文"},
+        {10, "\nLanguage = ไทย"}};
+    for (int i = 0; i < (int)(sizeof saved / sizeof saved[0]); i++) {
         Config lc = initial;
-        lc.language = i;
+        lc.language = saved[i].index;
         assert(config_save(&lc, error, sizeof error));
         text = read_file(path);
-        assert(text && strstr(text, locales[i - 1][1]));  // ja/fr/de/ru are locales[3..6]
+        assert(text && strstr(text, saved[i].line));
         free(text);
         g_config = initial; config_load();
-        assert(config_editable().language == i && config_language() == i);
+        assert(config_editable().language == saved[i].index && config_language() == saved[i].index);
+        remove(path);
+    }
+    const struct { const char *alias; int index; } aliases[] = {
+        {"Language = zh-TW", 8}, {"Language = hant", 8}, {"Language = traditionalchinese", 8},
+        {"Language = meme", 9}, {"Language = zh_meme", 9}, {"Language = thai", 10}, {"Language = th", 10}};
+    for (int i = 0; i < (int)(sizeof aliases / sizeof aliases[0]); i++) {
+        FILE *f = fopen(path, "w");
+        assert(f && fprintf(f, "[Application]\n%s\n", aliases[i].alias) > 0 && fclose(f) == 0);
+        g_config = initial; config_load();
+        assert(config_editable().language == aliases[i].index && config_language() == aliases[i].index);
         remove(path);
     }
 #ifdef _WIN32

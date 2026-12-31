@@ -7,6 +7,9 @@
 #include "settings_locale_fr.h"
 #include "settings_locale_de.h"
 #include "settings_locale_ru.h"
+#include "settings_locale_zh_hant.h"
+#include "settings_locale_zh_meme.h"
+#include "settings_locale_th.h"
 
 // Simplified Chinese (language 2): the host menu's own text (runtime/settings_locale.h). Keys are the English
 // strings; an English string with no entry here stays English.
@@ -910,7 +913,7 @@ static inline const char *settings_text_zh(const char *english) {
         {"The game mixes its sound in 5.1 either way; Stereo folds it down to two channels.", "游戏无论如何都以 5.1 混音；立体声会把它合并为两个声道。"},
         {"Ask before the game window closes (closing does not save the game)", "关闭游戏窗口前先询问（关闭不会保存游戏）"},
         {"Language of the settings menu (F1, or Minus + Plus on a controller)", "设置菜单的语言（F1，或手柄上的 Minus + Plus）"},
-        {"English, Spanish, Chinese, Korean, Japanese, French, German, Russian", "英语、西班牙语、中文、韩语、日语、法语、德语、俄语"},
+        {"English, Spanish, Chinese, Traditional Chinese, Meme Chinese, Korean, Japanese, French, German, Russian, Thai", "英语、西班牙语、中文、繁体中文、梗体中文、韩语、日语、法语、德语、俄语、泰语"},
         {"Button icons in the settings menu", "设置菜单中的按键图标"},
         {"Xbox, Switch, PlayStation", "Xbox、Switch、PlayStation"},
         {"Colours of the settings menu", "设置菜单的配色"},
@@ -2071,7 +2074,7 @@ static inline const char *settings_text_ko(const char *english) {
         {"The game mixes its sound in 5.1 either way; Stereo folds it down to two channels.", "게임은 어느 쪽이든 5.1로 믹싱하며, 스테레오는 이를 두 채널로 합칩니다."},
         {"Ask before the game window closes (closing does not save the game)", "게임 창을 닫기 전에 묻습니다(닫아도 게임은 저장되지 않습니다)."},
         {"Language of the settings menu (F1, or Minus + Plus on a controller)", "설정 메뉴의 언어입니다(F1, 또는 컨트롤러의 Minus + Plus)."},
-        {"English, Spanish, Chinese, Korean, Japanese, French, German, Russian", "영어, 스페인어, 중국어, 한국어, 일본어, 프랑스어, 독일어, 러시아어"},
+        {"English, Spanish, Chinese, Traditional Chinese, Meme Chinese, Korean, Japanese, French, German, Russian, Thai", "영어, 스페인어, 중국어, 번체 중국어, 밈 중국어, 한국어, 일본어, 프랑스어, 독일어, 러시아어, 태국어"},
         {"Button icons in the settings menu", "설정 메뉴의 버튼 아이콘입니다."},
         {"Xbox, Switch, PlayStation", "Xbox, Switch, PlayStation"},
         {"Colours of the settings menu", "설정 메뉴의 색상입니다."},
@@ -2343,6 +2346,25 @@ static inline const char *settings_text(int language, const char *english) {
     if (language == 5) return settings_text_fr(english);
     if (language == 6) return settings_text_de(english);
     if (language == 7) return settings_text_ru(english);
+    // 8/9/10 (Traditional Chinese, Meme Chinese, Thai) return NULL for a key they lack; the first two fall back
+    // to the Simplified Chinese table (same wording, just not converted/styled), then English. Thai falls back
+    // to English for its untranslated long help paragraphs.
+    if (language == 8) {
+        const char *t = settings_text_zh_hant(english);
+        if (t) return t;
+        const char *zh = settings_text_zh(english);
+        return zh ? zh : english;
+    }
+    if (language == 9) {
+        const char *t = settings_text_zh_meme(english);
+        if (t) return t;
+        const char *zh = settings_text_zh(english);
+        return zh ? zh : english;
+    }
+    if (language == 10) {
+        const char *t = settings_text_th(english);
+        return t ? t : english;
+    }
     if (language != 1) return english;
     static const struct { const char *en, *es; } messages[] = {
         {"Allow joining quests already in progress. Late Join uses the Quest Board and needs every hunter in the quest to have it; the F1 action is a fallback while the host is still in the quest. Off: neither path is allowed.", "Permite unirse a misiones ya iniciadas. Late Join usa el tablón de misiones y requiere que todos los cazadores de la misión lo tengan activado; la acción F1 es un método alternativo mientras el anfitrión siga en la misión. Desactivado: no se permite ninguna de las dos vías."},
@@ -3244,7 +3266,7 @@ static inline const char *settings_text(int language, const char *english) {
         {"The game mixes its sound in 5.1 either way; Stereo folds it down to two channels.", "El juego mezcla su sonido en 5.1 de todas formas; Estéreo lo reduce a dos canales."},
         {"Ask before the game window closes (closing does not save the game)", "Pregunta antes de cerrar la ventana del juego (cerrar no guarda la partida)"},
         {"Language of the settings menu (F1, or Minus + Plus on a controller)", "Idioma del menú de ajustes (F1, o Menos + Más en un mando)"},
-        {"English, Spanish, Chinese, Korean, Japanese, French, German, Russian", "Inglés, español, chino, coreano, japonés, francés, alemán, ruso"},
+        {"English, Spanish, Chinese, Traditional Chinese, Meme Chinese, Korean, Japanese, French, German, Russian, Thai", "Inglés, español, chino, chino tradicional, chino de memes, coreano, japonés, francés, alemán, ruso, tailandés"},
         {"Button icons in the settings menu", "Iconos de botones en el menú de ajustes"},
         {"Xbox, Switch, PlayStation", "Xbox, Switch, PlayStation"},
         {"Colours of the settings menu", "Colores del menú de ajustes"},

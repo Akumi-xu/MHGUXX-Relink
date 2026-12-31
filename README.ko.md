@@ -299,7 +299,7 @@ Escape, Insert, F1, F7~F12는 리컴프가 사용하므로 지정할 수 없습�
   시스템의 기본 장치, 게임 중에 바뀌어도 따라감 / 설정 메뉴에 나오는 장치 이름: 항상 그 장치, 분리되어 있는 동안에는
   소리 없음. 저장하면 적용)
 - `[Application]`: `ConfirmExit`(창을 닫기 전에 확인), 설정 메뉴의 `Language` (English /
-  Spanish / 中文(중국어 간체) / 한국어 / 日本語 / Français / Deutsch / Русский. 처음 실행하는 플레이어는 시스템 언어가 이 중 하나면 그 언어로,
+  Spanish / 中文(중국어 간체) / 한국어 / 日本語 / Français / Deutsch / Русский / 繁體中文(번체 중국어) / 梗体中文(밈 중국어, 장난용) / ไทย(태국어, 메뉴 항목만 번역되고 긴 도움말은 영어). 처음 실행하는 플레이어는 시스템 언어가 이 중 하나면 그 언어로,
   아니면 English로 설정되며, 저장된 Language는 항상 유지됩니다. 중국어, 한국어, 일본어, 러시아어 글리프는 프로그램 옆의 `mhguxx-relink-cjk.otf`에서, 없으면 시스템 글꼴(Android: Noto Sans CJK)에서 가져옵니다. 모드가 romfs
   `nativeNX/forge/fonts/MHGU-CJK.ttf`로 자체 글꼴을 넣을 수도 있습니다), `ButtonIcons` (Xbox / Switch /
   PlayStation), `Theme` (Hunter(기본값) / Gold / Blue: 설정 메뉴의 색상),

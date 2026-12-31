@@ -843,12 +843,12 @@ private startThermalPoll(): void {
 
 
   // 内置界面字体（HAP rawfile 里各带一份，首次启动落到 MHGU_HOME/cwd；runtime 的 release_font() 按相对名找）：
-  // JetBrainsMapleMono-Regular.ttf（主字体）、mhguxx-relink-cjk.otf（CJK/韩文/符号回退）、NotoEmoji-Regular.ttf（单色 emoji）。
+  // JetBrainsMapleMono-Regular.ttf（主字体）、mhguxx-relink-cjk.otf（CJK/韩文/符号回退）、NotoEmoji-Regular.ttf（单色 emoji）、NotoSansThai-Regular.ttf（泰文菜单翻译）。
   // 缺哪个就跳过哪个（旧 HAP 仍能用其余字体/系统回退）。
   private ensureBundledFonts(ctx: common.UIAbilityContext | null, home: string): void {
     if (ctx === null) return;
     try { mkdirs(home); } catch (e) { return; }
-    for (const name of ['JetBrainsMapleMono-Regular.ttf', 'mhguxx-relink-cjk.otf', 'NotoEmoji-Regular.ttf']) {
+    for (const name of ['JetBrainsMapleMono-Regular.ttf', 'mhguxx-relink-cjk.otf', 'NotoEmoji-Regular.ttf', 'NotoSansThai-Regular.ttf']) {
       try {
         const dst = home + '/' + name;
         try { if (fs.accessSync(dst)) continue; } catch (e) { /* copy below */ }

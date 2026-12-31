@@ -15,8 +15,13 @@ LOCALE_FILES = (
     ("fr", "settings_text_fr", "runtime/settings_locale_fr.h", "Français"),
     ("de", "settings_text_de", "runtime/settings_locale_de.h", "Deutsch"),
     ("ru", "settings_text_ru", "runtime/settings_locale_ru.h", "Русский"),
+    ("zh_hant", "settings_text_zh_hant", "runtime/settings_locale_zh_hant.h", "繁體中文"),
+    ("zh_meme", "settings_text_zh_meme", "runtime/settings_locale_zh_meme.h", "梗体中文"),
 )
 SAMPLE = {"zh": ("Misc", "杂项"), "ko": ("Misc", "기타")}
+# Thai is a partial table: every key whose English text is at most this many characters is translated and the
+# longer help paragraphs fall back to English (runtime/settings_locale.h dispatch).
+THAI_MAX_EN = 40
 
 
 def literals(text):
@@ -66,23 +71,28 @@ class SettingsLocaleTest(unittest.TestCase):
         self.ko = catalog_table(self.catalog, 'settings_text_ko')
         self.new = {code: (Path(ROOT / path).read_text(encoding="utf-8"), func, name)
                     for code, func, path, name in LOCALE_FILES}
+        self.th_text = (ROOT / "runtime/settings_locale_th.h").read_text(encoding="utf-8")
+        self.th = catalog_table(self.th_text, "settings_text_th")
 
     def test_fonts_have_the_tables(self):
         """The release's CJK font (a subset: tools/subset_cjk_font.py) has every non-Latin-1 character the menu's
         translations use (Chinese, Korean, Japanese, Russian, and the extra punctuation of French/German), the
         Language list's own names, and the symbols cheats and mods name buttons with."""
         font = font_chars(ROOT / "extras/mhguxx-relink-cjk.otf")
-        tables = [("中文", self.zh), ("한국어", self.ko)]
+        thai_font = font_chars(ROOT / "extras/fonts/NotoSansThai-Regular.ttf")
+        tables = [("中文", self.zh), ("한국어", self.ko), ("ไทย", self.th)]
         for _code, (text, func, name) in self.new.items():
             tables.append((name, catalog_table(text, func)))
         tables.append(("Español", self.es))
         for name, table in tables:
             used = {c for _, text in table for c in text if ord(c) > 0xFF} | {c for c in name if ord(c) > 0xFF}
-            missing = {c for c in used if ord(c) not in font}
-            self.assertFalse(missing, f"Not in extras/mhguxx-relink-cjk.otf (run tools/subset_cjk_font.py): "
-                                      f"{''.join(sorted(missing))}")
-        for name in ("中文", "한국어", "日本語", "Français", "Deutsch", "Русский"):
+            missing = {c for c in used
+                       if ord(c) not in (thai_font if 0x0E00 <= ord(c) <= 0x0E7F else font)}
+            self.assertFalse(missing, f"Not in the bundled fonts (extras/mhguxx-relink-cjk.otf / "
+                                      f"extras/fonts/NotoSansThai-Regular.ttf): {''.join(sorted(missing))}")
+        for name in ("中文", "한국어", "日本語", "Français", "Deutsch", "Русский", "繁體中文", "梗体中文"):
             self.assertFalse([c for c in name if ord(c) > 0xFF and ord(c) not in font], name)
+        self.assertFalse([c for c in "ไทย" if ord(c) not in thai_font])
         # the desktop cloud panel's labels/help are hard-coded Chinese, not in the locale tables
         cloud_panel = (ROOT / "runtime/cloud_panel.cpp").read_text(encoding="utf-8")
         cloud_used = {c for c in cloud_panel if ord(c) > 0xFF}
@@ -135,6 +145,27 @@ class SettingsLocaleTest(unittest.TestCase):
             self.assertNotEqual(values.get("Reset this tab"), "Reset this tab", f"{name}: not translated?")
             self.assertNotEqual(values.get("Default"), "Default", f"{name}: not translated?")
 
+        # Thai: partial table — every key up to THAI_MAX_EN English characters, format specifiers kept, no CJK leaked.
+        self.assertNotIn(chr(0xfffd), self.th_text)
+        th_keys = [en for en, _ in self.th]
+        self.assertFalse([key for key, count in Counter(th_keys).items() if count > 1], "Thai: duplicate keys")
+        self.assertFalse(set(th_keys) - set(keys), f"Thai: keys not in the English list: {sorted(set(th_keys) - set(keys))[:5]}")
+        need = {en for en in keys if len(en) <= THAI_MAX_EN}
+        self.assertFalse(need - set(th_keys), f"Thai: missing short keys: {sorted(need - set(th_keys))[:8]}")
+        for en, text in self.th:
+            self.assertTrue(text.strip(), f"Thai: empty value for {en!r}")
+            self.assertEqual(spec.findall(en), spec.findall(text), f"Thai: format specifiers differ for {en!r}")
+            self.assertFalse(any('\u4e00' <= c <= '\u9fff' or '\u3040' <= c <= '\u30ff' for c in text),
+                             f"Thai: CJK characters in {text!r}")
+        th_values = dict(self.th)
+        self.assertEqual(th_values.get("Language"), "ภาษา")
+        self.assertEqual(th_values.get("SETTINGS"), "การตั้งค่า")
+        self.assertEqual(th_values.get("Save"), "บันทึก")
+        # Fallbacks in settings_text(): Traditional/Meme Chinese fall back to Simplified Chinese, Thai to English.
+        dispatch = self.catalog[self.catalog.index("static inline const char *settings_text(int language"):]
+        for needle in ("settings_text_zh_hant(english)", "settings_text_zh_meme(english)", "settings_text_th(english)"):
+            self.assertIn(needle, dispatch)
+
         source = (ROOT / "runtime/settings_panel.cpp").read_text(encoding="utf-8")
         source = re.sub(r'//[^\n]*|/\*.*?\*/', '', source, flags=re.S)
         # INI keys looked up in the settings table (ini("Mode"), lo("FPS")...) are not shown
@@ -143,6 +174,7 @@ class SettingsLocaleTest(unittest.TestCase):
         source = re.sub(r'\bextern\s+"C"', '', source)
         unchanged = {"English", "Español", "中文", "한국어", "日本語", "Français", "Deutsch", "Русский",
                      "Chinese", "Korean", "Japanese", "French", "German", "Russian",
+                     "Traditional Chinese", "Meme Chinese", "Thai",
                      "Forge-Mod", "Runtime-Mod",
                      "Xbox", "Switch", "PlayStation", "HMOS", "FSR", "MSAA", "FXAA", "Discord",
                      "Settings##main", "Settings##dropdown", "Settings##bind",

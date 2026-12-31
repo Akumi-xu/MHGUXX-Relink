@@ -1005,7 +1005,7 @@ static const char DEFAULT_INI[] =
     "ConfirmExit = On\n"
     "\n"
     "; Language of the settings menu (F1, or Minus + Plus on a controller)\n"
-    "; English, Spanish, Chinese, Korean, Japanese, French, German, Russian\n"
+    "; English, Spanish, Chinese, Traditional Chinese, Meme Chinese, Korean, Japanese, French, German, Russian, Thai\n"
     "; Default: English\n"
     "Language = English\n"
     "\n"
@@ -1544,7 +1544,7 @@ const ConfigSetting g_settings[] = {
     {"Voice", "VoiceVolume", SET_INT, F(voice_volume), 0, 0, 100, NULL, NULL, false, ERR_MISC},
     ON_OFF("Application", "ConfirmExit", confirm_exit, false),
     {"Application", "Language", SET_CHOICE, F(language), 0, 0, 0,
-     "English|en,Spanish|es,中文|zh|chinese,한국어|ko|korean,日本語|ja|japanese,Français|fr|french,Deutsch|de|german,Русский|ru|russian",
+     "English|en,Spanish|es,中文|zh|chinese,한국어|ko|korean,日本語|ja|japanese,Français|fr|french,Deutsch|de|german,Русский|ru|russian,繁體中文|zh-TW|hant|traditionalchinese,梗体中文|meme|zh-meme|memechinese,ไทย|th|thai",
      NULL, false, ERR_LANGUAGE},
     {"Application", "ButtonIcons", SET_CHOICE, F(button_icons), 0, 0, 0, "Xbox,Switch,PlayStation", NULL, false, ERR_ICONS},
     {"Application", "Theme", SET_CHOICE, F(menu_theme), 0, 0, 0, "Gold,Blue,Hunter", NULL, false, ERR_MISC},
@@ -1995,16 +1995,32 @@ static void migrate_hdr_scene(const char *path) {
 // the menu has (Chinese for every zh locale: the translation is Simplified Chinese, closer to Traditional than English
 // is), else English. A saved Language always stays. MHGU_LOCALE=<language[-country]> (debug) stands for the system's.
 static int system_language(void) {
-    static const char *const codes[] = {"en", "es", "zh", "ko", "ja", "fr", "de", "ru"};  // (the indices of [Application] Language)
+    // (the indices of [Application] Language; Thai = 10, Traditional Chinese = 8 from zh-TW/HK/MO)
+    static const char *const codes[] = {"en", "es", "zh", "ko", "ja", "fr", "de", "ru", "zh-hant", "zh-hans", "th"};
     const int code_count = (int)(sizeof codes / sizeof *codes);
     const char *env = getenv("MHGU_LOCALE");
     int count = 0, language = 0;
     SDL_Locale **locales = env ? NULL : SDL_GetPreferredLocales(&count);
     for (int i = 0; env ? i < 1 : i < count; i++) {
         const char *code = env ? env : locales[i]->language;
+        const char *country = env ? "" : (locales[i]->country ? locales[i]->country : "");
         int found = -1;
-        for (int l = 0; l < code_count; l++)
-            if (!strncasecmp(code, codes[l], 2) && !isalpha((unsigned char)code[2])) found = l;
+        if (!strncasecmp(code, "zh", 2) && !isalpha((unsigned char)code[2])) {
+            // Chinese: Traditional for Taiwan/Hong Kong/Macau (or an explicit Hant/TW/HK tag), else Simplified.
+            // Meme Chinese is never auto-picked from the system language.
+            const char *sep = code + 2;
+            if (!strncasecmp(country, "TW", 2) || !strncasecmp(country, "HK", 2) || !strncasecmp(country, "MO", 2) ||
+                ((*sep == '-' || *sep == '_') && (!strncasecmp(sep + 1, "TW", 2) || !strncasecmp(sep + 1, "HK", 2) ||
+                                                  !strncasecmp(sep + 1, "MO", 2) || !strncasecmp(sep + 1, "Hant", 4))))
+                found = 8;
+            else
+                found = 2;
+        } else {
+            for (int l = 0; l < code_count; l++) {
+                if (l == 8 || l == 9) continue;
+                if (!strncasecmp(code, codes[l], 2) && !isalpha((unsigned char)code[2])) { found = l; break; }
+            }
+        }
         if (found >= 0) { language = found; break; }
     }
     SDL_free(locales);
@@ -2056,7 +2072,8 @@ void config_load(void) {
     }
     if (!f) {
         // (DEFAULT_INI, with the system's language in place of English when the menu has it)
-        static const char *const names[] = {"English", "Spanish", "中文", "한국어", "日本語", "Français", "Deutsch", "Русский"},
+        static const char *const names[] = {"English", "Spanish", "中文", "한국어", "日本語", "Français", "Deutsch",
+                                            "Русский", "繁體中文", "梗体中文", "ไทย"},
                                line[] = "\nLanguage = English\n";
         g_config.language = system_language();
         const char *at = strstr(DEFAULT_INI, line);

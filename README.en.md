@@ -336,10 +336,11 @@ Every setting is also in `mhguxx-relink.ini`, with a comment above each one that
   Voice chat is available on builds linked with Opus; without it the microphone stays closed.
 - `[Application]`: `ConfirmExit` (ask before the window closes), and the settings menu's `Language` (English /
   Spanish / 中文, Simplified Chinese / 한국어, Korean / 日本語, Japanese / Français, French / Deutsch, German /
-  Русский, Russian; a new player gets the system's language when it is one of these,
+  Русский, Russian / 繁體中文, Traditional Chinese / 梗体中文, Meme Chinese (a humorous variant, not for reports) /
+  ไทย, Thai (menu labels translated; long help text falls back to English); a new player gets the system's language when it is one of these (Traditional Chinese from zh-TW/HK/MO; Meme Chinese is never auto-picked),
   else English, and a saved Language always stays. The UI fonts are bundled beside the program: `JetBrainsMapleMono-Regular.ttf`
   is the primary font (Latin, Chinese/Japanese, Cyrillic, Nerd Font icons and symbols), `mhguxx-relink-cjk.otf` is the
-  complete Noto Sans CJK SC fallback font, and `NotoEmoji-Regular.ttf` provides monochrome emoji (colour emoji are not supported); the system fonts
+  complete Noto Sans CJK SC fallback font, `NotoEmoji-Regular.ttf` provides monochrome emoji (colour emoji are not supported), and `NotoSansThai-Regular.ttf` provides Thai; the system fonts
   (Android: Noto Sans CJK) are only fallbacks if a bundled file is missing. A Forge mod can bring its own as romfs
   `nativeNX/forge/fonts/MHGU-CJK.ttf`; Runtime Mods can load their own or the bundled fonts for custom UI with `rm.ui_font*`),
   `ButtonIcons` (Xbox / Switch /

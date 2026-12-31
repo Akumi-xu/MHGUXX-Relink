@@ -579,10 +579,12 @@ static std::string g_ui_cjk;  // a mod's MHGU-CJK.ttf merged into g_ui_font ("":
 static bool g_ui_release;     // the release's mhguxx-relink-cjk.otf was merged into g_ui_font
 static bool g_ui_jetbrains;   // the bundled JetBrainsMapleMono-Regular.ttf is the main UI font
 static bool g_ui_emoji;       // the bundled NotoEmoji-Regular.ttf was merged into g_ui_font
+static bool g_ui_thai;        // the bundled NotoSansThai-Regular.ttf was merged into g_ui_font
 static bool g_han_tried;      // the system's Chinese glyphs were merged into g_ui_font, or no font for them was found
 static bool g_hangul_tried;   // the Korean glyphs were merged into g_ui_font, or no font for them was found
 static bool g_japanese_tried; // the Japanese glyphs were merged into g_ui_font, or no font for them was found
 static bool g_cyrillic_tried; // the Russian (Cyrillic) glyphs were merged into g_ui_font, or no font for them was found
+static bool g_thai_tried;     // the Thai glyphs were merged into g_ui_font, or no font for them was found
 
 static bool can_read(const char *path) {  // (an absolute path; SDL: UTF-8 on Windows too)
     SDL_IOStream *io = SDL_IOFromFile(utf8_path(path).c_str(), "rb");
@@ -609,7 +611,8 @@ static std::string beside_program(const char *name) {
 // (made by tools/subset_cjk_font.py) with the translations' Chinese, Korean, Japanese and Russian
 // (runtime/settings_locale*.h), kana, Cyrillic, and the arrows and shapes cheats and mods name buttons with. Merged
 // from the start, the loading box included, so the Language list's 中文, 한국어, 日本語 and Русский show in every
-// language. On Android it is in the APK's assets (android/apk.mk):
+// language. NotoSansThai-Regular.ttf (Noto Sans Thai, unmodified, 37 KB) is the same for ไทย/Traditional Chinese/Meme
+// Chinese (CJK text uses the CJK font; Thai uses this one). On Android they are in the APK's assets (android/apk.mk):
 // the name alone, which font_file finds there. ("": not there)
 static std::string release_font(const char *name) {
 #if defined(__ANDROID__) || defined(__OHOS__)
@@ -838,6 +841,23 @@ static FontFile hangul_font_find(void) {
     });
 }
 
+// The Thai menu's glyphs when the release's font is not there: a system Thai font (Leelawadee UI on Windows,
+// Noto Sans Thai on Android/Linux desktops, TLWG on some Linux distributions).
+static FontFile thai_font_find(void) {
+    return system_font({
+#ifdef _WIN32
+        {windows_font("leelawui.ttf"), 0}, {windows_font("leelawad.ttf"), 0}, {windows_font("tahoma.ttf"), 0},
+#elif defined(__ANDROID__)
+        {"/system/fonts/NotoSansThai-Regular.ttf", 0}, {"/system/fonts/NotoSansThaiUI-Regular.ttf", 0},
+        {"/system/fonts/DroidSansThai.ttf", 0},
+#else
+        {"/usr/share/fonts/noto/NotoSansThai-Regular.ttf", 0},
+        {"/usr/share/fonts/truetype/noto/NotoSansThai-Regular.ttf", 0},
+        {"/usr/share/fonts/truetype/tlwg/Loma.ttf", 0}, {"/usr/share/fonts/tlwg/Loma.ttf", 0},
+#endif
+    });
+}
+
 // The Russian menu's glyphs when the release's font is not there: a system font with Cyrillic (Segoe UI / Arial on
 // Windows, Roboto on Android, DejaVu Sans / Liberation Sans / Noto Sans on Linux desktops).
 static FontFile cyrillic_font_find(void) {
@@ -873,6 +893,7 @@ static void language_font_merge(int language) {
         {3, &g_hangul_tried, 0xD55C, "Korean", hangul_font_find},  // (한)
         {4, &g_japanese_tried, 0x65E5, "Japanese", han_font_find}, // (日; the CJK system font has kana and kanji)
         {7, &g_cyrillic_tried, 0x0420, "Russian", cyrillic_font_find},  // (Р)
+        {10, &g_thai_tried, 0x0E44, "Thai", thai_font_find},            // (ไ)
     };
     for (const Script &s : scripts) {
         if (language != s.language || *s.tried) continue;
@@ -1119,7 +1140,8 @@ static bool context_init(const char *font_path, const char *cjk_font, float font
     ImFont *ui = io.FontDefault ? io.FontDefault : io.Fonts->Fonts[0];
     if (ui != g_ui_font) {  // (a new font for the menus: the translations' glyphs merge into it again)
         g_ui_cjk.clear();
-        g_ui_release = g_ui_emoji = g_ui_jetbrains = g_han_tried = g_hangul_tried = g_japanese_tried = g_cyrillic_tried = false;
+        g_ui_release = g_ui_emoji = g_ui_jetbrains = g_ui_thai = false;
+        g_han_tried = g_hangul_tried = g_japanese_tried = g_cyrillic_tried = g_thai_tried = false;
     }
     g_ui_font = ui;
     g_ui_jetbrains = bundled_used;
@@ -1136,6 +1158,11 @@ static bool context_init(const char *font_path, const char *cjk_font, float font
     if (!emoji.empty()) {
         if (font_merge(ui, emoji.c_str())) g_ui_emoji = true;
         else LOG("[overlay] emoji glyphs: %s did not load\n", emoji.c_str());
+    }
+    std::string thai = g_ui_thai ? std::string() : release_font("NotoSansThai-Regular.ttf");
+    if (!thai.empty()) {
+        if (font_merge(ui, thai.c_str())) g_ui_thai = true;
+        else LOG("[overlay] Thai glyphs: %s did not load\n", thai.c_str());
     }
     ImGuiStyle style;
     ImGui::StyleColorsDark(&style);
@@ -1164,11 +1191,12 @@ void overlay_init(const char *font_path, const char *cjk_font, float font_size) 
     std::lock_guard<std::mutex> l(g_frame_lock);
     bool font = context_init(font_path, cjk_font, font_size);
     g_enabled = true;
-    LOG("[forge] ImGui %s overlay: %s opens the menu (font %s, %.0f px; mod's Chinese glyphs %s; CJK glyphs %s; emoji %s)\n",
+    LOG("[forge] ImGui %s overlay: %s opens the menu (font %s, %.0f px; mod's Chinese glyphs %s; CJK glyphs %s; emoji %s; Thai glyphs %s)\n",
         IMGUI_VERSION, config_live_forge_key() ? SDL_GetScancodeName((SDL_Scancode)config_live_forge_key()) : "(no key) the settings' Mods tab",
         g_ui_jetbrains ? "bundled JetBrains Maple Mono" : (font ? font_path : "ImGui's"), g_font_size,
         g_ui_cjk.empty() ? "none" : g_ui_cjk.c_str(),
-        g_ui_release ? "bundled mhguxx-relink-cjk.otf" : "none", g_ui_emoji ? "bundled NotoEmoji-Regular.ttf" : "none");
+        g_ui_release ? "bundled mhguxx-relink-cjk.otf" : "none", g_ui_emoji ? "bundled NotoEmoji-Regular.ttf" : "none",
+        g_ui_thai ? "bundled NotoSansThai-Regular.ttf" : "none");
 }
 
 // ------------------------------------------------------------------ notices (any thread -> game thread)
@@ -2314,6 +2342,8 @@ static int rm_ui_font_add_data(const void *data, uint32_t len, float size_px) {
     if (!cjk.empty()) font_merge_at(f, cjk.c_str(), 0, false, size);
     std::string emoji = release_font("NotoEmoji-Regular.ttf");
     if (!emoji.empty()) font_merge_at(f, emoji.c_str(), 0, false, size);
+    std::string thai = release_font("NotoSansThai-Regular.ttf");
+    if (!thai.empty()) font_merge_at(f, thai.c_str(), 0, false, size);
     ImFontConfig def;
     def.MergeMode = true;
     def.DstFont = f;

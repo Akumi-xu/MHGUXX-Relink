@@ -47,8 +47,9 @@ def files(build, platform):
         for n in sorted(names):
             p = os.path.join(d, n)
             out.append(('licenses/' + os.path.relpath(p, lic).replace(os.sep, '/'), p, False))
-    # Bundled UI fonts (runtime/overlay.cpp): primary JetBrains Maple Mono, CJK fallback, monochrome emoji.
-    for n in ('mhguxx-relink-cjk.otf', 'JetBrainsMapleMono-Regular.ttf', 'NotoEmoji-Regular.ttf'):
+    # Bundled UI fonts (runtime/overlay.cpp): primary JetBrains Maple Mono, CJK fallback, monochrome emoji, Thai.
+    for n in ('mhguxx-relink-cjk.otf', 'JetBrainsMapleMono-Regular.ttf', 'NotoEmoji-Regular.ttf',
+              'NotoSansThai-Regular.ttf'):
         font = os.path.join(build, n)
         if not os.path.isfile(font):
             sys.exit(f'dist: {font} is missing (make first)')

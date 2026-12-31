@@ -903,7 +903,7 @@ static inline const char *settings_text_de(const char *english) {
         {"The game mixes its sound in 5.1 either way; Stereo folds it down to two channels.", "Das Spiel mischt seinen Ton sowieso in 5.1; Stereo faltet ihn auf zwei Kanäle zusammen."},
         {"Ask before the game window closes (closing does not save the game)", "Vor dem Schließen des Spielfensters fragen (das Schließen speichert das Spiel nicht)"},
         {"Language of the settings menu (F1, or Minus + Plus on a controller)", "Sprache des Einstellungsmenüs (F1 oder Minus + Plus auf einem Controller)"},
-        {"English, Spanish, Chinese, Korean, Japanese, French, German, Russian", "Englisch, Spanisch, Chinesisch, Koreanisch, Japanisch, Französisch, Deutsch, Russisch"},
+        {"English, Spanish, Chinese, Traditional Chinese, Meme Chinese, Korean, Japanese, French, German, Russian, Thai", "Englisch, Spanisch, Chinesisch, Traditionelles Chinesisch, Meme-Chinesisch, Koreanisch, Japanisch, Französisch, Deutsch, Russisch, Thailändisch"},
         {"Button icons in the settings menu", "Button-Icons im Einstellungsmenü"},
         {"Xbox, Switch, PlayStation", "Xbox, Switch, PlayStation"},
         {"Colours of the settings menu", "Farben des Einstellungsmenüs"},
