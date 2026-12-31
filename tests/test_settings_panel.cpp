@@ -956,11 +956,9 @@ int main() {
     selected("rooms.1");
     press(ImGuiKey_Home);
     selected("port");
-    // Joining ongoing quests: the Late Join row is in this section, then the XTH fallback rows.
-    down_to("latejoin");
-    selected("latejoin");
-    down_to("livejoin.allow");
-    selected("livejoin.allow");
+    // Joining ongoing quests: one master switch for Late Join and the XTH fallback, then the F1 action.
+    down_to("join.allow");
+    selected("join.allow");
     down_to("livejoin.join");
     selected("livejoin.join");
     latejoin_open = true;

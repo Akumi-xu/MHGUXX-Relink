@@ -6,6 +6,7 @@
 
 static inline const char *settings_text_ja(const char *english) {
     static const struct { const char *en, *ja; } ja[] = {
+        {"Allow joining quests already in progress. Late Join uses the Quest Board and needs every hunter in the quest to have it; the F1 action is a fallback while the host is still in the quest. Off: neither path is allowed.", "進行中のクエストへの参加を許可します。Late Join はクエストボードを使い、クエスト内の全ハンターが有効にしている必要があります。F1 の操作はホストがまだクエストにいる場合の代替手段です。オフ: どちらの経路も許可されません。"},
         {"Joining ongoing quests", "進行中のクエストへの参加"},
         {"Join it from the Quest Board.", "クエストボードから参加してください。"},
         {"Join a quest other hunters have already started, from the same hub: direct, hub server, Ryujinx and room networks work. If a quest is open for Late Join, use the Quest Board instead. Up to four hunters; with more than one joining, do it one at a time and wait for each to enter before clicking again.", "同じハブで他のハンターがすでに始めたクエストに参加します。直接接続、ハブサーバー、Ryujinx、ルームネットワークで動作します。Late Join が開放されているクエストでは、代わりにクエストボードを使ってください。最大4人まで。複数人が参加する場合は一人ずつ入り、入ったのを確認してから次を試してください。"},

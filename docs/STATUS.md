@@ -3418,7 +3418,8 @@ functions the memory test never calls.
 
 ## 合并 LateJoin 与 XTH 中途加入（2026-12-31）
 
-- F1 → 网络页现在把 `[Multiplayer] LateJoin`（原生任务板延迟加入）与 `AllowLiveJoin` / **Join an ongoing quest**（XTH sidecar 中途加入）归入同一个 **Joining ongoing quests** 分组。LateJoin 是主路径：支持任务板原生加入、完整任务状态同步、房主离开后加入以及模拟器 Late Join 插件；XTH 路径保留为房主仍在任务中、LateJoin 未开放时的 fallback。
+- F1 → 网络页现在把 `[Multiplayer] LateJoin`（原生任务板延迟加入）与 XTH 中途加入归入同一个 **Joining ongoing quests** 功能，只显示一个总开关 **Allow joining ongoing quests**：切换时同时写入 `LateJoin` 与 `AllowLiveJoin`，旧的 INI 键仍保留读取以兼容现有配置和上游模拟器插件。LateJoin 是主路径；XTH 路径保留为房主仍在任务中、LateJoin 未开放时的 fallback。
 - 新增 `latejoin_open_quest()`：游戏线程在 `latejoin_tick()` 中缓存当前是否有其他猎人的 LateJoin 开放任务，F1 的 “Join an ongoing quest” 动作检测到开放任务时在屏幕上提示去任务板加入，不再发起 XTH sidecar admission；否则仍调用 `quest_live_join_request()`。
-- 两个配置键和两套协议保持不变，避免破坏上游 `LateJoin`/模拟器插件与现有 XTH 中途加入配置；同步了八种菜单语言中的新分组标题、提示文案和 F1 动作帮助。
+- XTH fallback 接通 LateJoin 状态同步：侧车 admission 提交后，主机通过 `F_AUX 0xED` 发送 `QuestInfo` / `BoxInfo` / `StageInfo`（即使 `LateJoin` 关闭也运行该路径），新加入者应用失败数、免费复活、目标进度、后续怪物波次、补给/交付箱、攻城/龙击枪状态和原始猎人数量；任务 ID、怪物初始 HP/actor staging 仍由 XTH 负责。房主离开后仍只有 LateJoin 路径可用，XTH 需要房主游戏在场。
+- 同步八种菜单语言的总开关说明、分组标题、提示文案和 F1 动作帮助；文档更新在 `docs/MIDJOIN.md`。
 - 验证：`make -j4`；`make test-settings`；`make test-settings-panel`；`make test-settings-locale`；`make test-midjoin`。未做实机双开/房主离开场景复测。

@@ -6,6 +6,7 @@
 
 static inline const char *settings_text_fr(const char *english) {
     static const struct { const char *en, *fr; } fr[] = {
+        {"Allow joining quests already in progress. Late Join uses the Quest Board and needs every hunter in the quest to have it; the F1 action is a fallback while the host is still in the quest. Off: neither path is allowed.", "Autorise à rejoindre des quêtes déjà commencées. Late Join utilise le tableau des quêtes et exige que tous les chasseurs de la quête l'aient activé ; l'action F1 est un moyen de secours tant que l'hôte est encore dans la quête. Désactivé : aucune des deux voies n'est autorisée."},
         {"Joining ongoing quests", "Rejoindre une quête en cours"},
         {"Join it from the Quest Board.", "Rejoignez-la depuis le tableau des quêtes."},
         {"Join a quest other hunters have already started, from the same hub: direct, hub server, Ryujinx and room networks work. If a quest is open for Late Join, use the Quest Board instead. Up to four hunters; with more than one joining, do it one at a time and wait for each to enter before clicking again.", "Rejoignez une quête déjà commencée par d'autres chasseurs, depuis le même salon : la connexion directe, le serveur de salons, Ryujinx et les réseaux de salon fonctionnent. Si une quête est ouverte à Late Join, utilisez plutôt le tableau des quêtes. Jusqu'à quatre chasseurs ; si plusieurs personnes se connectent, faites-le une par une et attendez que chacune soit entrée avant de continuer."},

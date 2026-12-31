@@ -233,6 +233,13 @@ static bool g_stage_done;          //   ... and was taken: once, from there on i
 static bool g_reopened;            // host: our quest is on and its record is back at "recruiting", by us
 static uint64_t g_departed;        // when our quest began
 static volatile int g_any_open;     // another hunter has an open Late Join quest (read from the UI thread)
+// XTH live-join fallback: state (faints, objectives, boxes, stage) goes through the same F_AUX messages even when
+// LateJoin is off/closed, so the sidecar admission can carry the native quest state.
+static uint32_t g_xth_hosts;       // host: slots admitted through the XTH sidecar (a bit each)
+static uint32_t g_xth_host_quest;  // host: quest id for those slots
+static uint32_t g_xth_host_started;  // host: hunters at the original quest start
+static int g_xth_guest = -1;       // guest: owner slot, -1 none
+static uint32_t g_xth_guest_started;
 static int g_drawn = -1, g_ribbons;  // while the board is drawn: the next row with a ribbon; which of them are open (a bit each)
 
 static bool sane(uint32_t a) { return a >= 0x10000 && !(a & 3); }
@@ -266,6 +273,54 @@ static uint32_t call5(Cpu *c, uint32_t fn, uint32_t a0, uint32_t a1, uint32_t a2
 
 // ---- who can do this
 static bool active(void) { return config_live_late_join() && ldn_net_up(); }
+static uint32_t late_quest(void) { return g_own_quest ? g_own_quest : g_xth_host_quest; }
+static uint32_t late_hunters(void) { return g_started_with ? g_started_with : g_xth_host_started; }
+
+void latejoin_xth_host_join(uint32_t slot, uint32_t quest, uint32_t started_with) {
+    if (slot > 3 || !quest) return;
+    if (!g_xth_hosts) {
+        g_xth_host_quest = quest;
+        g_xth_host_started = started_with <= 4 ? started_with : 0;
+    }
+    g_xth_hosts |= 1u << slot;
+}
+void latejoin_xth_guest_join(uint32_t host_slot, uint32_t quest, uint32_t started_with) {
+    if (host_slot > 3 || !quest) return;
+    g_xth_guest = (int)host_slot;
+    g_xth_guest_started = started_with <= 4 ? started_with : 0;
+    g_came_to = (int)host_slot;
+    g_came_quest = 0;  // adopt the host's QuestInfo id
+    g_came_at = plat_now_ns();
+    g_came_with = (uint32_t)g_xth_guest_started;
+    g_started_with = 0;
+    g_had_late = true;
+    g_info_at[host_slot] = 0;
+    g_stage_at = 0;
+    g_stage_from = 0;
+    g_stage_done = false;
+    g_behind = 0;
+    g_late = 0;
+    g_rebuild = 0;
+}
+void latejoin_xth_reset(void) {
+    g_xth_hosts = 0;
+    g_xth_host_quest = 0;
+    g_xth_host_started = 0;
+    if (g_xth_guest >= 0) {
+        g_came_to = -1;
+        g_came_quest = 0;
+        g_came_at = 0;
+        g_came_with = 0;
+        g_started_with = 0;
+        g_had_late = false;
+        g_stage_at = 0;
+        g_stage_from = 0;
+        g_stage_done = false;
+        g_behind = 0;
+    }
+    g_xth_guest = -1;
+    g_xth_guest_started = 0;
+}
 static bool can(uint32_t i, Hello *out) {
     if (i > 3 || !active()) return false;
     pthread_mutex_lock(&g_lock);
@@ -437,10 +492,10 @@ static uint32_t object(uint32_t stage, uint32_t k) {  // one that breaks or move
     uint32_t o = sane(stage) && k < ST_COUNT ? LD32(stage + ST_OBJECTS + 4 * k) : 0;
     return sane(o) ? o : 0;
 }
-static void say_stage(void) {
+static void say_stage(uint32_t quest) {
     uint32_t stage = LD32(G_STAGE);
     if (!sane(stage)) return;
-    StageInfo t = {MAGIC, (uint8_t)own(), VERSION, (uint8_t)LD32(stage + ST_DRAGONATOR), g_own_quest, LD32(stage + ST_DRAGONATOR + 4), {0}};
+    StageInfo t = {MAGIC, (uint8_t)own(), VERSION, (uint8_t)LD32(stage + ST_DRAGONATOR), quest, LD32(stage + ST_DRAGONATOR + 4), {0}};
     for (uint32_t k = 0; k < ST_COUNT; k++) if (object(stage, k)) t.damage[k] = LD8(object(stage, k) + KOBJ_DAMAGE);
     send_all(&t, sizeof t);
 }
@@ -469,19 +524,21 @@ static void say_quest(uint64_t now) {  // the host of the quest we are in
     static uint64_t last, until;
     static QuestInfo was;
     static BoxInfo was_b;
+    bool xth = g_xth_hosts != 0;
     uint32_t me = own(), r = record(me), q = global(G_SQUEST), p = global(G_SPLAYER);
-    if (me > 3 || !r || !g_own_quest || !in_quest() || LD8(q + SQ_STATE) != 2 || (!g_start_at && !g_late)) { until = 0; return; }
-    QuestInfo m = {MAGIC, (uint8_t)me, VERSION, (uint8_t)g_started_with, g_own_quest, LD32(q + SQ_REWARD), {0}, LD8(q + SQ_FREE_FAINT), {0}};
+    uint32_t quest = late_quest();
+    if (me > 3 || !r || !quest || !in_quest() || LD8(q + SQ_STATE) != 2 || (!g_start_at && !g_late && !xth)) { until = 0; return; }
+    QuestInfo m = {MAGIC, (uint8_t)me, VERSION, (uint8_t)late_hunters(), quest, LD32(q + SQ_REWARD), {0}, LD8(q + SQ_FREE_FAINT), {0}};
     for (uint32_t i = 0; i < 5; i++) m.faints[i] = LD8(q + SQ_FAINTS + i), m.spawns[i] = LD8(q + SQ_SPAWNS + 12 * i + 1), m.units[i] = LD8(q + SQ_UNITS + 16 * i);
     for (uint32_t i = 0; i < 3; i++) m.flags[i] = LD32(q + SQ_OBJECTIVES + 12 * i), m.left[i] = LD16(q + SQ_OBJECTIVES + 12 * i + 6);
     uint32_t sup = q + SQ_SUPPLIES;
-    BoxInfo b = {MAGIC, (uint8_t)me, VERSION, (uint8_t)((LD8(sup + 0xd0) != 0) | (LD8(sup + 0xda) != 0) << 1), g_own_quest, {{{0}}}, {LD32(sup + 0xb8), LD32(sup + 0xbc)}};
+    BoxInfo b = {MAGIC, (uint8_t)me, VERSION, (uint8_t)((LD8(sup + 0xd0) != 0) | (LD8(sup + 0xda) != 0) << 1), quest, {{{0}}}, {LD32(sup + 0xb8), LD32(sup + 0xbc)}};
     for (uint32_t i = 0; i < 4; i++)
         for (uint32_t k = 0; k < 7; k++) {
             uint32_t at = q + SQ_BOX + 4 + 28 * i + 4 * k;
             b.in[i][k].item = LD16(at), b.in[i][k].n = (int16_t)LD16(at + 2);
         }
-    bool changed = memcmp(&m, &was, sizeof m) || memcmp(&b, &was_b, sizeof b), tell = changed || g_start_at;
+    bool changed = memcmp(&m, &was, sizeof m) || memcmp(&b, &was_b, sizeof b), tell = changed || g_start_at || xth;
     for (uint32_t i = 0; i < 4; i++) tell |= (g_late >> i & 1) && sane(p) && !LD32(p + UNITS + 4 * i);  // (let in, not here yet)
     pthread_mutex_lock(&g_lock);
     tell |= g_asked_quest, g_asked_quest = false;
@@ -491,7 +548,7 @@ static void say_quest(uint64_t now) {  // the host of the quest we are in
     last = now, was = m, was_b = b;
     send_all(&m, sizeof m);
     send_all(&b, sizeof b);
-    say_stage();
+    say_stage(quest);
 }
 // We came late: the supplies taken and come before that, and the deliveries (a count only grows: the higher one is the newer).
 static void hear_box(Cpu *c, uint32_t q) {
@@ -552,6 +609,7 @@ static void hear_quest(Cpu *c, uint64_t now) {
     if (!last_info(g_came_to, &m, now, &age)) return;
     if (!g_came_quest) g_came_quest = m.quest;  // (not told yet when we were let in)
     if (m.quest != g_came_quest) return;
+    if (g_xth_guest >= 0 && m.hunters && m.hunters <= 4) g_started_with = m.hunters, g_had_late = true;
     hear_box(c, q);
     hear_stage(now);
     bool more = m.faints[0] > LD8(q + SQ_FAINTS), used = m.free_faint == 1 && !LD8(q + SQ_FREE_FAINT), other[3];
@@ -1140,6 +1198,13 @@ void latejoin_tick(Cpu *c) {
             memset(g_spawn_at, 0, sizeof g_spawn_at), memset(g_again, 0, sizeof g_again);
         }
         was = false;
+        if (g_xth_hosts) say_quest(plat_now_ns());
+        if (g_xth_guest >= 0) {
+            g_came_to = g_xth_guest;
+            if (!g_came_at) g_came_at = plat_now_ns();
+            g_had_late = true;
+            hear_quest(c, plat_now_ns());
+        }
         return;
     }
     was = true;

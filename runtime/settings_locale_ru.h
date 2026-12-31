@@ -6,6 +6,7 @@
 
 static inline const char *settings_text_ru(const char *english) {
     static const struct { const char *en, *ru; } ru[] = {
+        {"Allow joining quests already in progress. Late Join uses the Quest Board and needs every hunter in the quest to have it; the F1 action is a fallback while the host is still in the quest. Off: neither path is allowed.", "Разрешает присоединяться к уже начатым квестам. Late Join использует доску заданий и требует, чтобы его включили все охотники в квесте; действие F1 — запасной вариант, пока хозяин ещё в квесте. Выкл.: оба способа запрещены."},
         {"Joining ongoing quests", "Присоединение к идущим квестам"},
         {"Join it from the Quest Board.", "Присоединяйтесь через доску заданий."},
         {"Join a quest other hunters have already started, from the same hub: direct, hub server, Ryujinx and room networks work. If a quest is open for Late Join, use the Quest Board instead. Up to four hunters; with more than one joining, do it one at a time and wait for each to enter before clicking again.", "Присоединитесь к квесту, который другие охотники уже начали, из того же зала: работают прямое соединение, сервер залов, Ryujinx и комнатные сети. Если квест открыт для Late Join, используйте вместо этого доску заданий. До четырёх охотников; если присоединяются несколько, делайте это по одному и ждите, пока каждый войдёт, прежде чем продолжать."},

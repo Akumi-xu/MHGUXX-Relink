@@ -89,6 +89,7 @@ static void pj_emit(unsigned op){
 static void pj_stop(const char*why){
     LOG("[party272] stopped %s phase=%u owner=%u newcomer=%u members=%x; return to town before retry\n",why,pj.phase,pj.owner,pj.newcomer,pj.members);
     if(pj.phase&&pj.phase!=99)pj_emit(PJ_ABORT);pj.phase=99;atomic_store(&lj_display,15);
+    latejoin_xth_reset();
 }
 static bool pj_select(unsigned peer){
     if(peer>3||!pj_peers[peer].ip||plat_now_ns()-pj_peers[peer].seen>15000000000ull)return false;
@@ -207,6 +208,7 @@ static bool pj_poll(Cpu*c){
     if(town&&(pj.phase==7||pj.phase==99)){
         if(!pj.cleanup)pj.cleanup=now;
         if(now-pj.cleanup>1000000000ull){
+            latejoin_xth_reset();
             memset(&pj,0,sizeof pj);pj.me=me;memset(&lj,0,sizeof lj);memset(&join_actor,0,sizeof join_actor);
             atomic_store(&ja_pending_slots,0);atomic_store(&lj_world_guard,0);atomic_store(&lj_task_id,0);atomic_store(&lj_task_map,0);
             bentry_phase=bentry_boot=bentry_boot_scope=0;atomic_store(&bentry_quarantine,0);atomic_store(&bentry_request,0);
@@ -288,6 +290,7 @@ static bool pj_poll(Cpu*c){
             if(me==pj.newcomer)ST32(q+28,m->timer);
             lj.phase=7;lj.host=me==pj.owner;lj.host_slot=pj.owner;lj.peer_slot=me;lj.ticket=pj.ticket;lj.mutated=1;
             for(unsigned j=0;j<4;j++)if(pj.members&(1u<<j))pj_task_guids[j]=LD32(ctx+12236+296*j);
+            if(me==pj.newcomer)latejoin_xth_guest_join(pj.owner,pj.task,0);
             atomic_store(&lj_display,4);LOG("[party272] active local=%u owner=%u members=%x\n",me,pj.owner,pj.members);
         }
         if(slot==pj.owner&&pj.phase==7&&pj_task_running(pj.task)){
@@ -312,6 +315,8 @@ static bool pj_poll(Cpu*c){
         pj.phase=7;pj_ui_mask=pj.members;atomic_store(&ja_pending_slots,0);
         lj.phase=7;lj.host=1;lj.host_slot=me;lj.peer_slot=pj.newcomer;lj.ticket=pj.ticket;lj.mutated=1;
         for(unsigned j=0;j<4;j++)if(pj.members&(1u<<j))pj_task_guids[j]=LD32(ctx+12236+296*j);
+        unsigned started=0;for(unsigned j=0;j<4;j++)if((pj.members&(1u<<j))&&j!=pj.newcomer)started++;
+        latejoin_xth_host_join(pj.newcomer,pj.task,started);
         atomic_store(&lj_display,4);pj.next=0;LOG("[party272] all participants prepared; commit mask=%x\n",pj.members);
     }
     if(pj.phase==7){

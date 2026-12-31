@@ -3735,9 +3735,20 @@ std::vector<Row> main_rows() {
         r.back().help = tr("In an internet hub, your game and the host's send their packets straight to each other when both routers let them, for a lower ping; else through the hub server. The other player's game then sees your IP address. Off: always through the hub server.");
         add_bool(r, "autokick", "Autokick Cheaters (Experimental)", &c.ldn_autokick, ini("AutokickCheaters"));
         header(r, "join.header", tr("Joining ongoing quests"));
-        add_bool(r, "latejoin", "Join departed quests (experimental)", &c.late_join, ini("LateJoin"));
-        add_bool(r, "livejoin.allow", "Allow joining ongoing quests", &c.allow_live_join, ini("AllowLiveJoin"));
-        r.back().help = tr("When off, you can't ask to join a quest in progress, and new hunters are refused when they ask to join yours. Hunters already in a quest keep playing as usual. Takes effect when saved.");
+        {
+            Row join;
+            join.id = "join.allow";
+            join.title = tr("Allow joining ongoing quests");
+            join.value = tr(c.late_join && c.allow_live_join ? "On" : "Off");
+            keyed(join, ini("LateJoin"));
+            join.adjust = [](int d) { s.draft.late_join = s.draft.allow_live_join = d > 0 ? 1 : 0; };
+            join.activate = []() {
+                int v = !(s.draft.late_join && s.draft.allow_live_join);
+                s.draft.late_join = s.draft.allow_live_join = v;
+            };
+            join.help = tr("Allow joining quests already in progress. Late Join uses the Quest Board and needs every hunter in the quest to have it; the F1 action is a fallback while the host is still in the quest. Off: neither path is allowed.");
+            r.push_back(std::move(join));
+        }
         action(r, "livejoin.join", tr("Join an ongoing quest"), []() {
             if (latejoin_open_quest()) {
                 int lang = config_language();

@@ -5,22 +5,34 @@ fork of the original MHGU Recomp project (MHGU-Xth 0.2.6). Both the host of an o
 joining it can be in any of this project's network modes; the admission protocol rides in ordinary virtual UDP
 packets, so it needs no new transport.
 
-## Relationship to Late Join
+## Relationship to Late Join (merged feature)
 
 The fork also carries the upstream **Late Join** feature (`runtime/hle/latejoin.c`, `[Multiplayer] LateJoin`),
 which reopens the native Quest Board entry and lets a newcomer enter through the normal gate/start handshake.
 It is the primary path: it syncs quest state (faints, objectives, monsters, boxes, stage), works after the quest's
 host has departed, and has an emulator plugin for crossplay.
 
-XTH mid-join is kept as a **fallback** for cases where Late Join is not open (for example, a hunter in the quest
-has Late Join off) while the host is still present. F1 → Network now groups both under **Joining ongoing quests**:
+XTH mid-join is the **fallback** for cases where Late Join is not open (for example, a hunter in the quest has
+Late Join off) while the host is still present. The two now form one player-facing feature:
 
-- `LateJoin` — native Late Join through the Quest Board.
-- `AllowLiveJoin` / **Join an ongoing quest** — XTH F1 admission. If another hunter's quest is open for Late Join,
-  the F1 action shows a notice directing the player to the Quest Board instead of starting the XTH admission.
+- **F1 → Network → Joining ongoing quests** has one master switch, **Allow joining ongoing quests**. Toggling it
+  writes both legacy keys (`[Multiplayer] LateJoin` and `AllowLiveJoin`): Off disables both paths; On enables both.
+  The legacy keys are still read so existing configuration files keep working.
+- **Join an ongoing quest** (F1) routes automatically. If another hunter's quest is open for Late Join, it shows a
+  `Late Join: Open` notice and directs the player to the Quest Board; it does not start the XTH admission. Otherwise
+  it starts the XTH sidecar fallback.
 
-Both settings and both wire protocols remain separate for compatibility with upstream Late Join and its emulator
-plugin; this is a UI/entry-point merge, not a replacement of the XTH admission protocol.
+The fallback also fills the main gap of the XTH path: after its sidecar admission commits, the host's Late Join
+state exchange (`QuestInfo`, `BoxInfo`, `StageInfo` over `F_AUX 0xED`) is enabled for the XTH peer even when
+Late Join is off or closed. The newcomer therefore gets the faints, free faint, objectives, later monster arrivals,
+supply/delivery box state, stage damage/Dragonator state and original hunter count; XTH's own admission still
+supplies the task, actor staging and initial monster HP. Host departure remains a Late Join-only case (the XTH
+sidecar needs the host's game to accept), and the XTH fallback is not used by emulator clients (the Late Join
+Forge plugin is the crossplay path).
+
+The wire protocols remain separate for compatibility with upstream Late Join and its emulator plugin; the
+integration is in the shared F1 feature, routing and the state exchange. No live multi-instance test of the
+combined path was possible in this change.
 
 ## Credit and license
 
