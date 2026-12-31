@@ -3,6 +3,13 @@
 // Included by quest_party_join.h after pj_stop. The grant and phase 8 share one result handler.
 #pragma once
 
+// pj_select saved the grant owner's native IP and GUID. Never reselect a replacement in phase 8.
+static bool pj_gate_owner_current(void) {
+    unsigned me, owner;
+    return pj_pair(&me, &owner) && me == pj.newcomer && owner == pj.owner &&
+           pj_peers[owner].ip == pj_native_ip && pj_peers[owner].hello.guid == pj_native_guid;
+}
+
 static void pj_gate_advance(void) {
     pj.phase = 3;
     quest_B_entry_request();
@@ -12,8 +19,10 @@ static void pj_gate_advance(void) {
 static void pj_gate_poll(void) {
     RmHsGateResult gr;
     int st = handshake_gate_poll(&gr);
-    if (st == RMHS_GATE_IDLE || gr.mode != RMHS_MODE_MIDJOIN || gr.quest_id != pj.task ||
-        (pj.phase == 8 && gr.request_id != pj.gate_request)) {
+    if (!pj_gate_owner_current()) {
+        pj_stop("owner_identity");
+    } else if (st == RMHS_GATE_IDLE || gr.mode != RMHS_MODE_MIDJOIN || gr.quest_id != pj.task ||
+               (pj.phase == 8 && gr.request_id != pj.gate_request)) {
         pj_stop("handshake_cancelled");
     } else if (st == RMHS_GATE_PENDING) {
         pj.gate_request = gr.request_id;
@@ -32,6 +41,8 @@ static void pj_gate_begin(uint32_t ip) {
     RmHsTaskInfo task = {.quest_id = pj.task, .map_id = pj.map};
     if (handshake_gate_begin(RMHS_MODE_MIDJOIN, &task, ip) == RMHS_ERR_OK)
         pj_gate_poll();
+    else if (!pj_gate_owner_current())
+        pj_stop("owner_identity");
     else
         pj_gate_advance();  // Preserve the unavailable-host passthrough.
 }

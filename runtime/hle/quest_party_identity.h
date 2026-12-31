@@ -26,6 +26,3 @@ static bool pj_pair(unsigned*me,unsigned*peer){
        LD32(c+12236+296*pj_native_peer)!=pj_native_guid)return false;
     *peer=pj_native_peer;return true;
 }
-static bool pj_receive(const VPacket*,const void*,uint32_t);
-static bool pj_poll(Cpu*c);
-static bool pj_request(void);

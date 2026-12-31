@@ -57,6 +57,9 @@ static struct {
     bool approved_depart;
     uint32_t request_id;
     DepartContext ctx;
+    // Independent of from_start: a town departure may arrive while FN_START is waiting.
+    bool parked;
+    uint32_t area, main_obj;
 } g_dep;
 
 static bool sane_ptr(uint32_t a) {
@@ -85,14 +88,12 @@ static uint32_t call1(Cpu *c, uint32_t fn, uint32_t a0) {
 }
 
 /* Restore town HUD and player movement if a depart was cancelled after 0x8c02a4 (mirrors L_8bd330 without leaving hub). */
-static void depart_cancel_restore(uint32_t sel) {
-    uint32_t area = LD32(G_AREA);
-    uint32_t main_obj = LD32(G_MAIN);
+static void depart_cancel_restore(uint32_t sel, uint32_t area, uint32_t main_obj) {
     if (sane_ptr(sel)) {
         ST32(sel + SEL_REQUEST, 3u);
         ST8(sel + SEL_FLAGS, (uint8_t)(LD8(sel + SEL_FLAGS) & ~(FLAG_DEPART | FLAG_READY)));
     }
-    if (sane_ptr(area)) {
+    if (sane_ptr(area) && area == LD32(G_AREA)) {
         if (LD32(area + AREA_MODE) == 2u) {
             ST32(area + AREA_MODE, LD32(area + AREA_NEXT));
             ST32(area + AREA_NEXT, 0x20u);
@@ -102,12 +103,30 @@ static void depart_cancel_restore(uint32_t sel) {
             ST32(area + AREA_NEXT, 1u);
         }
     }
-    if (sane_ptr(main_obj)) ST8(main_obj + MAIN_DEPLOCK, 0);
+    if (sane_ptr(main_obj) && main_obj == LD32(G_MAIN)) ST8(main_obj + MAIN_DEPLOCK, 0);
 }
 
 static void depart_reset(void) {
     // The host gate is shared with mid-join. Only discard our local continuation.
     memset(&g_dep, 0, sizeof g_dep);
+}
+
+static bool parked_objects_current(void) {
+    return !g_dep.parked || (LD32(G_AREA) == g_dep.area && LD32(G_MAIN) == g_dep.main_obj);
+}
+
+static void depart_abort(void) {
+    if (g_dep.parked && !in_quest()) {
+        // A cancelled order may already be zero. Never edit the selector of a different order.
+        uint32_t sel = LD32(G_SELECTOR);
+        if (sel != g_dep.ctx.sel) sel = 0;
+        if (sel) {
+            uint32_t ordered = LD32(sel + SEL_ORDERED);
+            if (ordered && ordered != g_dep.ctx.quest_id) sel = 0;
+        }
+        depart_cancel_restore(sel, g_dep.area, g_dep.main_obj);
+    }
+    depart_reset();
 }
 
 static bool depart_context(uint32_t sel, DepartContext *ctx) {
@@ -132,12 +151,17 @@ static bool depart_context(uint32_t sel, DepartContext *ctx) {
 }
 
 static bool depart_matches(const DepartContext *ctx) {
-    return g_dep.ctx.sel == ctx->sel && g_dep.ctx.quest_id == ctx->quest_id &&
+    return parked_objects_current() && g_dep.ctx.sel == ctx->sel && g_dep.ctx.quest_id == ctx->quest_id &&
            g_dep.ctx.count == ctx->count && !strcmp(g_dep.ctx.room, ctx->room) &&
            !memcmp(g_dep.ctx.ips, ctx->ips, sizeof(uint32_t) * ctx->count);
 }
 
 static void depart_wait(uint32_t sel) {
+    if (!g_dep.parked) {
+        g_dep.parked = true;
+        g_dep.area = LD32(G_AREA);
+        g_dep.main_obj = LD32(G_MAIN);
+    }
     ST8(sel + SEL_FLAGS, (uint8_t)(LD8(sel + SEL_FLAGS) & ~FLAG_DEPART));
     ST32(sel + SEL_REQUEST, 0);
 }
@@ -156,7 +180,9 @@ static void depart_begin(Cpu *c, const DepartContext *ctx, bool start) {
     RmHsTaskInfo task = {.quest_id = ctx->quest_id};
     RmHsGateResult gr;
     uint32_t fn = start ? FN_START : FN_TOWN_DEPART;
-    depart_reset();
+    // A new fallback takes over the current lock. A new start must first release a parked fallback.
+    if (start) depart_abort();
+    else depart_reset();
     if (handshake_gate_begin(RMHS_MODE_DEPART, &task, 0) != RMHS_ERR_OK) {
         fnhook_call_original(c, fn);
         return;
@@ -175,7 +201,7 @@ static void depart_begin(Cpu *c, const DepartContext *ctx, bool start) {
     if (st == RMHS_GATE_DONE) {
         if (!depart_allowed(&gr)) {
             if (start) c->r[0] = 0;
-            else depart_cancel_restore(ctx->sel);
+            else depart_cancel_restore(ctx->sel, LD32(G_AREA), LD32(G_MAIN));
             return;
         }
         if (start && fallback_hooked) {
@@ -197,7 +223,7 @@ static void town_start_gate(Cpu *c) {
     }
     if (in_quest() || !depart_context(sel, &ctx)) {
         bool resuming = g_dep.approved_start;
-        depart_reset();
+        depart_abort();
         if (resuming) c->r[0] = 0;
         else fnhook_call_original(c, FN_START);
         return;
@@ -205,7 +231,7 @@ static void town_start_gate(Cpu *c) {
     if (g_dep.approved_start) {
         g_dep.approved_start = false;
         if (!depart_matches(&ctx)) {
-            depart_reset();
+            depart_abort();
             c->r[0] = 0;
             return;
         }
@@ -235,10 +261,10 @@ static void town_selector_tick(Cpu *c) {
                 ST8(sel + SEL_FLAGS, (uint8_t)(LD8(sel + SEL_FLAGS) | FLAG_READY | FLAG_DEPART));
                 if (!fallback_hooked) depart_reset();
             } else {
-                depart_reset();
+                depart_abort();
             }
         } else {
-            depart_reset();
+            depart_abort();
         }
     }
     fnhook_call_original(c, FN_SEL_UPDATE);
@@ -247,7 +273,13 @@ static void town_selector_tick(Cpu *c) {
 static void town_depart_gate(Cpu *c) {
     uint32_t sel = LD32(G_SELECTOR);
     DepartContext ctx = {0};
-    if (!depart_context(sel, &ctx) || (g_dep.approved_depart && depart_matches(&ctx))) {
+    bool online = depart_context(sel, &ctx);
+    if (g_dep.parked && (!online || !parked_objects_current() || sel != g_dep.ctx.sel ||
+                         LD32(sel + SEL_REQUEST) == 3u)) {
+        depart_abort();
+        return;
+    }
+    if (!online || (g_dep.approved_depart && depart_matches(&ctx))) {
         depart_reset();
         fnhook_call_original(c, FN_TOWN_DEPART);
         return;
@@ -268,8 +300,7 @@ void handshake_gate_tick(void) {
     bool active = in_quest();
     if (!same_selector || active || LD32(sel + SEL_REQUEST) == 3u ||
         !depart_context(sel, &ctx) || !depart_matches(&ctx)) {
-        if (fallback && same_selector && !active) depart_cancel_restore(sel);
-        depart_reset();
+        depart_abort();
         return;
     }
     if (!g_dep.pending) return;
@@ -279,8 +310,7 @@ void handshake_gate_tick(void) {
     bool ours = gr.mode == RMHS_MODE_DEPART && gr.quest_id == ctx.quest_id && gr.request_id == g_dep.request_id;
     if (ours && st == RMHS_GATE_PENDING) return;
     if (!ours || st != RMHS_GATE_DONE || !depart_allowed(&gr)) {
-        if (fallback) depart_cancel_restore(sel);
-        depart_reset();
+        depart_abort();
         return;
     }
     g_dep.pending = false;

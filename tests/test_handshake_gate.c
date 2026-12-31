@@ -935,7 +935,36 @@ static void test_partial_install(void) {
     g_fail_hook = 0;
 }
 
-static struct { unsigned phase; uint32_t task, map, gate_request; } pj;
+// Use the production native slot/GUID checks with a small live peer table in the fake guest window.
+static bool trace_pointer(uint32_t a, uint32_t extent) {
+    return a >= T_SEL && a <= 0x08200000u && extent <= 0x08200000u - a;
+}
+bool ldn_join_has_peer(uint32_t ip) {
+    return g_net_up && g_nplayers && g_players[0] == ip;
+}
+#include "hle/quest_party_identity.h"
+static struct { unsigned phase, owner, newcomer; uint32_t task, map, gate_request; } pj;
+static struct { uint32_t ip; struct { uint32_t guid; } hello; } pj_peers[4];
+
+#define T_CTX 0x08060000u
+static void owner_setup(void) {
+    pj.phase = 1;
+    pj.newcomer = 0;
+    pj_enabled = 1;
+    pj.owner = pj_native_peer = 1;
+    pj_peers[1].ip = pj_native_ip = g_players[0];
+    pj_peers[1].hello.guid = pj_native_guid = 0x12345678;
+    ST32(0x1a8ca48u, T_MAIN);
+    ST32(T_MAIN + 48, 0);
+    ST32(T_SEL + 3452, 0);
+    ST32(0x23267d4u, T_AREA);
+    ST32(T_AREA + 520, T_AREA + 0x400);
+    ST32(T_AREA + 0x408, T_CTX);
+    ST32(T_CTX + 16844, 0);
+    ST8(T_CTX + 12336, 1);
+    ST8(T_CTX + 12336 + 296, 1);
+    ST32(T_CTX + 12236 + 296, pj_native_guid);
+}
 static atomic_int lj_display;
 static int entries;
 static const char *stop_reason;
@@ -946,7 +975,7 @@ static void pj_stop(const char *reason) { stop_reason = reason; pj.phase = 99; }
 static void test_midjoin_gate(void) {
     for (int i = 0; i < 3; i++) {
         scenario(QID);
-        pj.phase = 1;
+        owner_setup();
         pj.task = QID;
         entries = 0;
         gate_script(i == 2 ? RMHS_ERR_ARG : RMHS_ERR_OK, RMHS_GATE_DONE, -1);
@@ -961,7 +990,7 @@ static void test_midjoin_gate(void) {
     for (unsigned i = 0; i < sizeof results / sizeof results[0]; i++) {
         int result = results[i];
         scenario(QID);
-        pj.phase = 1;
+        owner_setup();
         pj.task = QID;
         pj.map = 42;
         entries = 0;
@@ -991,6 +1020,153 @@ static void test_midjoin_gate(void) {
     }
 }
 
+static void test_midjoin_owner_changes(void) {
+    for (int i = 0; i < 6; i++) {
+        scenario(QID);
+        owner_setup();
+        pj.task = QID;
+        entries = 0;
+        stop_reason = NULL;
+        gate_script(RMHS_ERR_OK, RMHS_GATE_PENDING, i == 5 ? RMHS_GATE_PENDING : RMHS_GATE_DONE);
+        gate_done(RMHS_OK, "ok");
+        pj_gate_begin(g_players[0]);
+        unsigned local, owner;
+        CHECK(pj_pair(&local, &owner) && local == 0 && owner == 1, "native owner initially valid");
+        CHECK(pj.phase == 8 && !entries, "valid grant starts waiting");
+        switch (i) {
+        case 0: g_nplayers = 0; break;
+        case 1: ST8(T_CTX + 12336 + 296, 0); break;
+        case 2: ST32(T_CTX + 12236 + 296, pj_native_guid + 1); break; // same IP, new native GUID
+        case 3: pj_peers[1].ip++; break;
+        case 4: pj_peers[1].hello.guid++; break;
+        case 5: g_net_up = false; break;
+        }
+        pj_gate_poll();
+        CHECK(pj.phase == 99 && !entries && stop_reason && !strcmp(stop_reason, "owner_identity"),
+              "owner change %d must stop before resource preparation", i);
+    }
+}
+
+// A start-originated request can also own a parked town departure.
+static void test_parked_depart_cleanup(void) {
+    for (int i = 0; i < 3; ++i) {
+        scenario(QID);
+        gate_script(RMHS_ERR_OK, RMHS_GATE_PENDING, i == 1 ? RMHS_GATE_IDLE : RMHS_GATE_DONE);
+        gate_done(i == 0 ? RMHS_BLOCK : RMHS_OK, SUMMARY);
+        call_start(T_SEL);
+        ST8(T_SEL + SEL_FLAGS, 0x0d);
+        ST32(T_SEL + SEL_REQUEST, 4);
+        ST8(T_MAIN + MAIN_DEPLOCK, 1);
+        call_depart();
+        handshake_gate_tick();
+        if (i == 2) {
+            g_fn_start_ret = 0;
+            call_sel(T_SEL);
+        }
+        CHECK(!LD8(T_MAIN + MAIN_DEPLOCK) && LD32(T_SEL + SEL_REQUEST) == 3 && LD8(T_SEL + SEL_FLAGS) == 1,
+              "parked start case %d: lock=%u request=%u flags=%x", i, LD8(T_MAIN + MAIN_DEPLOCK),
+              LD32(T_SEL + SEL_REQUEST), LD8(T_SEL + SEL_FLAGS));
+    }
+
+    scenario(QID);
+    gate_script(RMHS_ERR_OK, RMHS_GATE_PENDING, RMHS_GATE_DONE);
+    gate_done(RMHS_BLOCK, SUMMARY);
+    call_depart();
+    uint32_t new_main = T_MAIN + 0x2000, new_area = T_AREA + 0x2000;
+    ST32(G_AREA, new_area);
+    ST32(G_MAIN, new_main);
+    ST8(new_main + MAIN_DEPLOCK, 1);
+    ST32(new_area + AREA_MODE, 2);
+    ST32(new_area + AREA_NEXT, 0x30);
+    handshake_gate_tick();
+    CHECK(LD8(new_main + MAIN_DEPLOCK) == 1 && LD32(new_area + AREA_MODE) == 2,
+          "replacement objects: lock=%u mode=%x", LD8(new_main + MAIN_DEPLOCK), LD32(new_area + AREA_MODE));
+
+    scenario(QID);
+    gate_script(RMHS_ERR_OK, RMHS_GATE_PENDING, RMHS_GATE_DONE);
+    gate_done(RMHS_BLOCK, SUMMARY);
+    ST8(T_MAIN + MAIN_DEPLOCK, 1);
+    call_depart();
+    ST32(T_SEL + SEL_ORDERED, 0);
+    handshake_gate_tick();
+    CHECK(!LD8(T_MAIN + MAIN_DEPLOCK), "order removed: lock=%u", LD8(T_MAIN + MAIN_DEPLOCK));
+}
+
+static void test_parked_lifetime(void) {
+    for (int i = 0; i < 9; i++) {
+        scenario(QID);
+        gate_script(RMHS_ERR_OK, RMHS_GATE_PENDING, RMHS_GATE_DONE);
+        gate_done(RMHS_OK, "ok");
+        ST8(T_MAIN + MAIN_DEPLOCK, 1);
+        ST32(T_AREA + AREA_MODE, 2);
+        ST32(T_AREA + AREA_NEXT, 1);
+        ST8(T_SEL + SEL_FLAGS, 0x0d);
+        ST32(T_SEL + SEL_REQUEST, 4);
+        if (i == 0 || i == 1) call_start(T_SEL);
+        call_depart();
+        CHECK(g_dep.parked && g_dep.pending && !g_orig_depart, "fallback parked %d", i);
+        switch (i) {
+        case 0:
+            handshake_gate_tick();
+            g_net_up = false;
+            call_sel(T_SEL);
+            break;
+        case 1:
+            handshake_gate_tick();
+            call_sel(T_SEL);
+            call_depart();
+            CHECK(!g_dep.parked && g_orig_start == 1 && g_orig_depart == 1 &&
+                  LD8(T_MAIN + MAIN_DEPLOCK) == 1 && LD32(T_AREA + AREA_MODE) == 2,
+                  "successful handoff must not run cancel restore");
+            continue;
+        case 2:
+            g_net_up = false;
+            call_depart();
+            break;
+        case 3:
+            ST32(G_AREA, T_AREA + 0x3000);
+            ST32(T_AREA + 0x3000 + AREA_MODE, 2);
+            handshake_gate_tick();
+            CHECK(LD32(T_AREA + 0x3000 + AREA_MODE) == 2, "replacement area untouched");
+            break;
+        case 4:
+            ST32(G_MAIN, T_MAIN + 0x3000);
+            ST8(T_MAIN + 0x3000 + MAIN_DEPLOCK, 1);
+            handshake_gate_tick();
+            CHECK(LD8(T_MAIN + 0x3000 + MAIN_DEPLOCK) == 1, "replacement main untouched");
+            break;
+        case 5:
+            ST32(T_SEL + SEL_ORDERED, QID2);
+            ST32(T_SEL + SEL_REQUEST, 4);
+            handshake_gate_tick();
+            CHECK(LD32(T_SEL + SEL_REQUEST) == 4, "replacement order untouched");
+            break;
+        case 6:
+            handshake_gate_tick();
+            ST32(T_SEL + SEL_REQUEST, 3);
+            handshake_gate_tick();
+            break;
+        case 7:
+            gate_fake.res.mode = RMHS_MODE_MIDJOIN;
+            handshake_gate_tick();
+            break;
+        case 8:
+            ST32(T_SQ + SQ_ACTIVE, 1);
+            snap_game();
+            handshake_gate_tick();
+            CHECK(!g_dep.parked && game_untouched(), "no town restore inside a quest");
+            continue;
+        }
+        CHECK(!g_dep.parked && !g_dep.ctx.quest_id && !g_orig_depart && !g_orig_start,
+              "cancelled departure cleared %d", i);
+        CHECK(LD8(T_MAIN + MAIN_DEPLOCK) == (i == 4) && LD32(T_AREA + AREA_MODE) == (i == 3 ? 2u : 1u),
+              "restore only still-owned objects %d", i);
+        snap_game();
+        handshake_gate_tick();
+        CHECK(game_untouched(), "restore performed only once %d", i);
+    }
+}
+
 int main(void) {
     // Fake guest window: covers the gate's fixed globals (0x1a38d28..0x1a99458) and the test objects (0x08000000..).
     enum { WIN_LO = 0x01800000, WIN_SIZE = 0x06a00000 };
@@ -1015,6 +1191,9 @@ int main(void) {
     test_replacement_results();
     test_context_changes();
     test_midjoin_gate();
+    test_midjoin_owner_changes();
+    test_parked_depart_cleanup();
+    test_parked_lifetime();
     test_partial_install();
 
     free(win);

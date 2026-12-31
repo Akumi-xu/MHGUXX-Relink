@@ -200,7 +200,11 @@ static bool pj_prepare_actors(Cpu*c){
 static bool pj_poll(Cpu*c){
     uint32_t room=pj_room_id();if(!room&&!pj_enabled)return false;
     if(!room&&pj_enabled&&!pj.phase){pj_enabled=0;pj_ui_mask=0;memset(pj_peers,0,sizeof pj_peers);return false;}
-    pj_enabled=1;if(quest_join_trial_enabled())return true;unsigned me,connected;uint32_t ctx;if(!pj_identity(&me,&connected,&ctx))return true;
+    pj_enabled=1;if(quest_join_trial_enabled())return true;unsigned me,connected;uint32_t ctx;
+    if(!pj_identity(&me,&connected,&ctx)){
+        if(pj.phase==8)pj_stop("owner_identity");
+        return true;
+    }
     uint64_t now=plat_now_ns();pj.me=me;
     // Original town cleanup is the only reset point, independent of room host.
     uint32_t gc=LD32(0x1a8ca48u),q=LD32(0x1a8ad90u),pm=LD32(0x1a85b58u);

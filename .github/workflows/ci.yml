@@ -2,6 +2,7 @@ name: runtime-mods-ci
 on:
   push:
   pull_request:
+  workflow_dispatch:
 jobs:
   runtime-mods:
     runs-on: ubuntu-24.04
