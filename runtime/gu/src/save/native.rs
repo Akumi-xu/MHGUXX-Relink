@@ -80,6 +80,7 @@ fn use_character(slot: u8, result: fs::Result<Session>) {
         })
         .ok();
     grid::close();
+    crate::town::reset_character();
     crate::weapon::style::custom::reset();
     PENDING.with(|pending| *pending = None);
     CHARACTER.with(|current| {

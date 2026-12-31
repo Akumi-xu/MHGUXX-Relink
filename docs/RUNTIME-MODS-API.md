@@ -700,7 +700,7 @@ mhgu.give(weapon_id, {level=1..32, meta=json?})     -- 为已 finalize 的武器
 
 #### 5.3.8 Relink 内置原生内容注册（Lua / Native / WASM）
 
-**离线自定义村庄**可在内容批次中提交 `{"towns":[{"key":"terrace","name":"Azure Terrace","carrier":1}]}`。宿主按真实模组 ID 和本地键分配本次启动的逻辑槽，原版村庄编号仍用于游戏内部表和存档。每个村庄需要独立的 `rtown/<mod_id>/<key>/v.arc` 和 `a00.arc`。Native 在游戏线程调用可选导出 `rm_native_town_query_v1` 枚举或查询当前位置，用 `rm_native_town_request_v1` 请求切换。详见[接口约定和可操作示例](../sdk/runtime-mod/examples/town/README.md)。
+**离线自定义村庄**可在内容批次中提交 `{"towns":[{"key":"terrace","name":"Azure Terrace","carrier":1}]}`。宿主按真实模组 ID 和本地键分配本次启动的逻辑槽，原版村庄编号仍用于游戏内部表和存档。每个村庄需要独立的 `rtown/<mod_id>/<key>/v.arc` 和 `a00.arc`。Native 在游戏线程调用可选导出 `rm_native_town_query_v1` 枚举或查询当前位置，用 `rm_native_town_request_v1` 请求切换。可选 `"counter":{"quests":[101,103,201]}` 只允许本村柜台显示列表中已解锁的任务，并在离线狩猎返回同一载体的室外时恢复本村。详见[接口约定和可操作示例](../sdk/runtime-mod/examples/town/README.md)。
 
 三个入口共用宿主队列和 [Relink GU 注册后端](../runtime/gu/README.md)。**新版不依赖 Forge 或 `mhgu-sdk.nro`，已安装旧 SDK 的玩家也不必停用它**。先备份整个存档目录。旧内容 NRO 和资源保留在原位置，新模组放在 `runtime_mods/<id>/`，重启即可。[三端示例](../sdk/runtime-mod/examples/README.md)是同一批内容的三种写法，ID 完全相同，**只装一个**。
 

@@ -33,10 +33,10 @@ static unsigned enemy_updates, enemy_destroys, reward_hooks;
 static uint32_t update_enemy, destroy_enemy, request_action, update_original, destroy_original, request_original;
 static unsigned observed[RM_HOOK_HIT_ACCEPTED + 1];
 enum { CREDIT, RATE, ACCUMULATE, REACT, LOOK, CONTACT, RECV_ACTION, RECV_SNAPSHOT, INIT_ACTOR, SEND_ACTION,
-       ALLOC_NODE, RESET_NODE, EMC_EXEC, QUEUE_DAMAGE, SETTLE, TOWN_WALK, TOWN_CHANGE, TOWN_ENTER, ARC_PATH, PHASES };
+       ALLOC_NODE, RESET_NODE, EMC_EXEC, QUEUE_DAMAGE, SETTLE, TOWN_WALK, TOWN_CHANGE, TOWN_ENTER, ARC_PATH, QUEST_OPEN, PHASES };
 static const uint32_t phases[PHASES] = {
     0x9dd40, 0xc0528, 0x9a34c, 0x9a828, 0xa79f8, 0x178b00, 0xcc154, 0x1f51f4, 0x6fb14, 0x1eb1e8,
-    0x31b6e0, 0x3186d4, 0x82f80, 0x9d6f8, 0x97ddc, 0x6bd0fc, 0x6bdfd0, 0x6bcae8, 0x15339c
+    0x31b6e0, 0x3186d4, 0x82f80, 0x9d6f8, 0x97ddc, 0x6bd0fc, 0x6bdfd0, 0x6bcae8, 0x15339c, 0x3d7e90
 };
 static uint32_t handler[PHASES], phase_original[PHASES], chosen_group, selected_ai, ai_before, ai_after;
 static unsigned requests, paints, schedules, scoped_requests, direct_packets, pose_packets;
@@ -1842,11 +1842,20 @@ void runtime_mods_content_drain(Cpu *c, uint32_t (*send)(Cpu *, const char *, ui
                                   "{\"key\":\"port\",\"name\":\"Second\",\"carrier\":3}]}";
     const char bad_carrier[] = "{\"towns\":[{\"key\":\"port\",\"name\":\"Bad\",\"carrier\":5}]}";
     const char missing[] = "{\"towns\":[{\"key\":\"port\",\"name\":\"Bad\",\"carrier\":1,\"npc\":true}]}";
+    const char restricted[] = "{\"towns\":[{\"key\":\"port\",\"name\":\"Port\",\"carrier\":1,"
+                              "\"counter\":{\"quests\":[201,101]}}]}";
+    const char *invalid_counters[] = {
+        "{\"towns\":[{\"key\":\"port\",\"name\":\"Port\",\"carrier\":1,\"counter\":{\"quests\":[]}}]}",
+        "{\"towns\":[{\"key\":\"port\",\"name\":\"Port\",\"carrier\":1,\"counter\":{\"quests\":[0]}}]}",
+        "{\"towns\":[{\"key\":\"port\",\"name\":\"Port\",\"carrier\":1,\"counter\":{\"quests\":[3,1,3]}}]}"
+    };
     int before_towns = hooks;
+    for (size_t i = 0; i < sizeof invalid_counters / sizeof *invalid_counters; ++i)
+        assert(send(c, invalid_counters[i], strlen(invalid_counters[i])) == 2 && hooks == before_towns);
     assert(send(c, duplicate_town, sizeof duplicate_town - 1) == 2);
     assert(send(c, bad_carrier, sizeof bad_carrier - 1) == 2);
     assert(send(c, missing, sizeof missing - 1) == 2 && hooks == before_towns);
-    assert(!send(c, town, sizeof town - 1) && hooks > before_towns);
+    assert(!send(c, restricted, sizeof restricted - 1) && hooks > before_towns);
     int after_towns = hooks;
     assert(send(c, town, sizeof town - 1) == 2);
     town_owner = "two";
@@ -2052,6 +2061,11 @@ static void test_town_guards(Cpu *cpu) {
         invoke(cpu, handler[TOWN_ENTER], area, 0, 0, 0, 0);
         assert(!gu_town_call(cpu, 0, 0, &row) && row.generation == step + 1);
         assert(row.retail == 1 && row.slot == 1 - step);
+        const uint32_t answer = area + 0x380;
+        ST8(answer, 1);
+        assert(invoke(cpu, handler[QUEST_OPEN], 1, answer, 101, 0, 0) == 1);
+        assert(invoke(cpu, handler[QUEST_OPEN], 1, answer, 102, 0, 0) == step);
+        assert(LD8(answer) == step);
         invoke(cpu, handler[ARC_PATH], 0, out, 63, 2, 0); // unrelated village
         invoke(cpu, handler[ARC_PATH], 0, out, 63, 1, 1); // home
         assert(!LD32(out));
@@ -2060,6 +2074,20 @@ static void test_town_guards(Cpu *cpu) {
         else assert(!LD32(out));
         ST32(out, 0);
     }
+    assert(!gu_town_call(cpu, 1, 0, NULL));
+    invoke(cpu, handler[TOWN_WALK], area, 0, 0, 0, 0);
+    ST32(area + 0xcc, 1);
+    invoke(cpu, handler[TOWN_CHANGE], area, 0, 0, 0, 0);
+    ST32(lobby + 920, 0);
+    ST32(area + 0xb8, 1);
+    invoke(cpu, handler[TOWN_ENTER], area, 0, 0, 0, 0);
+    ST32(area + 0xcc, 2);
+    invoke(cpu, handler[TOWN_CHANGE], area, 0, 0, 0, 0);
+    assert(invoke(cpu, handler[QUEST_OPEN], 1, area + 0x380, 102, 0, 0) == 1);
+    invoke(cpu, handler[TOWN_ENTER], area, 0, 0, 0, 0);
+    assert(!gu_town_call(cpu, 0, 0, &row) && row.slot == 1);
+    invoke(cpu, handler[TOWN_ENTER], area, 0, 0, 0, 0);
+    assert(!gu_town_call(cpu, 0, 0, &row) && row.slot == 0);
     ST32(MAIN_BASE + 0x2126498, 0);
     ST32(MAIN_BASE + 0x188ca48, 0);
     ST32(MAIN_BASE + 0x18979f0, 0);
