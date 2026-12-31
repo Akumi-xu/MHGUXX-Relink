@@ -2,7 +2,7 @@
 
 > 最后整理：2026-12-28。本页是全项目文档导航；**当前实现/测试数字以本页末尾快照与各权威文档为准**，历史文档已归档到
 > [`archive/`](archive/README.md)，不要按归档里的旧数字/旧计划判断现状。
-> 链接检查：`python3 tools/check_docs_links.py`（当前 91 个 Markdown 文件、0 断链）。
+> 链接检查：`python3 tools/check_docs_links.py`（当前 131 个 Markdown 文件、0 断链）。
 
 ## 1. 入门与构建
 
@@ -14,6 +14,7 @@
 | [RELEASE-1.1-PREVIEW.md](RELEASE-1.1-PREVIEW.md) | **1.1-preview 预览版发布说明（独立编号第二版，当前唯一 release/tag；Linux + Android 本机打包 + Windows（Windows 成员构建、维护者核验上传）；1.0-preview 已清理）**：MHXX/MHGU 同入口、PR #68–#87、上游同步、可选 Effekseer；仍 v17/992B + 67 导出；V18 B1.1 未含。证据 [evidence/p2/run225-1.1-preview-release.txt](evidence/p2/run225-1.1-preview-release.txt)。 |
 | [RELEASE-P2-PREVIEW.md](RELEASE-P2-PREVIEW.md) | **1.0-preview 历史发布说明（独立编号第一版；已按约定清理，仅留档；当前 release 为 1.1-preview）**：PR #56–#67、上游 #573（加载文件表 15360→61440，需重新 `make gen`）、OHOS Graphics Accelerate（#64）、Streamer Mode、Android IME/摇杆轴修复、触控组合键/独立 X+A 图标、RM 统一控制器/怪物事件 63/操作 63、数据补丁三方合并；ABI 17/导出 59 不变；验证/资产/升级迁移/已知边界 |
 | [P2-HELP-WANTED.md](P2-HELP-WANTED.md) | **预览版待补全的困境 / 欢迎 PR 帮忙**：原生 UI、风格/狩技引擎、内容表、音频、平台打包、generated 重生成、PR 约定 |
+| [LOCALIZATION.md](LOCALIZATION.md) | **宿主菜单多语言支持与翻译指南**：支持语言表（含 2027-01-01 新增 繁體中文/梗体中文/泰文）、回退链、随包字体（CJK + 泰文）、翻译规则、新增语种步骤、缺口与认领 |
 | [FORGE-COEXISTENCE.md](FORGE-COEXISTENCE.md) | **Forge 共存与窄桥**：不做全量桥的决定；`rm_native_forge_v1` scoped companions 支持矩阵/限制/安全启动（`MHGU_DISABLE_FORGE=1`）；旧 SDK 内容共存（ID/存档/迁移）；F1 Forge/Runtime 分列；Forge→RM 迁移对照；run185 实机验证 |
 | [STATUS.md](STATUS.md) | 上游移植状态与工作笔记（引擎/图形/系统服务/已知问题；随上游同步） |
 | [PORT-OHOS-MIGRATION.md](PORT-OHOS-MIGRATION.md) | OHOS（HarmonyOS 手机 arm64 与 PC x86_64/2in1）构建/签名/安装/验证 |
@@ -42,6 +43,7 @@
 | [RUNTIME-MODS-NATIVE-ABI-POLICY.md](RUNTIME-MODS-NATIVE-ABI-POLICY.md) | **Native ABI 政策**：v17 冻结、v13 兼容视图、v18 表（1016 B/能力/生命周期/环境/就绪）与协商矩阵、独立导出、外部 Forge/原生模组共存边界 |
 | [RUNTIME-MODS-ABI-V18-RFC.md](RUNTIME-MODS-ABI-V18-RFC.md) | **V18 RFC（已接受，方案 B 分阶段）**：issue #85 决策记录、B1–B4/B4-min 范围、v18 契约、身份/握手摘要、兼容红线、验证矩阵/owner、时间线、开放问题 |
 | [RUNTIME-MODS-ABI-V18-IDENTITY.md](RUNTIME-MODS-ABI-V18-IDENTITY.md) | **V18 身份规则（B1.2b 已实现；B2 迁移/格式仍待做）**：逻辑键/owner/`mapping.json`/`mapping_version`/`digest`/`content_hash`、预留与两类冲突、宽度分级与 U28/U29 边界、`compatibility.json` schema 2 诊断（`identity` 完整视图）；限制：无自动 legacy/清理/跨端合并/effects owner/握手 |
+| [RUNTIME-MODS-ABI-V18-HELP-WANTED.md](RUNTIME-MODS-ABI-V18-HELP-WANTED.md) | **V18 开发协作与认领指南**：已完成/未完成速查、可认领工作项 W1–W12（B4-min 剩余/U30/B2/平台实机/本地化…）、认领流程（issue #85 / V18 task claim 模板）、离线验证命令、代码地图、红线与评审清单 |
 | [RUNTIME-MODS-ABI-V18-HANDSHAKE.md](RUNTIME-MODS-ABI-V18-HANDSHAKE.md) | **V18 B4-min 握手门禁（核心 + 接线 Slice 1/2b/2c：HELLO/QUERY/ANSWER UDP 47360、门禁状态机、出发与 XTH 中途加入拦截、`last_gate` 报告；仅离线，T14 双实例/真实回滚与逐项 UX 未做，门禁未达成）**：B2 新格式前置、按任务实际依赖 `OK/DEGRADE/BLOCK`；已冻结 wire format（§3.3）/判定口径（§4.1）/状态机（§5.3）/接线行为（§5.4–§5.5）；T1–T16 离线覆盖 + §7.1/§7.2 接线层覆盖 vs 仍待 |
 | [RUNTIME-MODS-ARCHITECTURE.md](RUNTIME-MODS-ARCHITECTURE.md) | **分层架构与跨 MOD 冲突**：底层 Hook/宿主框架（L0，游戏无关/ABI 冻结）vs MHGU 玩法框架（L1，mhgu.*/地址/内容/结算）职责、Phase 2 抽取清单与守卫；§6（run218）多 MOD 共存：所有权矩阵、排序/冲突处理、诊断参考与作者检查清单 |
 | [evidence/README.md](evidence/README.md) | 实机证据索引（`evidence/registry/`、`evidence/m4-3/`、`evidence/p2/`，截图/日志/报告） |
@@ -77,6 +79,8 @@ SAVE-OBTAINABLE/WEAPON-TABLES/WEAPON-ICONS/MODEL-HOOKS/M4-M5-REAL-PLAN/RUNTIME-M
 
 ## 6. 当前快照（2026-12-30，详见 `RUNTIME-MODS-STATUS.md`）
 
+> **2027-01-01 多语言扩展 + V18 协作指南（仅离线）**：宿主菜单新增 **繁體中文（8，zh-TW/hant，OpenCC 转换+台湾用语校对）**、**梗体中文（9，meme，趣味变体）**、**ไทย（10，th，798/1147 键：≤40 英文字符的菜单标签全部翻译，长帮助回退英文）**；`[Application] Language` 别名/系统语言自动识别（zh-TW/HK/MO→繁體中文、th→ไทย、梗体不自动选）/`settings_language()` 映射同步；随包新增 `extras/fonts/NotoSansThai-Regular.ttf`（Noto Sans Thai，OFL，37 KB）并在 `overlay.cpp` 启动合并 + 系统字体回退；`test_settings_locale`/`test_bundled_fonts`/`test_settings.c` 扩展并通过；新增 [LOCALIZATION.md](LOCALIZATION.md)、[RUNTIME-MODS-ABI-V18-HELP-WANTED.md](RUNTIME-MODS-ABI-V18-HELP-WANTED.md)、V18 task claim issue 模板，`CONTRIBUTING.md` 扩写，9 份 README 语言列表更新；不改 ABI/导出/报告 schema/存档；证据 [`evidence/2027-01-01-localization-hant-meme-th.md`](evidence/2027-01-01-localization-hant-meme-th.md)。
+>
 > **2026-12-31 V18 B1.1（PR #88 已合入 master；`1.1-preview` 发布之后；以下 master 快照仍为 1.1-preview 发布时点）**：Native ABI v18（`RmHostApi` 1016 B = v17 992 B + 3 指针）、能力查询、生命周期阶段/就绪、环境查询、manifest 能力协商、三端查询；导出 67→69；新增 `RUNTIME-MODS-ABI-V18-RFC.md`/`IDENTITY`/`HANDSHAKE` 与 `evidence/2026-12-31-abi-v18-b1.md`；仅 Linux 无头/CI 验证，真实游戏/Windows/Android/特效 owner 未实机；状态/计数以 [`RUNTIME-MODS-STATUS.md`](RUNTIME-MODS-STATUS.md) 顶部 V18 节与证据为准。
 >
 > **2026-12-31 V18 B1.2 报告部分（PR #89 已合入）**：`compatibility.json` **schema 2**（`host`/`modules` 扩展/`hook_order`/`identity` unkeyed/`resources` 静态子集/`formats` 静态当前值/`handshake:null`；schema-1 键保留）；证据 [`evidence/2026-12-31-abi-v18-b12-report.md`](evidence/2026-12-31-abi-v18-b12-report.md)；身份映射（逻辑键/`mapping_version`）随后由 B1.2b 实现（见上），effects owner 计数仍待后续；仅 Linux 无头/CI 验证。

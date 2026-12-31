@@ -1114,11 +1114,11 @@ $(B)/pipelines.list: extras/pipelines.list
 	cp $< $@
 
 # Fonts beside the program (runtime/overlay.cpp; Android/OHOS assets): the built-in host UI font
-# JetBrainsMapleMono-Regular.ttf, the CJK/symbol subset mhguxx-relink-cjk.otf (Korean, translations, symbols) and
-# NotoEmoji-Regular.ttf (monochrome emoji for stb_truetype). Licenses: extras/fonts/LICENSE-*.txt and
-# THIRD_PARTY_NOTICES. Android has them in the APK's assets (android/apk.mk).
-BUNDLED_FONTS := mhguxx-relink-cjk.otf JetBrainsMapleMono-Regular.ttf NotoEmoji-Regular.ttf
-BUNDLED_FONT_SRC := extras/mhguxx-relink-cjk.otf extras/fonts/JetBrainsMapleMono-Regular.ttf extras/fonts/NotoEmoji-Regular.ttf
+# JetBrainsMapleMono-Regular.ttf, the CJK/symbol subset mhguxx-relink-cjk.otf (Korean, translations, symbols),
+# NotoEmoji-Regular.ttf (monochrome emoji for stb_truetype) and NotoSansThai-Regular.ttf (Thai menu translation).
+# Licenses: extras/fonts/LICENSE-*.txt and THIRD_PARTY_NOTICES. Android has them in the APK's assets (android/apk.mk).
+BUNDLED_FONTS := mhguxx-relink-cjk.otf JetBrainsMapleMono-Regular.ttf NotoEmoji-Regular.ttf NotoSansThai-Regular.ttf
+BUNDLED_FONT_SRC := extras/mhguxx-relink-cjk.otf extras/fonts/JetBrainsMapleMono-Regular.ttf extras/fonts/NotoEmoji-Regular.ttf extras/fonts/NotoSansThai-Regular.ttf
 $(B)/mhguxx-relink-%.otf: extras/mhguxx-relink-%.otf
 	@mkdir -p $(dir $@)
 	cp $< $@
@@ -1126,6 +1126,9 @@ $(B)/JetBrainsMapleMono-Regular.ttf: extras/fonts/JetBrainsMapleMono-Regular.ttf
 	@mkdir -p $(dir $@)
 	cp $< $@
 $(B)/NotoEmoji-Regular.ttf: extras/fonts/NotoEmoji-Regular.ttf
+	@mkdir -p $(dir $@)
+	cp $< $@
+$(B)/NotoSansThai-Regular.ttf: extras/fonts/NotoSansThai-Regular.ttf
 	@mkdir -p $(dir $@)
 	cp $< $@
 cjkfont: $(addprefix $(B)/,$(BUNDLED_FONTS))
@@ -1146,6 +1149,7 @@ LICENSE_TXT = $(B)/licenses/LICENSE.txt $(B)/licenses/THIRD_PARTY_NOTICES.txt $(
               $(if $(SDL_DEPS),$(B)/licenses/SDL3.txt) $(if $(SHADERC_DEPS),$(B)/licenses/shaderc.txt) \
               $(if $(ZSTD_DEPS),$(B)/licenses/zstd.txt) \
               $(B)/licenses/OFL-JetBrainsMapleMono.txt $(B)/licenses/OFL-NotoEmoji.txt \
+              $(B)/licenses/OFL-NotoSansThai.txt \
               $(B)/licenses/AppIcon-GPL-3.0-only.txt $(B)/licenses/AppIcon-source.svg
 licenses: $(LICENSE_TXT)
 $(B)/licenses/%.txt: %
@@ -1155,6 +1159,9 @@ $(B)/licenses/OFL-JetBrainsMapleMono.txt: extras/fonts/LICENSE-JetBrainsMapleMon
 	@mkdir -p $(dir $@)
 	cp $< $@
 $(B)/licenses/OFL-NotoEmoji.txt: extras/fonts/LICENSE-NotoEmoji.txt
+	@mkdir -p $(dir $@)
+	cp $< $@
+$(B)/licenses/OFL-NotoSansThai.txt: extras/fonts/LICENSE-NotoSansThai.txt
 	@mkdir -p $(dir $@)
 	cp $< $@
 $(B)/licenses/AppIcon-GPL-3.0-only.txt: extras/icon/LICENSE

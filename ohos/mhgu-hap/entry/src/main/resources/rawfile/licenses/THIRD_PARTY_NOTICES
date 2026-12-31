@@ -83,7 +83,7 @@ below.
 - FFmpeg (libavformat, libavcodec, libavutil): not in this repository. The build downloads a pinned source release
   and links a small part of it (MP4, H.264, AAC) into the executable: LGPL 2.1 or later. The build puts the license,
   with where the source is, in build/licenses/FFmpeg.txt.
-- MHGURelink: the Linux/Android write tracking for (video) memory. MIT License.  
+- MHGURelink: the Linux/Android write tracking for (video) memory. MIT License.
 - libadrenotools and liblinkernsbypass (third_party/adrenotools, third_party/linkernsbypass), by Billy Laws: loading a
   custom Vulkan driver on Android (runtime/nvn/vulkan/ns_dlopen.cpp, docs/CUSTOM-DRIVERS.md). BSD 2-Clause License.
 - RNNoise 0.1.1 (third_party/rnnoise, github.com/xiph/rnnoise): voice chat's noise suppression, with its trained
@@ -112,6 +112,10 @@ below.
   Noto Color Emoji is not bundled: ImGui's stb_truetype renderer cannot draw its CBDT/CBLC colour bitmaps.
   ImGui (`third_party/cimgui/imgui/imgui.cpp`, `ImTextCharFromUtf8`) carries one local patch mapping those supplementary
   emoji to the same BMP PUA codepoints; this keeps the 16-bit ImWchar ABI that Forge plugins' ImFont/ImFontConfig expect.
+- Noto Sans Thai (extras/fonts/NotoSansThai-Regular.ttf, shipped beside the program): Thai fallback for the host menu's
+  Thai translation (runtime/settings_locale_th.h) and Thai names in the Language list. SIL Open Font License 1.1,
+  Copyright 2022 The Noto Project Authors (https://github.com/notofonts/thai); unmodified copy, the license is
+  reproduced below and in extras/fonts/LICENSE-NotoSansThai.txt.
 - NanoSVG (third_party/nanosvg): the SVG parser and rasterizer that draws the touch controls' icons
   (runtime/touch_icons.c). zlib License, Copyright (c) 2013-14 Mikko Mononen; reproduced below.
 - MHGU CLOUD (cloud/): the cloud save integration, save conversion code and UI/WebDAV host code (Windows Rust crate
@@ -645,7 +649,7 @@ with others.
 
 The OFL allows the licensed fonts to be used, studied, modified and
 redistributed freely as long as they are not sold by themselves. The
-fonts, including any derivative works, can be bundled, embedded, 
+fonts, including any derivative works, can be bundled, embedded,
 redistributed and/or sold with any software provided that any reserved
 names are not used by derivative works. The fonts and derivatives,
 however, cannot be released under any other type of license. The
@@ -1513,3 +1517,100 @@ DATA, OR PROFITS; OR BUSINESS INTERRUPTION) HOWEVER CAUSED AND ON ANY
 THEORY OF LIABILITY, WHETHER IN CONTRACT, STRICT LIABILITY, OR TORT
 (INCLUDING NEGLIGENCE OR OTHERWISE) ARISING IN ANY WAY OUT OF THE USE
 OF THIS SOFTWARE, EVEN IF ADVISED OF THE POSSIBILITY OF SUCH DAMAGE.
+
+Noto Sans Thai (extras/fonts/NotoSansThai-Regular.ttf)
+================================================================================
+
+Copyright 2022 The Noto Project Authors (https://github.com/notofonts/thai)
+
+This Font Software is licensed under the SIL Open Font License, Version 1.1.
+This license is copied below, and is also available with a FAQ at:
+https://scripts.sil.org/OFL
+
+
+-----------------------------------------------------------
+SIL OPEN FONT LICENSE Version 1.1 - 26 February 2007
+-----------------------------------------------------------
+
+PREAMBLE
+The goals of the Open Font License (OFL) are to stimulate worldwide
+development of collaborative font projects, to support the font creation
+efforts of academic and linguistic communities, and to provide a free and
+open framework in which fonts may be shared and improved in partnership
+with others.
+
+The OFL allows the licensed fonts to be used, studied, modified and
+redistributed freely as long as they are not sold by themselves. The
+fonts, including any derivative works, can be bundled, embedded,
+redistributed and/or sold with any software provided that any reserved
+names are not used by derivative works. The fonts and derivatives,
+however, cannot be released under any other type of license. The
+requirement for fonts to remain under this license does not apply
+to any document created using the fonts or their derivatives.
+
+DEFINITIONS
+"Font Software" refers to the set of files released by the Copyright
+Holder(s) under this license and clearly marked as such. This may
+include source files, build scripts and documentation.
+
+"Reserved Font Name" refers to any names specified as such after the
+copyright statement(s).
+
+"Original Version" refers to the collection of Font Software components as
+distributed by the Copyright Holder(s).
+
+"Modified Version" refers to any derivative made by adding to, deleting,
+or substituting -- in part or in whole -- any of the components of the
+Original Version, by changing formats or by porting the Font Software to a
+new environment.
+
+"Author" refers to any designer, engineer, programmer, technical
+writer or other person who contributed to the Font Software.
+
+PERMISSION & CONDITIONS
+Permission is hereby granted, free of charge, to any person obtaining
+a copy of the Font Software, to use, study, copy, merge, embed, modify,
+redistribute, and sell modified and unmodified copies of the Font
+Software, subject to the following conditions:
+
+1) Neither the Font Software nor any of its individual components,
+in Original or Modified Versions, may be sold by itself.
+
+2) Original or Modified Versions of the Font Software may be bundled,
+redistributed and/or sold with any software, provided that each copy
+contains the above copyright notice and this license. These can be
+included either as stand-alone text files, human-readable headers or
+in the appropriate machine-readable metadata fields within text or
+binary files as long as those fields can be easily viewed by the user.
+
+3) No Modified Version of the Font Software may use the Reserved Font
+Name(s) unless explicit written permission is granted by the corresponding
+Copyright Holder. This restriction only applies to the primary font name as
+presented to the users.
+
+4) The name(s) of the Copyright Holder(s) or the Author(s) of the Font
+Software shall not be used to promote, endorse or advertise any
+Modified Version, except to acknowledge the contribution(s) of the
+Copyright Holder(s) and the Author(s) or with their explicit written
+permission.
+
+5) The Font Software, modified or unmodified, in part or in whole,
+must be distributed entirely under this license, and must not be
+distributed under any other license. The requirement for fonts to
+remain under this license does not apply to any document created
+using the Font Software.
+
+TERMINATION
+This license becomes null and void if any of the above conditions are
+not met.
+
+DISCLAIMER
+THE FONT SOFTWARE IS PROVIDED "AS IS", WITHOUT WARRANTY OF ANY KIND,
+EXPRESS OR IMPLIED, INCLUDING BUT NOT LIMITED TO ANY WARRANTIES OF
+MERCHANTABILITY, FITNESS FOR A PARTICULAR PURPOSE AND NONINFRINGEMENT
+OF COPYRIGHT, PATENT, TRADEMARK, OR OTHER RIGHT. IN NO EVENT SHALL THE
+COPYRIGHT HOLDER BE LIABLE FOR ANY CLAIM, DAMAGES OR OTHER LIABILITY,
+INCLUDING ANY GENERAL, SPECIAL, INDIRECT, INCIDENTAL, OR CONSEQUENTIAL
+DAMAGES, WHETHER IN AN ACTION OF CONTRACT, TORT OR OTHERWISE, ARISING
+FROM, OUT OF THE USE OR INABILITY TO USE THE FONT SOFTWARE OR FROM
+OTHER DEALINGS IN THE FONT SOFTWARE.

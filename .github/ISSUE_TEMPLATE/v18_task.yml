@@ -1,0 +1,46 @@
+name: V18 task claim
+description: Claim or propose a Native ABI V18 work item (see docs/RUNTIME-MODS-ABI-V18-HELP-WANTED.md).
+body:
+  - type: markdown
+    attributes:
+      value: |
+        Thanks for helping with V18! Read [docs/RUNTIME-MODS-ABI-V18-HELP-WANTED.md](https://github.com/MHRelink/MHGUXX-Relink/blob/master/docs/RUNTIME-MODS-ABI-V18-HELP-WANTED.md) first (current state, work items W1–W12, red lines). You do not need to wait for a maintainer to start; this issue is for coordination so two people do not write the same patch.
+  - type: dropdown
+    id: item
+    attributes:
+      label: Work item
+      description: Pick the closest one (W1–W12) or describe a new one below.
+      options:
+        - "W1 — B4-min: RMHS_MODE_JOIN (join another hunter's quest) hook"
+        - "W2 — B4-min: per-item failure UX / F1 panel / MHGU_RM_HANDSHAKE_LOG"
+        - "W3 — B4-min transport: F_AUX, B-entry HELLO egress, UDP 47360 config"
+        - "W4 — T14 dual-instance / crossplay / real rollback drill (needs real game)"
+        - "W5 — live re-test of the FN_START depart gate (needs real game)"
+        - "W6 — U30 environment / entry separation (design first)"
+        - "W7 — B2 format v2 / U28b design & implementation (after B4-min gate)"
+        - "W8 — B1.2b follow-ups: legacy_ids migration, orphan cleanup, F1 identity view"
+        - "W9 — platform verification: Windows EFFEKSEER=1 / Android / OHOS"
+        - "W10 — live re-test of U29 icon slots / WPN9 modules / mhgu_register_icon_v2"
+        - "W11 — tooling / SDK helpers / compatibility report consumers"
+        - "W12 — localization (Thai completion, native review, other languages)"
+        - "New item / not listed"
+    validations:
+      required: true
+  - type: textarea
+    id: scope
+    attributes:
+      label: Scope and plan
+      description: What exactly do you want to do (sub-items are fine), which files/areas, and how you plan to verify it (offline test target / real platform)?
+      placeholder: e.g. W12 — translate the remaining Thai long help paragraphs; verify with make test-settings-locale.
+    validations:
+      required: true
+  - type: input
+    id: platform
+    attributes:
+      label: Platform / environment you can test on
+      placeholder: Linux headless, Windows x64 (EFFEKSEER=1 build?), Android ARM64, OHOS...
+  - type: textarea
+    id: notes
+    attributes:
+      label: Anything else
+      description: Links, design questions, expected PR count, timing window for real-game tests...

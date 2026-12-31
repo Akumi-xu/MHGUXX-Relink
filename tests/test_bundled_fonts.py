@@ -10,10 +10,12 @@ FONTS = {
     "extras/fonts/JetBrainsMapleMono-Regular.ttf": "b9cf7294ca847f94f9d02c78b0efc1a7ac1c7ee498c195b6970fcdbba26d1f0b",
     "extras/fonts/NotoEmoji-Regular.ttf": "41e75495bcde337078522e70c49e304df62f0caf905432c5b72ef95d632f44a7",
     "extras/mhguxx-relink-cjk.otf": "05f93a8ee3e2bc25ea9c5b2350dda0bc45669d9f42ec8de179a0836f9f800922",
+    "extras/fonts/NotoSansThai-Regular.ttf": "61cf814eec46b294d6ea4401ac295d0cecd5207bd2331dcc5a15e7301d30ee44",
 }
 LICENSES = {
     "extras/fonts/LICENSE-JetBrainsMapleMono.txt": ("JetBrains Mono Project Authors", "Maple Mono Project Authors", "Space Time"),
     "extras/fonts/LICENSE-NotoEmoji.txt": ("Google LLC",),
+    "extras/fonts/LICENSE-NotoSansThai.txt": ("Noto Project Authors",),
 }
 
 
@@ -59,7 +61,7 @@ class BundledFontsTest(unittest.TestCase):
             for holder in holders:
                 self.assertIn(holder, text, rel)
         notices = (ROOT / "THIRD_PARTY_NOTICES").read_text(encoding="utf-8")
-        for needle in ("JetBrains Maple Mono", "Noto Emoji", "Noto Color Emoji", "SIL Open Font License"):
+        for needle in ("JetBrains Maple Mono", "Noto Emoji", "Noto Color Emoji", "Noto Sans Thai", "SIL Open Font License"):
             if needle not in notices:
                 self.fail(f"THIRD_PARTY_NOTICES lacks {needle}")
 
@@ -82,10 +84,13 @@ class BundledFontsTest(unittest.TestCase):
         self.assertNotIn("-DIMGUI_USE_WCHAR32", (ROOT / "Makefile").read_text(encoding="utf-8"))
         # The bundled UI font + CJK fallback + emoji are enough for every non-ASCII character in the translations.
         cjk = font_chars(ROOT / "extras/mhguxx-relink-cjk.otf")
-        have = font_chars(ROOT / "extras/fonts/JetBrainsMapleMono-Regular.ttf") | cjk | emoji
+        thai = font_chars(ROOT / "extras/fonts/NotoSansThai-Regular.ttf")
+        have = font_chars(ROOT / "extras/fonts/JetBrainsMapleMono-Regular.ttf") | cjk | emoji | thai
+        self.assertIn(0x0E01, thai)  # (ก) the Thai font covers the Thai block for settings_text_th
         catalog = (ROOT / "runtime/settings_locale.h").read_text(encoding="utf-8")
         tables = ["runtime/settings_locale_ja.h", "runtime/settings_locale_fr.h", "runtime/settings_locale_de.h",
-                  "runtime/settings_locale_ru.h"]
+                  "runtime/settings_locale_ru.h", "runtime/settings_locale_zh_hant.h",
+                  "runtime/settings_locale_zh_meme.h", "runtime/settings_locale_th.h"]
         texts = [catalog] + [(ROOT / t).read_text(encoding="utf-8") for t in tables]
         used = {ord(c) for text in texts for c in text if ord(c) > 0xFF}
         missing = sorted(c for c in used if c not in have)
@@ -94,20 +99,22 @@ class BundledFontsTest(unittest.TestCase):
     def test_host_wiring(self):
         overlay = (ROOT / "runtime/overlay.cpp").read_text(encoding="utf-8")
         for needle in ("JetBrainsMapleMono-Regular.ttf", "NotoEmoji-Regular.ttf", "mhguxx-relink-cjk.otf",
-                       "g_ui_jetbrains", "g_ui_emoji"):
+                       "NotoSansThai-Regular.ttf", "g_ui_jetbrains", "g_ui_emoji", "g_ui_thai"):
             if needle not in overlay:
                 self.fail(f"overlay.cpp lacks {needle}")
         mk = (ROOT / "Makefile").read_text(encoding="utf-8")
-        self.assertIn("BUNDLED_FONTS := mhguxx-relink-cjk.otf JetBrainsMapleMono-Regular.ttf NotoEmoji-Regular.ttf", mk)
+        self.assertIn("BUNDLED_FONTS := mhguxx-relink-cjk.otf JetBrainsMapleMono-Regular.ttf NotoEmoji-Regular.ttf NotoSansThai-Regular.ttf", mk)
         self.assertIn("BUNDLED_FONT_SRC", mk)
         self.assertIn("//#define IMGUI_USE_WCHAR32", (ROOT / "third_party/cimgui/imgui/imconfig.h").read_text(encoding="utf-8"))
         self.assertIn("JetBrainsMapleMono-Regular.ttf", (ROOT / "tools/dist.py").read_text(encoding="utf-8"))
         self.assertIn("BUNDLED_FONT_SRC", (ROOT / "android/apk.mk").read_text(encoding="utf-8"))
         self.assertIn("OFL-JetBrainsMapleMono.txt", mk)
         self.assertIn("OFL-NotoEmoji.txt", mk)
+        self.assertIn("OFL-NotoSansThai.txt", mk)
         # OHOS launcher copies the same bundled fonts from rawfile.
         ohos = (ROOT / "ohos/mhgu-hap/entry/src/main/ets/pages/Index.ets").read_text(encoding="utf-8")
-        for needle in ("JetBrainsMapleMono-Regular.ttf", "NotoEmoji-Regular.ttf", "mhguxx-relink-cjk.otf"):
+        for needle in ("JetBrainsMapleMono-Regular.ttf", "NotoEmoji-Regular.ttf", "mhguxx-relink-cjk.otf",
+                       "NotoSansThai-Regular.ttf"):
             if needle not in ohos:
                 self.fail(f"OHOS Index.ets lacks {needle}")
 

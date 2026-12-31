@@ -8,6 +8,8 @@
 >
 > 本页范围：Runtime Mods（RM API / 声明式注册层 / 内置原生注册后端 / 宿主扩展接口 / Forge 与旧 SDK 共存）。宿主设置、主播模式、图形后处理、普通平台适配等非 RM 路线见 STATUS 与 [文档索引](README.md)。
 
+> **想参与实现/验证？** 未完成项与可认领工作项（W1–W12：B4-min 剩余、U30、B2、平台实机、本地化等）、认领流程、离线验证命令与红线见 [V18 开发协作与认领指南](RUNTIME-MODS-ABI-V18-HELP-WANTED.md)；宿主菜单翻译见 [LOCALIZATION.md](LOCALIZATION.md)。
+
 ## 1. 当前基线与状态口径
 
 ### 1.1 当前基线（取自 STATUS 2026-12-29 run224 后快照）

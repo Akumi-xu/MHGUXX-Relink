@@ -292,7 +292,7 @@ optional_capabilities = 0x0005
 
 ## 9. 验证矩阵与 owner
 
-状态口径：`自动化` = Linux 无头/CI（`make ci` 等）；`实机/外部` = 真实游戏/Windows/Android/联机/存档迁移，未完成前不宣称稳定。owner 为建议分工，最终以 PR/issue 认领为准；当前 B1 PR 只完成“自动化”列中 Linux 可跑部分，其余为待办/外部验证。
+状态口径：`自动化` = Linux 无头/CI（`make ci` 等）；`实机/外部` = 真实游戏/Windows/Android/联机/存档迁移，未完成前不宣称稳定。owner 为建议分工，最终以 PR/issue 认领为准；当前 B1 PR 只完成“自动化”列中 Linux 可跑部分，其余为待办/外部验证。**认领与分工**：未完成项与可认领工作项（W1–W12，含 B4-min 剩余、U30、B2、平台实机、本地化）见 [V18 开发协作与认领指南](RUNTIME-MODS-ABI-V18-HELP-WANTED.md)。
 
 | 验证项 | 自动化（Linux 无头/CI） | 实机/外部 | 建议 owner | 当前状态 |
 | --- | --- | --- | --- | --- |
@@ -351,5 +351,7 @@ optional_capabilities = 0x0005
 - [U28a 证据](evidence/2026-12-31-u28a-content32.md)（catalog-only 32-bit 内容 ID：范围/限制/测试）
 - [B1.2b 身份映射证据](evidence/2026-12-31-abi-v18-b12-identity.md)（逻辑键/`mapping.json`/预留/逻辑键冲突/报告 `identity`：样本、测试、限制）
 - [身份规则](RUNTIME-MODS-ABI-V18-IDENTITY.md) / [握手门禁](RUNTIME-MODS-ABI-V18-HANDSHAKE.md)
+- [V18 开发协作与认领指南](RUNTIME-MODS-ABI-V18-HELP-WANTED.md)（现状、W1–W12 可认领项、离线验证命令、红线、评审清单）
+- [多语言支持与翻译指南](LOCALIZATION.md)（宿主菜单语言表/回退/随包字体/新增语种步骤）
 - [注册表上限评估](evidence/2026-12-30-registry-limits.md)、[加载器依赖/诊断](evidence/2026-12-30-loader-deps-diagnostics.md)
 - issue [#85](https://github.com/MHRelink/MHGUXX-Relink/issues/85)（协商记录与维护者 2026-12-31 回复）
