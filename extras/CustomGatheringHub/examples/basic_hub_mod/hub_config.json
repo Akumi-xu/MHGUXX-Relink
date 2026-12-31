@@ -1,0 +1,20 @@
+{
+  "id": "custom_gathering_hub_01",
+  "name": "Custom Gathering Hub",
+  "enabled": true,
+  "scene": {
+    "scene_id": "v00_custom_hall",
+    "load_on_demand": true,
+    "carrier_location_id": 0,
+    "sub_area": 0
+  },
+  "features": {
+    "npc_support": true,
+    "object_support": true,
+    "event_support": true
+  },
+  "metadata": {
+    "author": "MHRelink Developer",
+    "description": "Minimal example custom gathering hub definition"
+  }
+}
