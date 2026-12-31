@@ -1,6 +1,6 @@
 # Runtime Mods Native ABI V18 RFC（已接受：方案 B 分阶段）
 
-- 状态：**Accepted / 已接受（方案 B，分阶段 B1 → B4；2026-12-31 依据 issue #85 评论与维护者设计定稿）**
+- 状态：**Accepted / 已接受（方案 B，分阶段 B1 → B4；2026-12-31 依据 issue #85 评论与维护者设计定稿）**。**2026-12-31 续**：B4-min 核心协议/离线判定/状态机/离线测试已以纯 C 库落地（未接入 LDN/UDP/游戏/UI/报告；**B4-min 门禁未达成**），见 [B4-min 核心证据](evidence/2026-12-31-abi-v18-b4min-core.md)。
 - 决策记录：issue [#85](https://github.com/MHRelink/MHGUXX-Relink/issues/85) 公开协商 + 群内投票（B 通过）；维护者 2026-12-31 回复确定 B1 接口与分工。
 - 基线：`b225ee2e`（`origin/master`）；实现分支/PR：`feat/abi-v18`、[PR #88](https://github.com/MHRelink/MHGUXX-Relink/pull/88)（draft，B1.1）。
 - 相关文档：[Native ABI 政策](RUNTIME-MODS-NATIVE-ABI-POLICY.md)（逐字段契约与历史）、[API 参考](RUNTIME-MODS-API.md)（v18 能力/生命周期/三端入口）、[路线图](RUNTIME-MODS-ROADMAP.md)（U28–U33 状态）、[STATUS](RUNTIME-MODS-STATUS.md)（测试/验收）、[B1 证据](evidence/2026-12-31-abi-v18-b1.md)、[身份规则](RUNTIME-MODS-ABI-V18-IDENTITY.md)、[握手门禁](RUNTIME-MODS-ABI-V18-HANDSHAKE.md)、[注册表上限评估](evidence/2026-12-30-registry-limits.md)。
@@ -51,7 +51,7 @@
 | --- | --- | --- | --- |
 | **B1.1** | v18 最小表（1016 B，追加 3 指针）、能力查询（0x0001–0x0005 已宣告；0x0006 当时预留/提案，U28a 起 1/1；flags）、生命周期阶段钩子（native/Lua；WASM 只查询）、就绪/状态查询（`rm_mod_ready_v1`/`rm_mod_state_v1` + Lua/WASM）、环境查询（client）、manifest `requires_capabilities`/`optional_capabilities`、v17/v13 固定视图、协商/回退矩阵、测试/文档/证据 | **已合入（PR #88）**（Linux 无头验证；Windows/真实游戏/特效 owner 实机见 §9 未验证项） | 无（v17 基础设施已就绪） |
 | **B1.2** | 身份规则落地（逻辑键/归属/映射版本）、机器可读扩展诊断报告（合并 `compatibility.json` schema，供兼容库与 RM-Tools 消费）；effects owner 计数/失败回滚 follow-up | **报告部分已落地并合入（2026-12-31，PR #89，Linux 无头验证）；U28a 已独立交付（PR #90）**：`compatibility.json` **schema 2**（`host`/`modules` 扩展/`hook_order`/`identity` unkeyed/`resources` 静态子集/`formats` 静态当前值/`handshake:null`；schema-1 键全保留），见 [COMPAT](RUNTIME-MODS-COMPAT.md) 与 [证据](evidence/2026-12-31-abi-v18-b12-report.md)。**未做（B1.2b/后续）**：逻辑键/`mapping.json`/`mapping_version`/逻辑键冲突、effects owner 计数/回滚 | B1.1 已合入；不阻塞 B4-min 设计 |
-| **B4-min** | 最小联机握手门禁：B2 新格式（u32 内容 ID / WID3 / 存档 v4（提案）/ WPN10）启用前必须就绪；按本次任务/会话实际依赖判定 OK/DEGRADE/BLOCK；离线单人跳过；旧端无握手保留旧组合 | 设计已定（[HANDSHAKE](RUNTIME-MODS-ABI-V18-HANDSHAKE.md)）；实现随 U31 最小握手 | **必须先于 B2 新格式启用** |
+| **B4-min** | 最小联机握手门禁：B2 新格式（u32 内容 ID / WID3 / 存档 v4（提案）/ WPN10）启用前必须就绪；按本次任务/会话实际依赖判定 OK/DEGRADE/BLOCK；离线单人跳过；旧端无握手保留旧组合 | **核心已实现（2026-12-31，纯 C 协议库 + 离线测试；未接线）**：冻结 wire format（HANDSHAKE §3.3）、`rm_hs_eval*` 判定/聚合（§4.1）、peer/pending/ANSWER 缓存/限速/自过滤/开关解析（§5.3）、`tests/test_handshake.c`（1380 checks，`make test-handshake` 接入 `make ci`）。**未做**：LDN/UDP 收发与发送时机、超时/重试、F1/UX/日志、开关实际接线、`compatibility.json` `handshake` 节、真实双实例（T14）、身份映射（B1.2b）与 B2 格式 v2。**B4-min 门禁未达成** | **必须先于 B2 新格式启用**；见 [HANDSHAKE](RUNTIME-MODS-ABI-V18-HANDSHAKE.md) §7/§8.1 与 [B4-min 核心证据](evidence/2026-12-31-abi-v18-b4min-core.md) |
 | **B2** | U28（32-bit 内容/实例 ID：U28a host-only 已独立交付；U28b 仅 >0xffff/guest 类）+ U29（u16 图标槽/WPN9 v2）+ **格式 v2**（guest 表/存档/WID2/TAG 或 WID3/存档 v4（提案）） | **U28a 已交付（2026-12-31 独立 PR，host-only；不改 ABI）**；U28b/U29/格式 v2 未实现，待具体需求与设计 | B4-min 门禁就绪；存档自动备份/迁移/回滚脚本；格式 v2 单独冻结 |
 | **B3** | U30 环境/入口分离：manifest `environment = client|server|both`、独立入口、服务端不拉起渲染/HUD/触控 | 未实现（需先有 headless/服务端运行时） | headless 运行时可用；`environment` 能力升版并报 server |
 | **B4（完整）** | U31 完整握手：协议版本 + mod 清单摘要 + api/native_abi + 关键内容 ID + 拒绝/降级策略 + 双实例网络验证 | 未实现 | B2 格式与 B4-min；双实例测试环境 |
@@ -279,6 +279,8 @@ optional_capabilities = 0x0005
 - 按**本次任务/会话实际依赖**判定（任务 ID、目标物种、地图提供者、关键行为协议、装备/报酬映射等），不要求两端全部模组清单/平台/native ABI 完全一致；可选表现差异（Effekseer vs 原生刀光）→ `DEGRADE` 回退，不拦；关键内容/协议/映射不兼容 → `BLOCK` 并指出冲突项；离线单人跳过握手；旧端无握手时保留旧组合，禁止发送其无法解码的 v2 数据。
 - 判定结果 `OK / DEGRADE / BLOCK` 与缺失/冲突项需可诊断；双实例网络验证列入验证矩阵（§9）。
 
+**实现状态（2026-12-31）**：B4-min **核心**（冻结 wire format、离线判定/聚合、peer/pending/ANSWER 缓存、限速/自过滤、开关解析与诊断摘要）已作为独立纯 C 库落地：`runtime/mod_handshake.h` + `runtime/mod_handshake.c`，离线测试 `tests/test_handshake.c`（`make test-handshake`，1380 checks；接入 `make ci`），详见 [HANDSHAKE §3.3/§4.1/§5.3/§7/§8.1](RUNTIME-MODS-ABI-V18-HANDSHAKE.md) 与 [B4-min 核心证据](evidence/2026-12-31-abi-v18-b4min-core.md)。**未接入** LDN/UDP/vsock、游戏线程、F1/UX、开关/报告；不改 ABI（v18 1016 B）、导出（仍 69 项）、`runtime_mod.c`/claim/identity；`compatibility.json` `handshake` 仍为 `null`。**T14 双实例/真实联机与所有接线项未做；B4-min 门禁未达成，B2 格式 v2 仍不得启用。**
+
 ## 8. 回滚、所有权与特效 owner
 
 - **既有回滚语义保留**：失败的 `rmod_init`/Lua/WASM 初始化要尽量无副作用；失败时宿主按 owner 撤回该模组本次注册（hooks/insns/events/settings/panels/patches/claims/instances/guest blocks/guest slots/内容批次/控制器/特效句柄/stage hooks），不得影响其它模组；v17→v13 与 v18→v17 的重试仅在无残留时允许（§4.7）。
@@ -302,7 +304,7 @@ optional_capabilities = 0x0005
 | Manifest 能力协商（缺失必需、可选日志、满足加载、旧模组忽略、非法清单） | `test_runtime_mod.c` + `tests/test_rmod_check.py` + `tests/test_rmod_list.py` | — | 维护者 | 自动化本 PR |
 | 特效 owner 失败回滚（A 取得 owner 后失败、B 继续播放、最后客户端退出资源库排空、未回滚不换 ABI） | 默认 Linux 无头不编译 effects（无自动化）；Windows `EFFEKSEER=1` 测试/实机 | Windows 启用版双插件场景（CDD 提供） | CDD0321 | **B1.1 follow-up / 待办**（不宣称覆盖） |
 | 旧存档/迁移/回滚 | B2 设计后增加迁移/回滚脚本与夹具 | 蛮颚龙/秘传珠旧号保留、冲突定位、存档回滚（Akumi-xu）；多 mod 混装 | Akumi-xu/维护者 | B2 前置；本 PR 不涉及格式变更 |
-| 联机兼容（B4-min/完整） | 双实例/包回放夹具（U31 设计） | Windows 双实例（slamacraft 大剑回归、旧端混房、单端停用、跨武器观察、换区重聚、退房清理、客机上报/HP 核对）；Akumi-xu 四组用例 | slamacraft/Akumi-xu | B4-min 设计；实现随 U31；本 PR 不涉及握手实现 |
+| 联机兼容（B4-min/完整） | **B4-min 核心已离线覆盖**：`tests/test_handshake.c`（1380 checks；wire format 黄金字节/畸形矩阵、T1–T13/T15/T16 离线等价、3/4 peer 聚合、缓存 TTL/离开/requery、限速/自过滤/开关、端到端 HELLO/QUERY/ANSWER 字节流；`make test-handshake` 接入 `make ci`）；真实双实例/包回放夹具仍待接线 | Windows 双实例（slamacraft 大剑回归、旧端混房、单端停用、跨武器观察、换区重聚、退房清理、客机上报/HP 核对）；Akumi-xu 四组用例；Ryu/room crossplay UDP + F_AUX 回退（T14） | slamacraft/Akumi-xu | **B4-min 核心仅离线验证（2026-12-31）**；网络/游戏/UI/开关/报告接线与 T14 未做；**B4-min 门禁未达成**；完整 B4 未实现 |
 | Windows x64 / Android ARM64 对等 | CI 构建/COFF/导出检查 | CDD0321 Windows 普通/启用版 + 旧插件；Akumi-xu RP5 Android ARM64；slamacraft Windows 双实例 | 各贡献者 | 本 PR 未在 Windows/Android 实机运行（无环境）；列为待验 |
 | 文档/链接/工具链 | `docs-links`、`test-rmod-sdk`、`rmod_check`/`rmod_list` 示例 | — | 维护者 | 本 PR 运行并记录于证据 |
 
@@ -313,8 +315,8 @@ optional_capabilities = 0x0005
 | 时间/节点 | 事项 |
 | --- | --- |
 | 2026-12-31 | issue #85 协商 + 维护者回复 B1 设计；`feat/abi-v18` 实现 B1.1（v18 表/能力/生命周期/就绪/环境/manifest/测试/文档/证据）；U28a 可独立 PR 并行 |
-| 2026-12-31 | B1.1 合入 master（`e419fd0a`）；**U28a 独立交付**（8 个 catalog-only kind host 侧 u32、`0x0006 content32.catalog`=1/1/0；不改 ABI/导出/v17 视图）；**B1.2 报告部分**（`compatibility.json` schema 2；Linux 无头/CI） |
-| B1.2 之后 | 预览验证：旧模组/v17 回归、能力协商、失败回滚；**B1.2b** 身份映射/逻辑键/effects owner 计数与回滚；B4-min 握手实现（**先于 B2 新格式启用**） |
+| 2026-12-31 | B1.1 合入 master（`e419fd0a`）；**U28a 独立交付**（8 个 catalog-only kind host 侧 u32、`0x0006 content32.catalog`=1/1/0；不改 ABI/导出/v17 视图）；**B1.2 报告部分**（`compatibility.json` schema 2；Linux 无头/CI）；**B4-min 核心**（纯协议库 + 离线判定/状态机/离线测试；未接线；B4-min 门禁未达成）落地于 `feat/abi-v18-b4min-core` |
+| B1.2 之后 | 预览验证：旧模组/v17 回归、能力协商、失败回滚；**B1.2b** 身份映射/逻辑键/effects owner 计数与回滚；**B4-min 接线与联机验证**（UDP 47360/F_AUX、HELLO/QUERY/ANSWER 收发与时机、F1/UX、开关、`handshake` 报告、T14 双实例；核心已离线实现，**先于 B2 新格式启用**） |
 | B2（U28/U29 + 格式 v2） | U28a 已交付；U28b/U29 按具体需求与设计；WID3/存档 v4（提案）/WPN10 等**单独冻结**；迁移/备份/回滚 + 双实例验证 |
 | B3（U30） | 待 headless/服务端运行时可用后做环境/入口分离；`environment` 能力升版并报告 server |
 | B4（完整 U31） | 协议版本/清单摘要/内容 ID/拒绝降级 + 双实例网络验证 |

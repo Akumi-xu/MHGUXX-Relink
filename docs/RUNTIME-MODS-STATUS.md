@@ -6,6 +6,8 @@
 > [`RUNTIME-MODS-GUIDE.md`](RUNTIME-MODS-GUIDE.md)，路线图见 [`RUNTIME-MODS-ROADMAP.md`](RUNTIME-MODS-ROADMAP.md)，
 > 实机证据见 [`evidence/README.md`](evidence/README.md)。
 
+> **2026-12-31 最新（V18 B4-min 核心，纯协议库 + 离线测试；未接线）**：冻结 wire format/离线判定/peer-ANSWER 缓存状态机已落地（`runtime/mod_handshake.{h,c}`、`tests/test_handshake.c` 1380 checks、`make test-handshake` 接入 `make ci`）；**未接入 LDN/UDP/游戏/UI/报告，T14 未做，B4-min 门禁未达成**；`handshake` 仍 `null`、ABI/导出（69）不变。详见下文「V18 B4-min 最小握手核心」节与 [证据](evidence/2026-12-31-abi-v18-b4min-core.md)。
+
 ## 1.1-preview 预览版（2026-12-31，run225）
 
 - **发布**：tag/pre-release **`1.1-preview`**（独立编号第二版；源码 `b225ee2e` + 发布文档提交）；Linux + Android 本机打包；Windows zip 由组织 Windows 成员构建、维护者核验后上传（zip 80,957,134 B / `6e62f1a1…`，预 V18 守卫 67/67 导出 + 23/23 符号 OK）；`SHA256SUMS-1.1-preview.txt` 覆盖三平台（334 B / `861e2c7a…`）；`1.0-preview` 已按约定清理。
@@ -114,6 +116,40 @@
 - **不做 guest/存档/网络**：U28a 只影响 host 目录/元数据/实例表；`WID2`/`mAttr`/存档/`WPN9` 未动。**U28b 未实现**：guest 绑定类 >0xffff 仍拒绝（`0x0003` 0/0）；`WID3`/存档 v4（提案）/`WPN10` 均未做。**U29 未实现**：`icon_slot` 128..255 不变（`0x0004` 0/0）。`map` 72 槽另开 issue。
 - **自动分配**：`mhgu` 自动段仍 `0x7000..0xffff`（未扩到 32-bit；>0xffff 必须显式）；native `content_claim_auto` 的 32-bit 耗尽路径无法在测试中填满 42 亿号，靠 `content_alloc` 上界测试 + 循环审查覆盖。`rmod_check.py` 不静态校验 `content_id` 数值范围。
 - **并行 PR**：B1.2 身份/诊断报告 schema 2 在另一分支（`feat/abi-v18-b12-report`），未包含在本 PR；本 PR 不宣称 v18/格式稳定或已冻结。
+
+## V18 B4-min 最小握手核心（2026-12-31，纯协议库 + 离线测试；未接线，门禁未达成）
+
+**范围/口径**：issue [#85](https://github.com/MHRelink/MHGUXX-Relink/issues/85) 的 **B4-min 前置门禁**中**纯协议与离线判定部分**——冻结 wire format（core v1）、`HELLO`/`QUERY`/`ANSWER` 编解码、离线依赖判定与聚合、peer/pending/ANSWER 缓存状态机、限速/自过滤/开关解析与诊断摘要；分支 `feat/abi-v18-b4min-core`（基于 `origin/master` `5cbe6218`，含 B1.1 + B1.2 报告 schema 2 + U28a）。**仅离线验证（Linux 无头/CI）**；**未接入** LDN/UDP/vsock、游戏线程、F1/UX；`compatibility.json` 的 `handshake` 仍为 `null`；不改 ABI（v18 1016 B）/导出（仍 **69**）/claim/identity/`runtime_mod.c`/`runtime_mod_report.inc`；不改 `ldn.c`/`vsock.c`/`hitsync.c`；核心不写文件、不读环境变量（由调用方传字符串）、无堆分配、无全局可变状态。**B4-min 门禁未达成，B2 格式 v2 仍不得启用。** 设计/冻结口径见 [HANDSHAKE](RUNTIME-MODS-ABI-V18-HANDSHAKE.md) §3.3/§4.1/§5.3/§7/§8.1；证据 [`evidence/2026-12-31-abi-v18-b4min-core.md`](evidence/2026-12-31-abi-v18-b4min-core.md)。
+
+**交付**：
+
+- **`runtime/mod_handshake.h` + `runtime/mod_handshake.c`**（C99；无 OS/网络/时钟/POSIX/游戏/UI 依赖；线程无关；无堆/无全局可变状态；`runtime/*.c` 通配纳入主构建，`obj/rt/mod_handshake.o` 以 `RTFLAGS` 无告警编译）。
+  - **冻结 wire format（core v1）**：12 B 小端头（`"RMHS"`、version=1、type 1/2/3、flags bit0=content v2、payload_len≤1012、reserved=0）+ `HELLO`（40 B + LAG_COMP TLV 1）/`QUERY`（10 B 前缀 + 依赖项 `12+key_len` + 跳过未知 TLV）/`ANSWER`（36 B 前缀 + 结果项 `16+key_len` + 升序 reasons + 可选 RESOLVED_DEPS TLV 2）；整帧 ≤1024 B；键 `[A-Za-z0-9._:/-]{1,128}`；未知 TLV 跳过；保留位/未知 magic/version/type/长度不匹配/畸形 TLV/坏 key 拒绝；不截断（超限 `RMHS_ERR_BOUNDS`）。字节表/枚举/上限/黄金字节见 HANDSHAKE §3.3。
+  - **离线判定**：`rm_hs_eval_peer`/`rm_hs_eval_peers`/`rm_hs_aggregate`/`rm_hs_answer_from_eval`/`rm_hs_worst_verdict`；legacy（无 HELLO/开关关）v1 `OK+ADVISORY`、v2 `BLOCK+NO_HANDSHAKE`；格式门先于逐项（v2 要求 header flag **且** `content_fmt≥2`；`BLOCK+FORMAT_UNSUPPORTED`）；逐项 `MISSING`/`SAME_ID_DIFF_CONTENT`/`BEHAVIOR_MISMATCH`/`MAPPING_CONFLICT`/`COSMETIC`/`ADVISORY`；opaque unkeyed v1 数字依赖 `OK+ADVISORY`；同 key 跨数字 id OK（T9）；mapping 版本/digest 差异只 ADVISORY；cosmetic/optional 降级不拦；lag_comp 双方 off + 命中/结算 → `DEGRADE+ADVISORY`；聚合任一 BLOCK→BLOCK、否则任一 DEGRADE→DEGRADE、否则 OK；reasons 升序去重。口径见 HANDSHAKE §4.1。
+  - **状态机/缓存/限速/开关**：peer 4（HELLO TTL 5 s、duplicate 刷新保缓存、变更失效、同 ip 新 instance 替换、同 instance 新 ip 迁移、满表淘汰）、pending QUERY 4（TTL 5 s）、ANSWER 缓存 8（键 `(request_id, instance, mapping_digest, deps_digest)`、TTL 5 s、lookup 还要求 peer 仍有效）、requery/clear/leave/expire 失效、令牌桶 16 burst/8 per s（每非自 ip 包先扣、限速先于解析、畸形也扣）、自过滤（`from_ip`/instance/`hello.ip`）、伪造来源（`hello.ip != from_ip`）拒绝、`rm_hs_enabled_from_env`（仅精确 `"0"` 关闭）；`rm_hs_deps_digest`（FNV-1a 双 64 位，仅缓存键）。口径见 HANDSHAKE §5.3。
+  - **诊断摘要**：`rm_hs_format_peer_summary`/`rm_hs_format_aggregate_summary`（`verdict=BLOCK missing=map:... same_id_diff_content=item:...`、`peers=N`、去重、无 IP/路径/用户数据、snprintf 风格返回所需长度、安全截断）。
+- **`tests/test_handshake.c`**：独立 C 测试（`clang -std=c99 -O2 -g -Wall -Wextra -Werror`，只链接 `runtime/mod_handshake.c`；无 runtime harness/网络/游戏文件）：**1380 checks**；黄金 HELLO 52 B/QUERY 58 B 逐字节、ANSWER 148 B 布局、逐字段偏移/小端、边界（61 结果=1024 B、64 结果 BOUNDS、128 B key、64 依赖、RESOLVED_DEPS 64 项）、畸形/截断/超限/坏 magic/version/type/保留位/TLV/坏 key/超上限/未知 TLV 跳过、T1–T13/T15/T16 离线等价、3/4 peer 聚合与缓存失效/离开/requery/淘汰、令牌桶边界（0/124/125/249/250 ms）、自过滤/伪造/重复/变更 HELLO、端到端 `HELLO/QUERY/ANSWER` 字节流与判定一致性、摘要精确字符串/截断、参数校验。
+- **`Makefile`**：`test-handshake` 目标（`handshake: N checks, 0 failures` + `OK`/`FAILED`；跨平台 `.exe` 后缀）；加入 `make ci`（`test-native-abi` 之后）。
+- **文档**：HANDSHAKE（状态、§3.3 冻结 wire format、§4.1 判定口径、§5.3 状态机、§7 T1–T16 离线覆盖 vs 仍待、§8.1/§9 状态、§10 参考）、RFC（状态/B4-min 行/§7/§9/§10）、ROADMAP（顶部/§2.8/U31/§3 M5/§4）、本 STATUS、API（§11.7/§11.8/§11.9 指针；无运行时 API 变更）、`README.md`、`docs/README.md`、`docs/evidence/README.md`、新证据 [`evidence/2026-12-31-abi-v18-b4min-core.md`](evidence/2026-12-31-abi-v18-b4min-core.md)。
+
+**本机验证（Linux 无头，`O=obj`，`TMPDIR=$PWD/.work/tmp`；精确输出见 [`evidence/2026-12-31-abi-v18-b4min-core.md`](evidence/2026-12-31-abi-v18-b4min-core.md)）**：
+
+| 检查 | 结果 |
+| --- | --- |
+| `make test-handshake` | 通过：`handshake: 1380 checks, 0 failures` / `OK`（严格 C99 + `-Wall -Wextra -Werror`，只链接 `runtime/mod_handshake.c`） |
+| `make ci` | 通过（`CI_EXIT=0`）：native-abi（v18 1016/v17 992/v13 944 OK）、**test-handshake 1380/0**、layering（11 L0 不变）、license-bundle、**docs-links 122/0**、audio-pack、rmod-sdk、effects、xianjue-fx、sdk-helpers、**test-runtime-mod LuaJIT/Lua54 各 2983/0（基线不变；`runtime_mod*` 未改）**、mod-shaders、touch-buttons、settings-locale、roomkind |
+| `make test-layering` | 通过：`layering: OK (11 L0 files game-agnostic; runtime/runtime_mod_gameplay.c L1 exports 12; boundary services 2)`（`mod_handshake.c` 为独立纯协议库，无 MHGU 地址/`game.*` 字面量；未改检查脚本） |
+| valgrind `test-handshake` | 通过：`ERROR SUMMARY: 0 errors from 0 contexts`；`in use at exit: 0 bytes in 0 blocks`（无泄漏/越界/未初始化；1 alloc/1 free 为 libc） |
+| `make leak-runtime-mod`（可选） | 通过：正常 **2983/0**；skip-WASM **2539/0**；valgrind `ERROR SUMMARY: 0 errors from 0 contexts`、definitely/indirectly/possibly lost **0**、still reachable 3,845 B/8 blocks（与基线相同；`runtime_mod*` 未改） |
+| `python3 tools/check_docs_links.py` / `git diff --check` | 通过：`docs-links: 122 files, 0 broken`；`git diff --check` 无输出 |
+
+**诚实边界/未做（不宣称完成）**：
+
+- **未接线/未实机**：LDN/UDP 47360（/F_AUX 回退）收发、`vsock_host_*`/`ldn_send_aux`、发送时机（HELLO 2 s 保活、QUERY 重试/超时 1.5–2 s）、hub 成员/离开事件、线程同步与日志；任务依赖 D 的来源与 F 推导、F1/确认/出发前阻断/降级 UX、中途加入 `need_resolved` 回填、换区/重聚/重开清缓存；`MHGU_RM_HANDSHAKE=0`/ini 实际读取与回滚演练；`compatibility.json` `handshake` 节（仍 `null`）。
+- **T14 全部未做**：Windows 双实例原生 LDN、Ryu/room crossplay UDP 投递、F_AUX 回退；T1–T13/T15/T16 只有离线等价，真实旧端/新端混房、真实 map 78/3180–3187 夹具、真实 mapping/digest、真实 LagCompensation 设置读取、真实 3–4 人/中途加入/换区/重聚、真实回环/伪造源/高频压测均未验证。
+- **依赖未实现**：B1.2b 身份映射（`mapping.json`/`mapping_version`/`digest`/`content_hash`/owner/legacy_ids；核心只消费调用方传入）；B2 格式 v2（WID3/新 `mAttr`/存档 v4/WPN10/u16 图标槽）；effects owner 计数/回滚。
+- **门禁**：HANDSHAKE §1 五条门禁中仅第 1 条部分完成；**B4-min 门禁未达成，B2 格式 v2 仍不得启用**；不宣称已实机/可联机/稳定。
+- **平台**：仅 Linux 无头；Windows/Android/OHOS 未编译未运行；GitHub Actions 当前禁用，无远端 checks。
 
 ## 联机任务队员快照
 
