@@ -2236,6 +2236,9 @@ python3 sdk/runtime-mod/rmod_audit.py repo/mods/* --json > audit.json
 
 - v17 视图 = v18 前 992 B（`version=17, size=992`）；v13 视图 = 944 B 字段映射（`version=13, size=944`）；v18 视图 = 1016 B。
   永远不要用 `sizeof *api` 构造/校验旧视图。
+- **不要对旧视图做 `RmHostApi copy = *api;` 或访问 v18 追加字段**：v17/v13 缓冲只有 992/944 B；用新头编译但只接受旧 ABI 时
+  整表拷贝会按 1016 B 读越界（旧二进制按旧头编译无此问题）。按字段访问/检查 `api->size`；需整表拷贝或 v18 字段请声明含 18
+  的 ABI 范围（`native_abi_min = 18` / 导出 `rmod_abi_min/max`）。
 - 未声明 `native_abi_min/max`（且无导出）的模组候选固定 `{17,13}`，永远不会拿到 v18；协商矩阵/失败用例见 §11.7 与
   [Native ABI 政策](RUNTIME-MODS-NATIVE-ABI-POLICY.md)「V18 表」。
 

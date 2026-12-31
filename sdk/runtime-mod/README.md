@@ -212,7 +212,7 @@ int rmod_init(const RmHostApi *api) {
 }
 ```
 
-在 `mod.ini` 声明 `native_abi_min = 18`（或含 18 的范围）才会拿到 v18；旧模组/未声明模组保持 v17/v13。`RmModStateV1` = 144 B（`state`/`stage`/`reason[128]`）；`rm_mod_ready_v1(api,id)` 返回 1/0，`rm_mod_state_v1(api,id,out)` 返回 0/-1（失败不改 `out`；`api` 仅上下文）。能力/阶段/就绪/失败用例与限制见 [V18 RFC](../../docs/RUNTIME-MODS-ABI-V18-RFC.md)、[ABI 政策](../../docs/RUNTIME-MODS-NATIVE-ABI-POLICY.md)、[API §11](../../docs/RUNTIME-MODS-API.md#11-v18-能力生命周期就绪与环境b11)。
+在 `mod.ini` 声明 `native_abi_min = 18`（或含 18 的范围）才会拿到 v18；旧模组/未声明模组保持 v17/v13。**v17/v13 视图缓冲只有 992/944 B**：用新头编译但只接受旧 ABI 的模组不要 `RmHostApi copy = *api;`（会按 1016 B 越界读）或访问 v18 追加字段，应按字段访问/检查 `api->size`；需整表拷贝或 v18 字段请声明含 18 的范围。`RmModStateV1` = 144 B（`state`/`stage`/`reason[128]`）；`rm_mod_ready_v1(api,id)` 返回 1/0，`rm_mod_state_v1(api,id,out)` 返回 0/-1（失败不改 `out`；`api` 仅上下文）。能力/阶段/就绪/失败用例与限制见 [V18 RFC](../../docs/RUNTIME-MODS-ABI-V18-RFC.md)、[ABI 政策](../../docs/RUNTIME-MODS-NATIVE-ABI-POLICY.md)、[API §11](../../docs/RUNTIME-MODS-API.md#11-v18-能力生命周期就绪与环境b11)。
 
 使用 v17 的原生模组可以在初始化时用 [mod_native_lookup.h](../../runtime/mod_native_lookup.h) 探测宿主导出。Android 上 SDL 可能只在局部范围加载宿主。此头文件按传入的 API 定位宿主，旧模组需重新编译。原有 v17 启动器也能使用。glibc 平台如需校验模块归属，先于系统头文件定义 `_GNU_SOURCE`。
 

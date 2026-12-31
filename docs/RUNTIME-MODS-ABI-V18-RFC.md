@@ -2,7 +2,7 @@
 
 - 状态：**Accepted / 已接受（方案 B，分阶段 B1 → B4；2026-12-31 依据 issue #85 评论与维护者设计定稿）**
 - 决策记录：issue [#85](https://github.com/MHRelink/MHGUXX-Relink/issues/85) 公开协商 + 群内投票（B 通过）；维护者 2026-12-31 回复确定 B1 接口与分工。
-- 基线：`b225ee2e`（`origin/master`）；实现分支/PR：`feat/abi-v18`（B1 PR 待创建/合入，合入后在此回填 PR 链接）。
+- 基线：`b225ee2e`（`origin/master`）；实现分支/PR：`feat/abi-v18`、[PR #88](https://github.com/MHRelink/MHGUXX-Relink/pull/88)（draft，B1.1）。
 - 相关文档：[Native ABI 政策](RUNTIME-MODS-NATIVE-ABI-POLICY.md)（逐字段契约与历史）、[API 参考](RUNTIME-MODS-API.md)（v18 能力/生命周期/三端入口）、[路线图](RUNTIME-MODS-ROADMAP.md)（U28–U33 状态）、[STATUS](RUNTIME-MODS-STATUS.md)（测试/验收）、[B1 证据](evidence/2026-12-31-abi-v18-b1.md)、[身份规则](RUNTIME-MODS-ABI-V18-IDENTITY.md)、[握手门禁](RUNTIME-MODS-ABI-V18-HANDSHAKE.md)、[注册表上限评估](evidence/2026-12-30-registry-limits.md)。
 
 ## 1. 决策记录
@@ -49,7 +49,7 @@
 
 | 阶段 | 范围 | 状态（2026-12-31） | 前置/门禁 |
 | --- | --- | --- | --- |
-| **B1.1** | v18 最小表（1016 B，追加 3 指针）、能力查询（5 个能力 ID + flags）、生命周期阶段钩子（native/Lua；WASM 只查询）、就绪/状态查询（`rm_mod_ready_v1`/`rm_mod_state_v1` + Lua/WASM）、环境查询（client）、manifest `requires_capabilities`/`optional_capabilities`、v17/v13 固定视图、协商/回退矩阵、测试/文档/证据 | **本 PR 交付**（Linux 无头验证；Windows/真实游戏/特效 owner 实机见 §9 未验证项） | 无（v17 基础设施已就绪） |
+| **B1.1** | v18 最小表（1016 B，追加 3 指针）、能力查询（0x0001–0x0005 已宣告 + 0x0006 预留/提案；flags）、生命周期阶段钩子（native/Lua；WASM 只查询）、就绪/状态查询（`rm_mod_ready_v1`/`rm_mod_state_v1` + Lua/WASM）、环境查询（client）、manifest `requires_capabilities`/`optional_capabilities`、v17/v13 固定视图、协商/回退矩阵、测试/文档/证据 | **本 PR 交付**（Linux 无头验证；Windows/真实游戏/特效 owner 实机见 §9 未验证项） | 无（v17 基础设施已就绪） |
 | **B1.2** | 身份规则落地（逻辑键/归属/映射版本）、机器可读扩展诊断报告（合并 `compatibility.json` schema，供兼容库与 RM-Tools 消费） | 设计已定（[IDENTITY](RUNTIME-MODS-ABI-V18-IDENTITY.md)）；B1.2 实现随后 | B1.1 合入；不阻塞 B4-min 设计 |
 | **B4-min** | 最小联机握手门禁：B2 新格式（u32 内容 ID / WID3 / 存档 v4（提案）/ WPN10）启用前必须就绪；按本次任务/会话实际依赖判定 OK/DEGRADE/BLOCK；离线单人跳过；旧端无握手保留旧组合 | 设计已定（[HANDSHAKE](RUNTIME-MODS-ABI-V18-HANDSHAKE.md)）；实现随 U31 最小握手 | **必须先于 B2 新格式启用** |
 | **B2** | U28（32-bit 内容/实例 ID：U28a host-only 先合；U28b 仅 >0xffff/guest 类）+ U29（u16 图标槽/WPN9 v2）+ **格式 v2**（guest 表/存档/WID2/TAG 或 WID3/存档 v4（提案）） | 未实现；U28a 可独立 PR；U28b/U29 待具体需求与设计 | B4-min 门禁就绪；存档自动备份/迁移/回滚脚本；格式 v2 单独冻结 |
@@ -79,6 +79,9 @@
 | `environment_get` 偏移 | `1008` | v18 追加第 3 个指针 |
 
 - v18 只追加 3 个指针，**不预留** `reserved[N]`；可增长性靠结构内 `size/version` + 能力 ID 稳定不复用 + 政策末尾追加。下一次需要表内字段时升 `RM_NATIVE_API_VERSION` 并继续末尾追加；旧视图长度必须显式固定（永远不要用 `sizeof *api` 构造旧视图）。
+- **注意 old-view 长度 ≠ 新头 `sizeof`**：v17/v13 视图缓冲只有 992/944 B。用新头编译但声明只接受 v17/v13 的模组不要做
+  `RmHostApi copy = *api;`（会按 1016 B 读越过旧视图）或直接访问 v18 追加字段；按字段访问/检查 `api->size`，需要整表拷贝
+  或 v18 字段时声明含 18 的范围。旧二进制按旧头编译不受影响。
 - `v17 view`：`version=17, size=992`，内容为 v18 表前 992 B（`build_api_v17` 只拷贝前 992 B 并改写头 8 B）。`v13 view`：`version=13, size=944`，按字段语义分段复制（去掉 v15–v17 新增的 6 个指针）；偏移由 `_Static_assert` 保护（`call_next@176`、`data_delete@600`、`guest_scan@912` 等）。
 - 未声明 `native_abi_min/max`（且无导出）的模组候选固定为 `{17,13}`，**永远不会**拿到 v18；显式声明范围含 18 时才可能选 v18。
 
@@ -97,7 +100,7 @@ typedef struct RmCapabilityQueryV1 {
 
 - 表项：`int (*capability_query)(const RmHostApi *api, RmCapabilityQueryV1 *query)`。
 - 成功返回 **0**（已应答，包含 `supported=0`）；参数非法返回 **-1** 并写 `last_error`：`api` 不属于当前执行模组/为空、`query==NULL`、`size < 24`、`version != 1`、入参 `flags != 0`。
-- **能力 ID 表（2026-12-31 起始集）**：
+- **能力 ID 表（2026-12-31 起始集；0x0001–0x0005 为 B1.1 宣告集，0x0006 为 U28a 预留/提案、B1.1 不宣告）**：
 
 | ID | 宏 | supported / version / flags（v18 宿主） | 含义 |
 | --- | --- | --- | --- |
@@ -292,7 +295,7 @@ optional_capabilities = 0x0005
 | --- | --- | --- | --- | --- |
 | v13 944 / v17 992 / v18 1016 布局、偏移、v17 前缀、v13 映射 | `tests/test_native_abi.c` 断言（含 `_Static_assert`）；`make test-native-abi` | Windows CI `check_host_symbols.py`（导出清单） | 维护者 | 自动化本 PR；Windows CI 待 CI 运行 |
 | 旧插件/严格布局回归（Anime Toon、v17/v13 夹具） | `tests/native_abi_mod.c` modes 13/113/17/117/118/18/218/318/418/119；`test_runtime_mod.c` 协商矩阵 | Anime Toon 10.x、Eden Browser 0.6.x 等旧 DLL 实机加载 | CDD0321/维护者 | 夹具自动化本 PR；旧插件实机待办 |
-| 能力查询矩阵（0x0001/0x0002/0x0003/0x0004/0x0005 动态；非法参数） | `test_runtime_mod.c` capability 用例 + native/WASM/Lua 路径 | 普通版 vs `EFFEKSEER=1` 启用版 Windows 实机（同为 v17/992B 的 v18 宿主能力差异） | CDD0321/维护者 | 自动化本 PR；Windows 普通/启用版对照待办（Linux 默认构建 `0x0005` 为 0/0） |
+| 能力查询矩阵（0x0001/0x0002/0x0003/0x0004/0x0005 动态 + 0x0006 预留/提案；非法参数） | `test_runtime_mod.c` capability 用例 + native/WASM/Lua 路径（Linux 下 0x0005 为 0/0；未知 0x9999 已应答 0/0） | 普通版 vs `EFFEKSEER=1` 启用版 Windows 实机（同为 v17/992B 的 v18 宿主能力差异） | CDD0321/维护者 | 自动化本 PR；Windows 普通/启用版对照待办（Linux 默认构建 `0x0005` 为 0/0） |
 | 生命周期阶段/钩子（PRE→REGISTER→SETUP→READY→SHUTDOWN；hooks 只触发一次/顺序；失败不触发；rollback 移除） | `test_runtime_mod.c` stage 转换/钩子/回滚用例（native + Lua）；WASM 查询 | 真实游戏启动/任务过场阶段日志与菜单行为 | 维护者/slamacraft/Akumi-xu | 自动化本 PR；真实游戏阶段时机待验 |
 | 就绪/状态（pending 内容→SETUP→READY；无内容 SETUP→READY；控制器/风格 hooks 未就绪；批次拒绝/失败原因；`rm_mod_ready_v1`/`rm_mod_state_v1`/Lua/WASM） | `test_runtime_mod.c` readiness/mod_state/manifest 用例 | Akumi-xu 柜台/任务合集实机（内容批次、控制器未就绪、失败阶段/原因） | Akumi-xu/维护者 | 自动化本 PR；实机待办 |
 | Manifest 能力协商（缺失必需、可选日志、满足加载、旧模组忽略、非法清单） | `test_runtime_mod.c` + `tests/test_rmod_check.py` + `tests/test_rmod_list.py` | — | 维护者 | 自动化本 PR |

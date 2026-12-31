@@ -6,7 +6,7 @@
 > [`RUNTIME-MODS-GUIDE.md`](RUNTIME-MODS-GUIDE.md)，路线图见 [`RUNTIME-MODS-ROADMAP.md`](RUNTIME-MODS-ROADMAP.md)，
 > 实机证据见 [`evidence/README.md`](evidence/README.md)。
 
-## Native ABI V18 B1.1（2026-12-31，`feat/abi-v18`，待合入）
+## Native ABI V18 B1.1（2026-12-31，`feat/abi-v18`，PR [#88](https://github.com/MHRelink/MHGUXX-Relink/pull/88)，待合入）
 
 **决策**：issue [#85](https://github.com/MHRelink/MHGUXX-Relink/issues/85) 协商定案方案 B（分阶段），先落 B1；**B4-min 最小握手必须先于 B2 新格式启用**；U28a 独立 PR；U28b 延后；U29 在 V18 表落地后 opt-in；U30 待 headless/服务端运行时。完整范围/契约/验证矩阵/开放问题见 [`RUNTIME-MODS-ABI-V18-RFC.md`](RUNTIME-MODS-ABI-V18-RFC.md)、[`RUNTIME-MODS-NATIVE-ABI-POLICY.md`](RUNTIME-MODS-NATIVE-ABI-POLICY.md)「V18 表」、API §11。
 
@@ -30,9 +30,9 @@
 | `make test-native-abi` | 通过：`native-abi: v18 size=1016 v17=992 v13=944 … last_error=984 capability_query=992 lifecycle_register=1000 environment_get=1008 capq=24 lifecycle=32 env=16 state=144 OK` |
 | `make test-runtime-mod`（LuaJIT / Lua54） | 通过：LuaJIT `2865 checks, 0 failures`；Lua54 `2865 checks, 0 failures`（基线 2650，+215）；含 `test_v18_capabilities_env`/`test_v18_lifecycle_native`/`test_v18_lifecycle_lua`/`test_v18_readiness_content_lua`/`test_v18_rollback`/`test_v18_manifest_capabilities`/`test_wasm_v18` 与扩展 `test_native_views` 协商矩阵；v18 夹具 `native_abi_mod` modes 13/17/113/117/118/18/218/318/418/119、`native_v18_mod`（v18/v18-fail/v18-content）、`wasm_v18_mod` |
 | `make test-rmod-sdk` / `rmod_check` 示例与 `test_rmod_check` | 通过：`rmod_check` 15 示例 0 error/0 warning；`test_rmod_check` 42 tests OK（含能力键 error/warning/0x0006 预留用例）、`test_rmod_pack` 7、`test_rmod_new` 4、`test_rmod_audit` 3、`test_rmod_list` 18、`hit-settle-csv` 12 checks/0 failures；`mod_api.h` 两份 `cmp` 一致 |
-| `make ci`（含 docs-links） | {{TODO_CI}} |
-| `make leak-runtime-mod`（valgrind） | {{TODO_LEAK}} |
-| `python3 tools/check_docs_links.py` | 通过：`docs-links: 118 files, 0 broken`（合入前最终复跑为准） |
+| `make ci`（含 docs-links） | 通过（本地；`CI_EXIT=0`，`.work/ci.log`）：native-abi v18、layering、license-bundle、docs-links 118/0、audio-pack、rmod-sdk（`test_rmod_check` 42 OK 等）、effects（PASS + 31 tests，1 skip `EFK_SDK`）、xianjue-fx、sdk-helpers、`test-runtime-mod` LuaJIT+Lua54 各 2865/0、mod-shaders、touch-buttons、settings-locale、roomkind。**GitHub Actions 当前被禁用（422），PR #88 无远端 checks；Windows CI 未跑**——不得写成远程 CI 全绿 |
+| `make leak-runtime-mod`（valgrind） | 通过：正常 `2865 checks, 0 failures`；skip-WASM `2421 checks, 0 failures`；valgrind `0 errors from 0 contexts`、`definitely/indirectly/possibly lost: 0`（still reachable 3,845 B/8 blocks 非泄漏） |
+| `python3 tools/check_docs_links.py` | 通过：`docs-links: 118 files, 0 broken`（2026-12-31 最终本地复跑） |
 | `git diff --check` | 通过（无输出，rc0） |
 
 **验证期望（reviewer/CI）**：见证据「复跑命令」；旧 v17/v13 夹具、`test-native-abi`、双后端 `test-runtime-mod`、`rmod_check`/`test_rmod_check`、docs links 必须全过；Windows CI 另需 `check_host_symbols.py`（69 项导出）与 COFF 检查。

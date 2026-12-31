@@ -102,6 +102,9 @@
 - 追加区**不预留 `reserved[N]`**；可增长性 = 结构自带 `size/version` + 能力 ID 稳定不复用 + 末尾追加。
 - `v17 view` = v18 前 992 B（`build_api_v17` 拷贝 992 B 并写 `size=992, version=17`）；`v13 view` = 按字段分段复制
   （去掉 v15–v17 的 6 个指针）并写 `size=944, version=13`；`v18 view` = 完整 1016 B（`version=18, size=1016`）。
+- **旧视图缓冲只有 992/944 B**：用**新头文件**编译但只声明接受 v17/v13 的模组，不要 `RmHostApi copy = *api;`（会按 1016 B
+  读越过旧视图）或访问 v18 追加字段；按字段访问/检查 `api->size`，需整表拷贝或 v18 字段时声明含 18 的范围。旧二进制按
+  旧头编译无此问题（新头保持 v17 前缀偏移不变，但 `sizeof(RmHostApi)` 已变 1016）。
 - 未声明 `native_abi_min/max`（且无导出）的模组候选固定 `{17,13}`，永远看不到 v18。协商矩阵与失败用例见下。
 
 ### `RmCapabilityQueryV1`（24 B）与能力 ID
