@@ -2346,9 +2346,9 @@ static inline const char *settings_text(int language, const char *english) {
     if (language == 5) return settings_text_fr(english);
     if (language == 6) return settings_text_de(english);
     if (language == 7) return settings_text_ru(english);
-    // 8/9/10 (Traditional Chinese, Meme Chinese, Thai) return NULL for a key they lack; the first two fall back
-    // to the Simplified Chinese table (same wording, just not converted/styled), then English. Thai falls back
-    // to English for its untranslated long help paragraphs.
+    // 8/9/10 (Traditional Chinese, Meme Chinese, Thai) are complete tables; if one ever lacks a newly added key,
+    // the first two fall back to the Simplified Chinese table (same wording, not converted/styled), and all
+    // three fall back to English.
     if (language == 8) {
         const char *t = settings_text_zh_hant(english);
         if (t) return t;

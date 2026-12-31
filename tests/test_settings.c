@@ -151,12 +151,12 @@ int main(int argc, char **argv) {
     assert(!strcmp(settings_text(8, "Misc"), "雜項"));
     assert(!strcmp(settings_text(9, "SETTINGS"), "设置（迫真）"));  // Meme Chinese (language 9)
     assert(!strcmp(settings_text(9, "Language"), "语言（迫真）"));
-    assert(!strcmp(settings_text(10, "Language"), "ภาษา"));  // Thai (language 10, partial table)
+    assert(!strcmp(settings_text(10, "Language"), "ภาษา"));  // Thai (language 10, complete table)
     assert(!strcmp(settings_text(10, "SETTINGS"), "การตั้งค่า"));
     assert(!strcmp(settings_text(10, "Save"), "บันทึก"));
-    // Thai: long help paragraphs are not translated yet and fall back to English.
+    // Thai: long help paragraphs are translated too (complete table).
     assert(!strcmp(settings_text(10, "Language of the settings menu (F1, or Minus + Plus on a controller)"),
-                   "Language of the settings menu (F1, or Minus + Plus on a controller)"));
+                   "ภาษาของเมนูการตั้งค่า (F1 หรือ Minus + Plus บนคอนโทรลเลอร์)"));
     // Traditional/Meme Chinese missing a key fall back to Simplified Chinese, then English.
     assert(!strcmp(settings_text(8, "Not a translated key at all."), "Not a translated key at all."));
     assert(!strcmp(settings_text(1, "Gameplay"), "Jugabilidad"));  // (the formerly missing 131 Spanish strings)

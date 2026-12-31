@@ -19,9 +19,7 @@ LOCALE_FILES = (
     ("zh_meme", "settings_text_zh_meme", "runtime/settings_locale_zh_meme.h", "梗体中文"),
 )
 SAMPLE = {"zh": ("Misc", "杂项"), "ko": ("Misc", "기타")}
-# Thai is a partial table: every key whose English text is at most this many characters is translated and the
-# longer help paragraphs fall back to English (runtime/settings_locale.h dispatch).
-THAI_MAX_EN = 40
+# Thai is a complete table: every English key (including the long help paragraphs) has a Thai entry.
 
 
 def literals(text):
@@ -145,23 +143,23 @@ class SettingsLocaleTest(unittest.TestCase):
             self.assertNotEqual(values.get("Reset this tab"), "Reset this tab", f"{name}: not translated?")
             self.assertNotEqual(values.get("Default"), "Default", f"{name}: not translated?")
 
-        # Thai: partial table — every key up to THAI_MAX_EN English characters, format specifiers kept, no CJK leaked.
+        # Thai: complete table — every English key in order, format specifiers kept, no CJK leaked.
         self.assertNotIn(chr(0xfffd), self.th_text)
         th_keys = [en for en, _ in self.th]
         self.assertFalse([key for key, count in Counter(th_keys).items() if count > 1], "Thai: duplicate keys")
-        self.assertFalse(set(th_keys) - set(keys), f"Thai: keys not in the English list: {sorted(set(th_keys) - set(keys))[:5]}")
-        need = {en for en in keys if len(en) <= THAI_MAX_EN}
-        self.assertFalse(need - set(th_keys), f"Thai: missing short keys: {sorted(need - set(th_keys))[:8]}")
+        self.assertEqual(th_keys, keys, "Thai: keys differ from the full English list/order")
         for en, text in self.th:
             self.assertTrue(text.strip(), f"Thai: empty value for {en!r}")
             self.assertEqual(spec.findall(en), spec.findall(text), f"Thai: format specifiers differ for {en!r}")
             self.assertFalse(any('\u4e00' <= c <= '\u9fff' or '\u3040' <= c <= '\u30ff' for c in text),
                              f"Thai: CJK characters in {text!r}")
+            self.assertFalse(any(ord(c) > 0xFF and not 0x0E00 <= ord(c) <= 0x0E7F for c in text),
+                             f"Thai: non-Thai non-ASCII characters in {text!r}")
         th_values = dict(self.th)
         self.assertEqual(th_values.get("Language"), "ภาษา")
         self.assertEqual(th_values.get("SETTINGS"), "การตั้งค่า")
         self.assertEqual(th_values.get("Save"), "บันทึก")
-        # Fallbacks in settings_text(): Traditional/Meme Chinese fall back to Simplified Chinese, Thai to English.
+        # Fallbacks in settings_text(): Traditional/Meme Chinese fall back to Simplified Chinese; every table to English.
         dispatch = self.catalog[self.catalog.index("static inline const char *settings_text(int language"):]
         for needle in ("settings_text_zh_hant(english)", "settings_text_zh_meme(english)", "settings_text_th(english)"):
             self.assertIn(needle, dispatch)
