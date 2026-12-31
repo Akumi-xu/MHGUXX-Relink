@@ -20,7 +20,7 @@
 7. **就绪/状态查询不占第 4 个表指针**：用独立可选导出 `rm_mod_ready_v1` / `rm_mod_state_v1`，与 CDD“保留独立查询入口”一致；`RmHostApi` 保持 1016 B。
 8. **能力查询回答“宿主是否提供接口/版本/是否实验性”**，不回答“子系统资源此刻是否可用”（后者由就绪状态/子系统自身报告；见 §7 与 CDD 的 Effekseer 资源库意见）。
 9. **ABI 表与数据格式分别冻结**；预览期 ≥2 个 preview；v18 稳定后 v17 至少再保留一个完整发布周期。
-10. 身份规则（逻辑键/归属/映射版本）与 B1.2 机器可读诊断：B1 交付规则设计（[身份规则](RUNTIME-MODS-ABI-V18-IDENTITY.md)），实现排 B1.2/B2；B4-min 握手门禁设计见[握手门禁](RUNTIME-MODS-ABI-V18-HANDSHAKE.md)。
+10. 身份规则（逻辑键/归属/映射版本）与 B1.2 机器可读诊断：B1 交付规则设计（[身份规则](RUNTIME-MODS-ABI-V18-IDENTITY.md)）；**B1.2 报告部分、B1.2b 身份映射均已实现（Linux 无头；2026-12-31）**；effects owner 计数/回滚与 B4-min 握手仍未实现，见 §3/§8；B4-min 握手门禁设计见[握手门禁](RUNTIME-MODS-ABI-V18-HANDSHAKE.md)。
 
 ### 1.2 采纳的协商意见（摘要）
 
@@ -50,8 +50,9 @@
 | 阶段 | 范围 | 状态（2026-12-31） | 前置/门禁 |
 | --- | --- | --- | --- |
 | **B1.1** | v18 最小表（1016 B，追加 3 指针）、能力查询（0x0001–0x0005 已宣告；0x0006 当时预留/提案，U28a 起 1/1；flags）、生命周期阶段钩子（native/Lua；WASM 只查询）、就绪/状态查询（`rm_mod_ready_v1`/`rm_mod_state_v1` + Lua/WASM）、环境查询（client）、manifest `requires_capabilities`/`optional_capabilities`、v17/v13 固定视图、协商/回退矩阵、测试/文档/证据 | **已合入（PR #88）**（Linux 无头验证；Windows/真实游戏/特效 owner 实机见 §9 未验证项） | 无（v17 基础设施已就绪） |
-| **B1.2** | 身份规则落地（逻辑键/归属/映射版本）、机器可读扩展诊断报告（合并 `compatibility.json` schema，供兼容库与 RM-Tools 消费）；effects owner 计数/失败回滚 follow-up | **报告部分已落地并合入（2026-12-31，PR #89，Linux 无头验证）；U28a 已独立交付（PR #90）**：`compatibility.json` **schema 2**（`host`/`modules` 扩展/`hook_order`/`identity` unkeyed/`resources` 静态子集/`formats` 静态当前值/`handshake:null`；schema-1 键全保留），见 [COMPAT](RUNTIME-MODS-COMPAT.md) 与 [证据](evidence/2026-12-31-abi-v18-b12-report.md)。**未做（B1.2b/后续）**：逻辑键/`mapping.json`/`mapping_version`/逻辑键冲突、effects owner 计数/回滚 | B1.1 已合入；不阻塞 B4-min 设计 |
-| **B4-min** | 最小联机握手门禁：B2 新格式（u32 内容 ID / WID3 / 存档 v4（提案）/ WPN10）启用前必须就绪；按本次任务/会话实际依赖判定 OK/DEGRADE/BLOCK；离线单人跳过；旧端无握手保留旧组合 | **核心已实现（2026-12-31，纯 C 协议库 + 离线测试；未接线）**：冻结 wire format（HANDSHAKE §3.3）、`rm_hs_eval*` 判定/聚合（§4.1）、peer/pending/ANSWER 缓存/限速/自过滤/开关解析（§5.3）、`tests/test_handshake.c`（1380 checks，`make test-handshake` 接入 `make ci`）。**未做**：LDN/UDP 收发与发送时机、超时/重试、F1/UX/日志、开关实际接线、`compatibility.json` `handshake` 节、真实双实例（T14）、身份映射（B1.2b）与 B2 格式 v2。**B4-min 门禁未达成** | **必须先于 B2 新格式启用**；见 [HANDSHAKE](RUNTIME-MODS-ABI-V18-HANDSHAKE.md) §7/§8.1 与 [B4-min 核心证据](evidence/2026-12-31-abi-v18-b4min-core.md) |
+| **B1.2** | 身份规则落地（逻辑键/归属/映射版本）、机器可读扩展诊断报告（合并 `compatibility.json` schema，供兼容库与 RM-Tools 消费）；effects owner 计数/失败回滚 follow-up | **报告部分已落地并合入（2026-12-31，PR #89，Linux 无头验证）；U28a 已独立交付（PR #90）；B1.2b 身份映射已实现（2026-12-31，`feat/abi-v18-b12-identity`，Linux 无头验证）**：`compatibility.json` **schema 2**（`host`/`modules` 扩展/`hook_order`/`identity`/`resources` 静态子集/`formats` 静态当前值/`handshake:null`；schema-1 键全保留）；逻辑键/`mapping.json`/`mapping_version`/`digest`/`content_hash`/预留/逻辑键冲突/`identity` 完整视图，见 [IDENTITY](RUNTIME-MODS-ABI-V18-IDENTITY.md)、[COMPAT](RUNTIME-MODS-COMPAT.md) 与 [B1.2b 证据](evidence/2026-12-31-abi-v18-b12-identity.md)。**未做**：effects owner 计数/回滚、`identity.mapped`、`unresolved` 引用解析、迁移/孤儿清理/跨端合并工具 | B1.1 已合入；不阻塞 B4-min 设计 |
+| **B1.2b** | 逻辑键声明（`content_meta.logical_key`）、`<runtime_mods>/.identity/mapping.json`（schema 1/`mapping_version`/`digest`）、`content_hash`、预留、逻辑键冲突（`RM_CONFLICT_IDENTITY`）、报告 `identity` 完整视图与顶层 identity/预留冲突行；effects owner 计数/回滚 follow-up | **身份映射部分已实现（2026-12-31，Linux 无头/CI；无 ABI/API/导出变化）**：`runtime/runtime_mod_identity.h`+`runtime_mod_identity.inc`、`runtime_mod.c`（claim/meta/init/shutdown）、`runtime_mod_report.inc`、`runtime_mod.h`（枚举 7）、`test_identity_mapping`；**未做**：effects owner 计数/回滚（Windows `EFFEKSEER=1` 构建）、`legacy_ids` 自动创建/迁移、孤儿清理/`unresolved`、F1 身份展示、跨端合并 | 无；B1.2 报告 schema 2 与 U28a 已在基线；真实游戏/Windows/Android/联机未实机 |
+| **B4-min** | 最小联机握手门禁：B2 新格式（u32 内容 ID / WID3 / 存档 v4（提案）/ WPN10）启用前必须就绪；按本次任务/会话实际依赖判定 OK/DEGRADE/BLOCK；离线单人跳过；旧端无握手保留旧组合 | **核心已实现（2026-12-31，纯 C 协议库 + 离线测试；未接线）**：冻结 wire format（HANDSHAKE §3.3）、`rm_hs_eval*` 判定/聚合（§4.1）、peer/pending/ANSWER 缓存/限速/自过滤/开关解析（§5.3）、`tests/test_handshake.c`（1380 checks，`make test-handshake` 接入 `make ci`）。**未做**：LDN/UDP 收发与发送时机、超时/重试、F1/UX/日志、开关实际接线、`compatibility.json` `handshake` 节、真实双实例（T14）、B2 格式 v2；接线时将接入 B1.2b 映射。**B4-min 门禁未达成** | **必须先于 B2 新格式启用**；见 [HANDSHAKE](RUNTIME-MODS-ABI-V18-HANDSHAKE.md) §7/§8.1 与 [B4-min 核心证据](evidence/2026-12-31-abi-v18-b4min-core.md) |
 | **B2** | U28（32-bit 内容/实例 ID：U28a host-only 已独立交付；U28b 仅 >0xffff/guest 类）+ U29（u16 图标槽/WPN9 v2）+ **格式 v2**（guest 表/存档/WID2/TAG 或 WID3/存档 v4（提案）） | **U28a 已交付（2026-12-31 独立 PR，host-only；不改 ABI）**；U28b/U29/格式 v2 未实现，待具体需求与设计 | B4-min 门禁就绪；存档自动备份/迁移/回滚脚本；格式 v2 单独冻结 |
 | **B3** | U30 环境/入口分离：manifest `environment = client|server|both`、独立入口、服务端不拉起渲染/HUD/触控 | 未实现（需先有 headless/服务端运行时） | headless 运行时可用；`environment` 能力升版并报 server |
 | **B4（完整）** | U31 完整握手：协议版本 + mod 清单摘要 + api/native_abi + 关键内容 ID + 拒绝/降级策略 + 双实例网络验证 | 未实现 | B2 格式与 B4-min；双实例测试环境 |
@@ -260,16 +261,16 @@ optional_capabilities = 0x0005
 9. **v17 支持窗口**：v18 稳定后 v17 至少再支持一个完整发布周期（具体时长由发布节奏决定，见 §8/§10）。
 10. **未验证不宣传为稳定**：Windows/真实游戏/Android/联机/存档迁移/特效 owner 回收等实机项未验证前只标“仅离线/待实机”；v18 与格式 v2 在 ≥2 个 preview 后才冻结。
 
-## 6. 身份规则摘要（B1 设计，B1.2/B2 实现）
+## 6. 身份规则摘要（B1.2b 已实现；B2 迁移/格式仍未做）
 
 完整规则见 [身份规则](RUNTIME-MODS-ABI-V18-IDENTITY.md)。要点：
 
-- 在现有 `kind + 数字 ID` 与 `content_meta` JSON 之上引入**稳定逻辑键** `<mod-id>/<kind>/<local-key>` + `mapping_version`；数字 ID 仍是运行时/guest 物理键；逻辑键用于跨加载顺序、停用/重启用、存档与联机比对。
-- `owner` = 声明该逻辑键的模组；宿主记录 `logical_key ↔ (kind, id) ↔ mapping_version`；加载顺序不得改变身份；停用/回滚后保留归属记录（运行期释放物理 ID，持久映射见身份文档）。
-- 冲突分两类：**数字 ID 冲突**沿用 first-claim-wins + `RM_CONFLICT_CONTENT_CLAIM`；**逻辑键冲突**（同 key 不同 owner/不同数字 ID/不同内容摘要）是新增诊断，绝不静默改号；报告中给出 key、双方 owner、双方 ID、mapping_version。
+- 在现有 `kind + 数字 ID` 与 `content_meta` JSON 之上引入**稳定逻辑键** `<mod-id>/<kind>/<local-key>` + `mapping_version`（**B1.2b 已实现**：`content_meta` 可选 `logical_key`；无 key 保持 unkeyed）；数字 ID 仍是运行时/guest 物理键；逻辑键用于跨加载顺序、停用/重启用、存档与联机比对（B1.2b 只做 host 映射/诊断，不触碰 guest/存档/网络/握手）。
+- `owner` = 声明该逻辑键的模组（宿主判定，不信任 JSON）；宿主在 `<runtime_mods>/.identity/mapping.json` 记录 `logical_key ↔ (kind, id) ↔ mapping_version/digest/content_hash`；加载顺序不改变已映射身份；停用/卸载/重启后归属记录保留并继续预留（运行期释放物理 ID/claim；孤儿清理/迁移属 B2，未实现）。
+- 冲突分两类：**数字 ID 冲突**沿用 first-claim-wins + `RM_CONFLICT_CONTENT_CLAIM`（映射预留的显式抢占同样记数字冲突，带 `reserved`/`key`）；**逻辑键冲突**（同 id 不同 key/owner、同 key 不同 id、legacy 预留）记 `RM_CONFLICT_IDENTITY` 并拒绝本次绑定，绝不静默改号/改映射；报告给出 key、双方 owner、id、mapping_version/digest。内容摘要更新（同 owner/key/id、`content_hash` 变化）视为本地新版本，不报冲突。
 - 宽度分级：8 个 catalog-only kind（item/equipment/trait/monster/quest/map/recipe/custom）**已走 U28a host 侧 u32**（`0x100..0xffffffff`；`custom` `1..0xffffffff`；`0xffff` 保留显式/旧号语义）；guest 绑定类（weapon_piece/style_id/model_id/weapon_type/icon_slot）在 guest 记录/存档/WID2/TAG 仍是 u16/u8，超过 0xffff 的 guest 类只在 U28b/格式 v2（WID3/新 `mAttr` 编码/存档 v4（提案；当前存档 `VERSION=2`、`PARAMETERS_VERSION=3` 已占用）/WPN10 或独立导出）处理；禁止截断/回绕/静默重映射。
 - U28a 能力信号（已定）：`0x0003 content32` 保留给 U28b 格式 v2；U28a 新增并宣告 `0x0006 content32.catalog`（supported=1/version=1/flags=0），避免把 `0x0003` 置 1 却只支持 8 类。
-- B1 先保留 `content32` 占位（0/0）；**U28a 已交付**（host 侧 catalog u32 + `0x0006`）；**B1.2 报告部分已落地并合入**（`compatibility.json` schema 2，`identity` 仅 unkeyed 数字 claim/冲突与 `mapping_version: 0`/`implemented: false`，不伪造逻辑键）；**B1.2b** 实现逻辑键/mapping 记录与逻辑键冲突诊断；B2 实现格式 v2（U28b/U29）与迁移/回滚。
+- B1 先保留 `content32` 占位（0/0）；**U28a 已交付**（host 侧 catalog u32 + `0x0006`）；**B1.2 报告部分已落地并合入**（`compatibility.json` schema 2）；**B1.2b 已实现**逻辑键/`mapping.json`/`mapping_version`/`digest`/`content_hash`/预留/逻辑键冲突/报告 `identity` 完整视图（`unresolved` 恒 `[]`，不伪造）；effects owner 计数/回滚仍未实现；B2 实现格式 v2（U28b/U29）与迁移/回滚/孤儿清理/跨端合并。
 
 ## 7. 握手门禁摘要（B4-min，先于 B2）
 
@@ -285,9 +286,9 @@ optional_capabilities = 0x0005
 
 - **既有回滚语义保留**：失败的 `rmod_init`/Lua/WASM 初始化要尽量无副作用；失败时宿主按 owner 撤回该模组本次注册（hooks/insns/events/settings/panels/patches/claims/instances/guest blocks/guest slots/内容批次/控制器/特效句柄/stage hooks），不得影响其它模组；v17→v13 与 v18→v17 的重试仅在无残留时允许（§4.7）。
 - **B1 新增 stage hooks 的 owner 清理**：`remove_mod_bits` 调用 `stage_hooks_drop_owner`（未触发 hooks 直接移除并释放 Lua ref）；shutdown 开头 `set_stage(SHUTDOWN)` 触发已注册的 SHUTDOWN hooks，随后 `stage_hooks_clear_all` 释放剩余 Lua ref。
-- **特效 owner（CDD 场景）**：`rm_native_effects_v1` 的客户端/资源句柄与 `native_registration_count()` 应把特效 owner 纳入统计，确保“A 取得特效 owner 后初始化失败”时：A 的资源按 owner 单独撤回、B 继续播放不受影响、最后一个客户端退出后资源库可正常排空、未完整回滚前禁止换 ABI 重试。**B1.1 状态**：`native_registration_count()` 已纳入 stage hooks/内容批次/控制器；**特效 owner 计数与失败回滚自动化测试明确不实现于 B1.1，列为 B1.2/U32 follow-up**（`runtime/effects` 是 Windows x64 `EFFEKSEER=1` 独立构建，需要 effects-build helper/导出；本机 Linux 默认构建不编译 effects，无法验证）。**B1.2 报告状态（2026-12-31）**：`host.effects` 仅报 `rm_native_effects_v1` 导出是否存在，`resources.effects_owners` 仍为 `[]`（owner 计数/回滚未实现，归 B1.2b/U32 follow-up）；B1 在证据与验证矩阵中记录该边界，不宣称已覆盖；CDD 提供的 Windows 普通版/启用版/旧插件/特效回收用例列入 §9 待验项。
+- **特效 owner（CDD 场景）**：`rm_native_effects_v1` 的客户端/资源句柄与 `native_registration_count()` 应把特效 owner 纳入统计，确保“A 取得特效 owner 后初始化失败”时：A 的资源按 owner 单独撤回、B 继续播放不受影响、最后一个客户端退出后资源库可正常排空、未完整回滚前禁止换 ABI 重试。**B1.1 状态**：`native_registration_count()` 已纳入 stage hooks/内容批次/控制器；**特效 owner 计数与失败回滚自动化测试明确不实现于 B1.1，列为 B1.2/U32 follow-up**（`runtime/effects` 是 Windows x64 `EFFEKSEER=1` 独立构建，需要 effects-build helper/导出；本机 Linux 默认构建不编译 effects，无法验证）。**B1.2/B1.2b 状态（2026-12-31）**：`host.effects` 仅报 `rm_native_effects_v1` 导出是否存在，`resources.effects_owners` 仍为 `[]`（owner 计数/回滚未实现，归 U32 follow-up；B1.2b 只交付身份映射，不含 effects owner）；B1/B1.2b 在证据与验证矩阵中记录该边界，不宣称已覆盖；CDD 提供的 Windows 普通版/启用版/旧插件/特效回收用例列入 §9 待验项。
 - **能力/资源分离的所有权**：能力查询只读；环境查询只读；`rm_mod_ready_v1`/`rm_mod_state_v1` 只读；生命周期回调由注册模组 owner 所有；宿主不跨模组调用回调。
-- **失败重试**：未完整回滚（`native_registration_count` 变化、内容批次/控制器已存在、特效 owner 未撤回）禁止换 ABI 或重复初始化；应在错误中说明并保留诊断（B1.2 报告 schema 2 提供模块 `reason` 安全码、`registration`/`identity.claims` 与 `resources` 计数；自由文本仍在 F1/日志；effects owner 待 B1.2b）。
+- **失败重试**：未完整回滚（`native_registration_count` 变化、内容批次/控制器已存在、特效 owner 未撤回）禁止换 ABI 或重复初始化；应在错误中说明并保留诊断（B1.2 报告 schema 2 提供模块 `reason` 安全码、`registration`/`identity.claims` 与 `resources` 计数；B1.2b 追加 `identity` 映射/逻辑键/冲突；自由文本仍在 F1/日志；effects owner 待后续）。
 
 ## 9. 验证矩阵与 owner
 
@@ -299,6 +300,7 @@ optional_capabilities = 0x0005
 | 旧插件/严格布局回归（Anime Toon、v17/v13 夹具） | `tests/native_abi_mod.c` modes 13/113/17/117/118/18/218/318/418/119；`test_runtime_mod.c` 协商矩阵 | Anime Toon 10.x、Eden Browser 0.6.x 等旧 DLL 实机加载 | CDD0321/维护者 | 夹具自动化本 PR；旧插件实机待办 |
 | 能力查询矩阵（0x0001/0x0002/0x0003/0x0004/0x0005 动态 + 0x0006=1/1；非法参数） | `test_runtime_mod.c` capability 用例 + native/WASM/Lua 路径（Linux 下 0x0005 为 0/0；0x0006 为 1/1/0；未知 0x9999 已应答 0/0） | 普通版 vs `EFFEKSEER=1` 启用版 Windows 实机（同为 v17/992B 的 v18 宿主能力差异） | CDD0321/维护者 | B1.1 自动化 + U28a 自动化（`0x0006`）；Windows 普通/启用版对照待办 |
 | U28a catalog-only 32-bit 内容 ID（8 类 >0xffff 占号/元数据/列表/实例/自动分配/冲突释放；guest 绑定类仍拒绝 >0xffff；`0x0006`=1/1） | `test_runtime_mod.c::test_u28a_catalog_content32`（LuaJIT/Lua54 各 2906 checks/0 failures）；`native_content_mod.c`（native claim/meta/instance >0xffff）；`wasm_monster_mod.c`（WASM `rm_catalog_v1` 32-bit）；`native_abi_mod.c`/`native_v18_mod.c`/`wasm_v18_mod.c`（`0x0006`） | 无实机需求（不落 guest 表/存档/网络；无格式变化）；真实游戏回归仍属 V18 整体待办 | 维护者 | **自动化已交付（独立 PR，2026-12-31；仅 Linux 无头）**；见 [U28a 证据](evidence/2026-12-31-u28a-content32.md) |
+| B1.2b 身份映射（逻辑键/`mapping.json`/`mapping_version`/`digest`/`content_hash`/预留/逻辑键冲突/报告 `identity` 完整视图） | `test_runtime_mod.c::test_identity_mapping`（LuaJIT/Lua54 各 3170 checks/0 failures；含独立 SHA-256 重算 digest/content_hash、文件字节精确比对、重启幂等、预留/自动分配、三类逻辑键冲突、预置 disabled/orphan、损坏/摘要不符/重复 → unavailable 且文件不变、保存失败创建/更新回滚、报告 mapped/unkeyed/numeric/identity、多 kind 排序）；`test_compat_report`/`test_compat_report_schema2` 更新空映射 `implemented:true` + `[]` digest；`make leak-runtime-mod` 0 errors/0 lost | 真实游戏/Windows/Android/联机双实例未验证；F1 映射展示、迁移/清理/跨端合并未实现 | 维护者/lead（Akumi 的旧号/换号工具、CDD 的 owner 场景属 B2/后续） | **自动化已实现（2026-12-31；仅 Linux 无头）**；见 [B1.2b 证据](evidence/2026-12-31-abi-v18-b12-identity.md) |
 | 生命周期阶段/钩子（PRE→REGISTER→SETUP→READY→SHUTDOWN；hooks 只触发一次/顺序；失败不触发；rollback 移除） | `test_runtime_mod.c` stage 转换/钩子/回滚用例（native + Lua）；WASM 查询 | 真实游戏启动/任务过场阶段日志与菜单行为 | 维护者/slamacraft/Akumi-xu | 自动化本 PR；真实游戏阶段时机待验 |
 | 就绪/状态（pending 内容→SETUP→READY；无内容 SETUP→READY；控制器/风格 hooks 未就绪；批次拒绝/失败原因；`rm_mod_ready_v1`/`rm_mod_state_v1`/Lua/WASM） | `test_runtime_mod.c` readiness/mod_state/manifest 用例 | Akumi-xu 柜台/任务合集实机（内容批次、控制器未就绪、失败阶段/原因） | Akumi-xu/维护者 | 自动化本 PR；实机待办 |
 | Manifest 能力协商（缺失必需、可选日志、满足加载、旧模组忽略、非法清单） | `test_runtime_mod.c` + `tests/test_rmod_check.py` + `tests/test_rmod_list.py` | — | 维护者 | 自动化本 PR |
@@ -308,15 +310,15 @@ optional_capabilities = 0x0005
 | Windows x64 / Android ARM64 对等 | CI 构建/COFF/导出检查 | CDD0321 Windows 普通/启用版 + 旧插件；Akumi-xu RP5 Android ARM64；slamacraft Windows 双实例 | 各贡献者 | 本 PR 未在 Windows/Android 实机运行（无环境）；列为待验 |
 | 文档/链接/工具链 | `docs-links`、`test-rmod-sdk`、`rmod_check`/`rmod_list` 示例 | — | 维护者 | 本 PR 运行并记录于证据 |
 
-测试命令与结果：见证据 [`evidence/2026-12-31-abi-v18-b1.md`](evidence/2026-12-31-abi-v18-b1.md) 与 [STATUS](RUNTIME-MODS-STATUS.md)。本 RFC 不写死测试计数，避免与 STATUS 漂移。
+测试命令与结果：见证据 [`evidence/2026-12-31-abi-v18-b1.md`](evidence/2026-12-31-abi-v18-b1.md)、[`evidence/2026-12-31-abi-v18-b12-report.md`](evidence/2026-12-31-abi-v18-b12-report.md)、[`evidence/2026-12-31-abi-v18-b12-identity.md`](evidence/2026-12-31-abi-v18-b12-identity.md) 与 [STATUS](RUNTIME-MODS-STATUS.md)。本 RFC 不写死测试计数，避免与 STATUS 漂移。
 
 ## 10. 时间线与冻结节奏
 
 | 时间/节点 | 事项 |
 | --- | --- |
 | 2026-12-31 | issue #85 协商 + 维护者回复 B1 设计；`feat/abi-v18` 实现 B1.1（v18 表/能力/生命周期/就绪/环境/manifest/测试/文档/证据）；U28a 可独立 PR 并行 |
-| 2026-12-31 | B1.1 合入 master（`e419fd0a`）；**U28a 独立交付**（8 个 catalog-only kind host 侧 u32、`0x0006 content32.catalog`=1/1/0；不改 ABI/导出/v17 视图）；**B1.2 报告部分**（`compatibility.json` schema 2；Linux 无头/CI）；**B4-min 核心**（纯协议库 + 离线判定/状态机/离线测试；未接线；B4-min 门禁未达成）落地于 `feat/abi-v18-b4min-core` |
-| B1.2 之后 | 预览验证：旧模组/v17 回归、能力协商、失败回滚；**B1.2b** 身份映射/逻辑键/effects owner 计数与回滚；**B4-min 接线与联机验证**（UDP 47360/F_AUX、HELLO/QUERY/ANSWER 收发与时机、F1/UX、开关、`handshake` 报告、T14 双实例；核心已离线实现，**先于 B2 新格式启用**） |
+| 2026-12-31 | B1.1 合入 master（`e419fd0a`）；**U28a 独立交付**（8 个 catalog-only kind host 侧 u32、`0x0006 content32.catalog`=1/1/0）；**B1.2 报告部分**（`compatibility.json` schema 2，PR #89）；**B1.2b 身份映射**（逻辑键/`mapping.json`/`mapping_version`/`digest`/`content_hash`/预留/逻辑键冲突/`identity` 完整视图，PR #92；无 ABI/导出变化）；**B4-min 核心**（纯协议库 + 离线判定/状态机/离线测试，PR #91；未接线，B4-min 门禁未达成） |
+| B1.2 之后 | 预览验证：旧模组/v17 回归、能力协商、失败回滚；**effects owner 计数与回滚**；**B4-min 接线与联机验证**（UDP 47360/F_AUX、HELLO/QUERY/ANSWER 收发与时机、F1/UX、开关、`handshake` 报告、T14 双实例；核心已离线实现，**先于 B2 新格式启用**）；映射迁移/孤儿清理/跨端合并工具（B2/后续）；B2 格式 v2（U28b/U29 按需求）→ B3 U30 → B4 完整握手 |
 | B2（U28/U29 + 格式 v2） | U28a 已交付；U28b/U29 按具体需求与设计；WID3/存档 v4（提案）/WPN10 等**单独冻结**；迁移/备份/回滚 + 双实例验证 |
 | B3（U30） | 待 headless/服务端运行时可用后做环境/入口分离；`environment` 能力升版并报告 server |
 | B4（完整 U31） | 协议版本/清单摘要/内容 ID/拒绝降级 + 双实例网络验证 |
@@ -334,10 +336,10 @@ optional_capabilities = 0x0005
 7. **U29 接口选型**：独立导出 `mhgu_register_icon_v2`（维护者倾向）vs 新 WPN10 服务；`Weapon.icon`/draw u8 链如何平滑扩 u16；WPN9 共存与旧模组行为。
 8. **U30 环境/入口**：`environment=client|server|both` 的 manifest 字段命名/入口点命名/加载顺序；服务端禁用 render/HUD/touch 的边界；是否新建独立 headless 入口/进程；`environment_get.flags` 的 render/HUD/touch 位如何分配。
 9. **U31 握手承载与内容**：LDN 包/独立通道、交换哪些摘要/关键 ID、拒绝/降级 UX、是否参与单人、双实例测试方法；B4-min 的 `OK/DEGRADE/BLOCK` 判定表与 B2 格式激活顺序（见 [HANDSHAKE](RUNTIME-MODS-ABI-V18-HANDSHAKE.md)）。
-10. **身份规则细节**：逻辑键命名空间/校验、mapping_version 递增/持久化（`mapping.json`）与存档回滚的交互、禁用/重启用时数字 ID 是否重新分配、旧固定号内容如何获得逻辑键（见 [IDENTITY](RUNTIME-MODS-ABI-V18-IDENTITY.md)）。
+10. **身份规则细节**：B1.2b 已定/已实现：`local` 正则、owner 由宿主判定、`mapping.json` 路径/schema/canonical digest、`mapping_version` 单调 +1、预留（id+legacy，任意 status）、显式/自动分配规则、逻辑键冲突诊断、停用/重启用保留预留、报告有效状态；**仍未定**：存档回滚/迁移工具与映射备份、旧固定号/未写 key 内容如何补 key、跨端映射合并/恢复、孤儿清理入口、`content_hash` 是否纳入资源/定义文件（见 [IDENTITY](RUNTIME-MODS-ABI-V18-IDENTITY.md) §7）。
 11. **`map` 72 槽**：按 Xiao 建议另开 issue，不并入 V18 首发；与 U29 的关系另行跟踪。
 12. **实机验证资源/owner**：Windows 双实例/普通版 vs 启用版/旧插件/Android ARM64/真实游戏阶段的负责人与时间窗；v17 支持窗口“至少一个完整发布周期”的具体起止；B1.2/B4-min 的排期与是否与 U28a 并行。
-13. **B1.2 诊断报告 schema**：已定/已落地方案为同一文件 `compatibility.json` 升 **schema 2**（`mhguxx-rm-compat`，加法扩展；schema-1 键全保留；消费者按 markers 校验并容忍未知字段；见 [COMPAT](RUNTIME-MODS-COMPAT.md) 与 [证据](evidence/2026-12-31-abi-v18-b12-report.md)）。待评审/后续：`identity` 逻辑键与 `content_hash` 字段、`RM_CONFLICT_IDENTITY` 与 `identity.conflicts` 扩展、`formats` 在 B2 的字段形状、`handshake.peers` 脱敏、是否需要独立文件或额外汇出开关（当前无）。
+13. **B1.2 诊断报告 schema**：已定/已实现：同一文件 `compatibility.json` 升 **schema 2**（`mhguxx-rm-compat`，加法扩展；schema-1 键全保留；消费者按 markers 校验并容忍未知字段）；B1.2b 在 schema 2 内补全 `identity`（逻辑键/`content_hash`/`digest`/`status`/`conflicts`）并扩展顶层 `conflicts`（`identity` 行、预留 `content_claim` 的 `reserved`/`key`），不升 schema；见 [COMPAT](RUNTIME-MODS-COMPAT.md)、[B1.2 证据](evidence/2026-12-31-abi-v18-b12-report.md)、[B1.2b 证据](evidence/2026-12-31-abi-v18-b12-identity.md)。**仍待后续**：`identity.mapped`、`unresolved` 语义、`formats` 在 B2 的字段形状、`handshake.peers` 脱敏、是否需要独立文件或额外汇出开关（当前无）。
 
 ## 12. 参考
 
@@ -347,6 +349,7 @@ optional_capabilities = 0x0005
 - [STATUS](RUNTIME-MODS-STATUS.md)（测试/验证计数，权威）
 - [B1 证据](evidence/2026-12-31-abi-v18-b1.md)（本次交付、测试命令/结果、限制）
 - [U28a 证据](evidence/2026-12-31-u28a-content32.md)（catalog-only 32-bit 内容 ID：范围/限制/测试）
+- [B1.2b 身份映射证据](evidence/2026-12-31-abi-v18-b12-identity.md)（逻辑键/`mapping.json`/预留/逻辑键冲突/报告 `identity`：样本、测试、限制）
 - [身份规则](RUNTIME-MODS-ABI-V18-IDENTITY.md) / [握手门禁](RUNTIME-MODS-ABI-V18-HANDSHAKE.md)
 - [注册表上限评估](evidence/2026-12-30-registry-limits.md)、[加载器依赖/诊断](evidence/2026-12-30-loader-deps-diagnostics.md)
 - issue [#85](https://github.com/MHRelink/MHGUXX-Relink/issues/85)（协商记录与维护者 2026-12-31 回复）

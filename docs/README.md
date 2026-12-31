@@ -32,7 +32,7 @@
 | 文档 | 用途 |
 | --- | --- |
 | [RUNTIME-MODS-API.md](RUNTIME-MODS-API.md) | **唯一 API/规范/参考权威**：`rm.*` 宿主 API、`mhgu.*` 声明式注册层、内容目录/实例/交易元数据、武器表/图标/存档获取、模型 hooks、共享状态、原生导出、审核与发布清单、限制与边界 |
-| [RUNTIME-MODS-COMPAT.md](RUNTIME-MODS-COMPAT.md) | **兼容性报告 `compatibility.json`（当前 schema 2，2026-12-31 B1.2 报告部分）**：F1 显式导出、字段/语义/隐私边界、旧 schema 1 键保留与消费者兼容、`identity` unkeyed 子集与后续（逻辑键/映射/effects owner/B2 格式/B4-min 握手）限制 |
+| [RUNTIME-MODS-COMPAT.md](RUNTIME-MODS-COMPAT.md) | **兼容性报告 `compatibility.json`（当前 schema 2，2026-12-31 B1.2 报告部分 + B1.2b 身份映射）**：F1 显式导出、字段/语义/隐私边界、旧 schema 1 键保留与消费者兼容、`identity`（映射 `mapping_version`/`digest`/`content_hash`/有效 `active`/`disabled`/`orphan` + numeric/identity 冲突 + 顶层 identity/预留行）与限制（effects owner/B2 格式/B4-min 握手） |
 | [EFFEKSEER.md](EFFEKSEER.md) | Windows x64 实验性 Vulkan 特效接入，默认关闭。包含独立构建、播放与资源回收说明 |
 | [RUNTIME-MOD-SHADERS.md](RUNTIME-MOD-SHADERS.md) | **模组 shader stage（PR #45，run195）**：`shaders/<shader-id>.<vert/frag/comp>.<after/replace>.glsl` 文件式编辑、stock 回退、发现方式；与 run190 `rm_native_render_v1` / run194 `rm.shader_*` 的共存与优先级 |
 | [RUNTIME-MODS-GUIDE.md](RUNTIME-MODS-GUIDE.md) | **制作教程**：从最小 mod、F1/钩子/事件/补丁/UI、输入/网络/存档/资源，到 WASM/native、武器/风格/命中/图标/整页、调试/性能/迁移 |
@@ -41,7 +41,7 @@
 | [RUNTIME-MODS-MONSTERS.md](RUNTIME-MODS-MONSTERS.md) | **大型怪物控制器**：动作图、三端回调、异常规则、采集和站立平台、独立音效与场景特效 |
 | [RUNTIME-MODS-NATIVE-ABI-POLICY.md](RUNTIME-MODS-NATIVE-ABI-POLICY.md) | **Native ABI 政策**：v17 冻结、v13 兼容视图、v18 表（1016 B/能力/生命周期/环境/就绪）与协商矩阵、独立导出、外部 Forge/原生模组共存边界 |
 | [RUNTIME-MODS-ABI-V18-RFC.md](RUNTIME-MODS-ABI-V18-RFC.md) | **V18 RFC（已接受，方案 B 分阶段）**：issue #85 决策记录、B1–B4/B4-min 范围、v18 契约、身份/握手摘要、兼容红线、验证矩阵/owner、时间线、开放问题 |
-| [RUNTIME-MODS-ABI-V18-IDENTITY.md](RUNTIME-MODS-ABI-V18-IDENTITY.md) | **V18 身份规则（设计；B1.2 报告 schema 2 已落地）**：逻辑键/owner/`mapping_version`、两类冲突、宽度分级与 U28/U29 边界、`compatibility.json` schema 2 诊断（已实现 unkeyed 子集 vs B1.2b 待做） |
+| [RUNTIME-MODS-ABI-V18-IDENTITY.md](RUNTIME-MODS-ABI-V18-IDENTITY.md) | **V18 身份规则（B1.2b 已实现；B2 迁移/格式仍待做）**：逻辑键/owner/`mapping.json`/`mapping_version`/`digest`/`content_hash`、预留与两类冲突、宽度分级与 U28/U29 边界、`compatibility.json` schema 2 诊断（`identity` 完整视图）；限制：无自动 legacy/清理/跨端合并/effects owner/握手 |
 | [RUNTIME-MODS-ABI-V18-HANDSHAKE.md](RUNTIME-MODS-ABI-V18-HANDSHAKE.md) | **V18 B4-min 握手门禁（核心已实现，仅离线；未接线，门禁未达成）**：B2 新格式前置、按任务实际依赖 `OK/DEGRADE/BLOCK`；**已冻结** wire format（§3.3）/判定口径（§4.1）/状态机（§5.3）；T1–T16 离线覆盖 vs 仍待（§7）；LDN/vsock UDP 承载与 UX 仍为提案 |
 | [RUNTIME-MODS-ARCHITECTURE.md](RUNTIME-MODS-ARCHITECTURE.md) | **分层架构与跨 MOD 冲突**：底层 Hook/宿主框架（L0，游戏无关/ABI 冻结）vs MHGU 玩法框架（L1，mhgu.*/地址/内容/结算）职责、Phase 2 抽取清单与守卫；§6（run218）多 MOD 共存：所有权矩阵、排序/冲突处理、诊断参考与作者检查清单 |
 | [evidence/README.md](evidence/README.md) | 实机证据索引（`evidence/registry/`、`evidence/m4-3/`、`evidence/p2/`，截图/日志/报告） |
@@ -79,7 +79,9 @@ SAVE-OBTAINABLE/WEAPON-TABLES/WEAPON-ICONS/MODEL-HOOKS/M4-M5-REAL-PLAN/RUNTIME-M
 
 > **2026-12-31 V18 B1.1（PR #88 已合入 master；`1.1-preview` 发布之后；以下 master 快照仍为 1.1-preview 发布时点）**：Native ABI v18（`RmHostApi` 1016 B = v17 992 B + 3 指针）、能力查询、生命周期阶段/就绪、环境查询、manifest 能力协商、三端查询；导出 67→69；新增 `RUNTIME-MODS-ABI-V18-RFC.md`/`IDENTITY`/`HANDSHAKE` 与 `evidence/2026-12-31-abi-v18-b1.md`；仅 Linux 无头/CI 验证，真实游戏/Windows/Android/特效 owner 未实机；状态/计数以 [`RUNTIME-MODS-STATUS.md`](RUNTIME-MODS-STATUS.md) 顶部 V18 节与证据为准。
 >
-> **2026-12-31 V18 B1.2 报告部分（PR #89 已合入）**：`compatibility.json` **schema 2**（`host`/`modules` 扩展/`hook_order`/`identity` unkeyed/`resources` 静态子集/`formats` 静态当前值/`handshake:null`；schema-1 键保留）；证据 [`evidence/2026-12-31-abi-v18-b12-report.md`](evidence/2026-12-31-abi-v18-b12-report.md)；身份映射（逻辑键/`mapping_version`）与 effects owner 计数仍待 B1.2b；仅 Linux 无头/CI 验证。
+> **2026-12-31 V18 B1.2 报告部分（PR #89 已合入）**：`compatibility.json` **schema 2**（`host`/`modules` 扩展/`hook_order`/`identity` unkeyed/`resources` 静态子集/`formats` 静态当前值/`handshake:null`；schema-1 键保留）；证据 [`evidence/2026-12-31-abi-v18-b12-report.md`](evidence/2026-12-31-abi-v18-b12-report.md)；身份映射（逻辑键/`mapping_version`）随后由 B1.2b 实现（见上），effects owner 计数仍待后续；仅 Linux 无头/CI 验证。
+>
+> **2026-12-31 V18 B1.2b 身份映射（`feat/abi-v18-b12-identity`，基于 `5cbe6218`）**：`content_meta` 可选 `logical_key`/`aliases`/`content_hash`；`<runtime_mods>/.identity/mapping.json`（schema 1/`mapping_version`/`digest`）；全部映射 `id`+`legacy_ids` 预留（他人显式 claim 记 reserved；`content_alloc`/`content_claim_auto` 跳过含自己）；`RM_CONFLICT_IDENTITY` 逻辑键冲突不改映射；报告 `identity` 完整视图（mapped+unkeyed、有效 `active`/`disabled`/`orphan`、numeric+identity 冲突、`mapping_version`/`digest`/`implemented`、`unresolved:[]`）与顶层 identity/预留行；无 ABI/API/导出变化；`test-runtime-mod` 3170/0×2、leak 3170/0 & skip-WASM 2726/0；效果 owner/迁移清理/跨端合并/握手/格式 v2 未做；证据 [`evidence/2026-12-31-abi-v18-b12-identity.md`](evidence/2026-12-31-abi-v18-b12-identity.md)，计数以 STATUS 顶部 B1.2b 节为准。
 >
 > **2026-12-31 V18 B4-min 核心（纯协议库 + 离线测试；未接线）**：冻结 wire format/离线判定/聚合/peer-ANSWER 缓存状态机（`runtime/mod_handshake.{h,c}`；`tests/test_handshake.c` 1380 checks；`make test-handshake` 接入 `make ci`）；**未接入 LDN/UDP/游戏线程/F1/报告 `handshake`（仍 `null`），T14 双实例未做，B4-min 门禁未达成**；不改 ABI/导出/claim/identity；证据 [`evidence/2026-12-31-abi-v18-b4min-core.md`](evidence/2026-12-31-abi-v18-b4min-core.md)。
 >

@@ -425,7 +425,7 @@ assert(rm.register_content([[
 
 **验证范围**：GU 1.4.0 离线回放覆盖三端注册、旧插件共存、装备交易与图标槽、存档读写、招式、弹道和 SP 狩技。联机只测试了本地数据包回放。完整客户端的菜单显示、实际战斗、存档往返与多人联机仍需实测。run171/172 验证的是 BGM 覆盖，不代表自定义语音已验证。旧 `tests/gu_content_replay.py` 回放夹具已随内置 port 清理移除（run205）。
 
-文档：[RM API 参考](docs/RUNTIME-MODS-API.md) · [制作教程](docs/RUNTIME-MODS-GUIDE.md) · [路线图](docs/RUNTIME-MODS-ROADMAP.md) · [状态与证据](docs/RUNTIME-MODS-STATUS.md) · [Native ABI 政策](docs/RUNTIME-MODS-NATIVE-ABI-POLICY.md) · [预览版发布说明](docs/RELEASE-P2-PREVIEW.md) · [待补全/欢迎 PR](docs/P2-HELP-WANTED.md) · [分层架构](docs/RUNTIME-MODS-ARCHITECTURE.md) · 示例 [`sdk/runtime-mod/examples/`](sdk/runtime-mod/examples/)
+文档：[RM API 参考](docs/RUNTIME-MODS-API.md) · [制作教程](docs/RUNTIME-MODS-GUIDE.md) · [路线图](docs/RUNTIME-MODS-ROADMAP.md) · [状态与证据](docs/RUNTIME-MODS-STATUS.md) · [Native ABI 政策](docs/RUNTIME-MODS-NATIVE-ABI-POLICY.md) · [V18 身份规则与诊断](docs/RUNTIME-MODS-ABI-V18-IDENTITY.md) · [兼容性报告](docs/RUNTIME-MODS-COMPAT.md) · [预览版发布说明](docs/RELEASE-P2-PREVIEW.md) · [待补全/欢迎 PR](docs/P2-HELP-WANTED.md) · [分层架构](docs/RUNTIME-MODS-ARCHITECTURE.md) · 示例 [`sdk/runtime-mod/examples/`](sdk/runtime-mod/examples/)
 
 **V18 后续工作（不作为当前运行时 API 承诺）**：B4-min 最小握手核心（冻结 wire format、离线依赖判定、peer/ANSWER 缓存状态机）已以纯 C 协议库 `runtime/mod_handshake.{h,c}` 落地，并由 `make test-handshake`（`tests/test_handshake.c`，1380 checks）离线覆盖；**尚未接入 LDN/UDP、游戏线程、F1/UI 或兼容性报告**（`compatibility.json` 的 `handshake` 仍为 `null`），T14 双实例/真实联机未验证，**B4-min 门禁未达成、B2 格式 v2 未启用**。设计/状态见 [握手门禁](docs/RUNTIME-MODS-ABI-V18-HANDSHAKE.md)、[状态](docs/RUNTIME-MODS-STATUS.md) 与 [证据](docs/evidence/2026-12-31-abi-v18-b4min-core.md)。
 

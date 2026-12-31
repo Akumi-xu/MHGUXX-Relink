@@ -3,6 +3,7 @@
 // Host-only: dispatch/overlay/game symbols are small stubs below; no game files or generated code needed.
 #define _GNU_SOURCE
 #include <stdint.h>
+#include <stdarg.h>
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
@@ -44,6 +45,7 @@ static int set_env(const char *k, const char *v) { return setenv(k, v, 1); }
 #include "mod_native_render.h"
 #include "runtime_render_hooks.h"
 #include "net/ldn_mod.h"
+#include "../updater/updater.h"  // sha256: independent mapping digest / content_hash recomputation in B1.2b tests
 extern int rm_native_panel_focus_v1(const struct RmHostApi *, int, int);
 extern int rm_native_guest_arena_stats(RmGuestArenaStats *);
 extern const RmInterfaceHeader *rm_native_query_interface(const RmInterfaceQuery *);
@@ -2257,6 +2259,8 @@ static void expected_host_json(char *out, size_t cap) {
 
 static char report_json[256*1024];
 static char report_json2[256*1024];
+// B1.2b: digest of the canonical empty entries array "[]" (sha256: + first 32 hex chars).
+#define EMPTY_MAP_DIGEST "sha256:4f53cda18c2baa0c0354bb5f9a3ecbe5"
 static void save_report(void) {
     char path[1200];
     snprintf(path, sizeof path, "%s/compatibility.json", g_mods);
@@ -2308,8 +2312,8 @@ static void test_compat_report(void) {
         CHECK(strstr(report_json, "\"game\":\"1.4.0\",\"api\":1,\"native_abi\":18,\"hook_stats\":false,\n\"host\"") != NULL);
         CHECK(strstr(report_json, "\"id\":\"report-good\",\"version\":\"1.0.0\",\"kind\":\"lua\",\"state\":\"loaded\",\"batch\":\"none\",\"order\":1,\"hooks_disabled\":false,\"declared_abi\":null,\"actual_abi\":null,\"capabilities\":{\"required\":[],\"optional\":[],\"missing\":[]},\"registration\":{\"batch\":\"none\",\"accepted\":0,\"rejected\":0,\"rc\":0},\"identity\":{\"claims\":1}"));
         CHECK(strstr(report_json, "\"id\":\"report-fail\",\"version\":\"1.0.0\",\"kind\":\"lua\",\"state\":\"failed\",\"batch\":\"none\",\"declared_abi\":null,\"actual_abi\":null,\"capabilities\":{\"required\":[],\"optional\":[],\"missing\":[]},\"registration\":{\"batch\":\"none\",\"accepted\":0,\"rejected\":0,\"rc\":0},\"reason\":\"load_failed\",\"identity\":{\"claims\":0}"));
-        // Identity is honest about B1.2b: no mapping/keys yet; live claims are unkeyed.
-        CHECK(strstr(report_json, "\"identity\":{\"mapping_version\":0,\"digest\":\"\",\"implemented\":false,\n\"entries\":[\n{\"owner\":\"report-good\",\"kind\":\"custom\",\"id\":23,\"key\":null,\"status\":\"unkeyed\"}],\n\"conflicts\":[],\n\"unresolved\":[]}"));
+        // B1.2b: mapping is loaded (absent file = empty mapping, version 0 + digest of "[]"); this scenario is unkeyed.
+        CHECK(strstr(report_json, "\"identity\":{\"mapping_version\":0,\"digest\":\"" EMPTY_MAP_DIGEST "\",\"implemented\":true,\n\"entries\":[\n{\"owner\":\"report-good\",\"kind\":\"custom\",\"id\":23,\"key\":null,\"status\":\"unkeyed\"}],\n\"conflicts\":[],\n\"unresolved\":[]}"));
         CHECK(strstr(report_json, "\"resources\":{\"effects_owners\":[],\"guest_blocks\":0,\"ldn_sockets\":[],\"claims\":1,\"instances\":0,\"stage_hooks\":0,\"content_batches\":0}"));
         CHECK(strstr(report_json, "\"formats\":{\"content\":1,\"wid\":2},\n\"handshake\":null\n}"));
         // hook_order: active hook + patch + instruction hook in registration (seq) order; target null when unportable.
@@ -2345,7 +2349,7 @@ static void test_compat_report(void) {
         CHECK(hs && he);
         CHECK(hs && he && contains_range(hs, he, "\"owner\":\"report-insn\",\"target\":{\"region\":\"main\",\"offset\":\"0x67254\"},\"kind\":\"insn\",\"priority\":0,\"phase\":\"after\",\"size\":4}"));
         CHECK(hs && he && !contains_range(hs, he, "\"owner\":\"report-good\""));
-        CHECK(strstr(report_json, "\"identity\":{\"mapping_version\":0,\"digest\":\"\",\"implemented\":false,\n\"entries\":[\n{\"owner\":\"report-good\",\"kind\":\"custom\",\"id\":23,\"key\":null,\"status\":\"unkeyed\"}]") != NULL);
+        CHECK(strstr(report_json, "\"identity\":{\"mapping_version\":0,\"digest\":\"" EMPTY_MAP_DIGEST "\",\"implemented\":true,\n\"entries\":[\n{\"owner\":\"report-good\",\"kind\":\"custom\",\"id\":23,\"key\":null,\"status\":\"unkeyed\"}]") != NULL);
         CHECK(strstr(report_json, "\"resources\":{\"effects_owners\":[],\"guest_blocks\":0,\"ldn_sockets\":[],\"claims\":1,\"instances\":0,\"stage_hooks\":0,\"content_batches\":0}"));
     }
     stop();
@@ -4017,7 +4021,7 @@ static void test_compat_report_schema2(void) {
         }
         CHECK(!strstr(report_json, "\"id\":99") && !strstr(report_json, "PRIVATE-R2"));
         // identity.entries: only live claims, sorted by kind then id, no fabricated keys/mapping.
-        CHECK(strstr(report_json, "\"identity\":{\"mapping_version\":0,\"digest\":\"\",\"implemented\":false,\n\"entries\":[\n{\"owner\":\"r2-claims\",\"kind\":\"custom\",\"id\":23,\"key\":null,\"status\":\"unkeyed\"},\n{\"owner\":\"r2-claims\",\"kind\":\"item\",\"id\":28673,\"key\":null,\"status\":\"unkeyed\"},\n{\"owner\":\"r2-claim-a\",\"kind\":\"item\",\"id\":28688,\"key\":null,\"status\":\"unkeyed\"}],\n\"conflicts\":[\n{\"class\":\"numeric\",\"kind\":\"item\",\"id\":28688,\"owners\":[\"r2-claim-a\",\"r2-claim-b\"]}],\n\"unresolved\":[]}") != NULL);
+        CHECK(strstr(report_json, "\"identity\":{\"mapping_version\":0,\"digest\":\"" EMPTY_MAP_DIGEST "\",\"implemented\":true,\n\"entries\":[\n{\"owner\":\"r2-claims\",\"kind\":\"custom\",\"id\":23,\"key\":null,\"status\":\"unkeyed\"},\n{\"owner\":\"r2-claims\",\"kind\":\"item\",\"id\":28673,\"key\":null,\"status\":\"unkeyed\"},\n{\"owner\":\"r2-claim-a\",\"kind\":\"item\",\"id\":28688,\"key\":null,\"status\":\"unkeyed\"}],\n\"conflicts\":[\n{\"class\":\"numeric\",\"kind\":\"item\",\"id\":28688,\"owners\":[\"r2-claim-a\",\"r2-claim-b\"]}],\n\"unresolved\":[]}") != NULL);
         // Schema-1 conflicts row for the same content-claim conflict is preserved.
         CHECK(strstr(report_json, "\"kind\":\"content_claim\",\"earlier\":\"r2-claim-a\",\"owner\":\"r2-claim-b\",\"type\":\"item\",\"id\":28688}") != NULL);
         // hook_order: only r2-claims' live hook; the rolled-back r2-fail hook is absent.
@@ -4087,7 +4091,7 @@ static void test_compat_report_schema2(void) {
         start(ids, 1);
         save_report();
         CHECK(strstr(report_json, "\"id\":\"v18\",\"version\":\"1.0.0\",\"kind\":\"native\",\"state\":\"failed\",\"batch\":\"none\",\"declared_abi\":{\"min\":18,\"max\":18},\"actual_abi\":null,\"capabilities\":{\"required\":[],\"optional\":[],\"missing\":[]},\"registration\":{\"batch\":\"none\",\"accepted\":0,\"rejected\":0,\"rc\":0},\"reason\":\"load_failed\",\"identity\":{\"claims\":0}}") != NULL);
-        CHECK(strstr(report_json, "\"identity\":{\"mapping_version\":0,\"digest\":\"\",\"implemented\":false,\n\"entries\":[],\n\"conflicts\":[],\n\"unresolved\":[]}") != NULL);
+        CHECK(strstr(report_json, "\"identity\":{\"mapping_version\":0,\"digest\":\"" EMPTY_MAP_DIGEST "\",\"implemented\":true,\n\"entries\":[],\n\"conflicts\":[],\n\"unresolved\":[]}") != NULL);
         CHECK(strstr(report_json, "\"resources\":{\"effects_owners\":[],\"guest_blocks\":0,\"ldn_sockets\":[],\"claims\":0,\"instances\":0,\"stage_hooks\":0,\"content_batches\":0}") != NULL);
         stop();
     }
@@ -8568,6 +8572,879 @@ static void test_interleaved_hit_index(void) {
     }
 }
 
+// ---- B1.2b identity mapping tests -----------------------------------------------------------------------------------
+// Logical keys, .identity/mapping.json (schema/version/digest/content_hash), reservations, identity conflicts and the
+// schema-2 identity report. Expected digests/hashes are recomputed independently with updater/sha256.c.
+#define IDENT_META_SCALE "{\"logical_key\":\"scale\",\"id\":\"ident-a:zeta\",\"aliases\":[\"b\",\"a\",\"a\"],\"name\":\"Scale\"}"
+#define IDENT_META_SCALE2 "{\"logical_key\":\"scale\",\"id\":\"ident-a:scale2\",\"aliases\":[\"z\"],\"name\":\"Scale v2\"}"
+
+static void ident_sha(const char *data, size_t len, char out[40]) {
+    Sha256 s;
+    char hex[65];
+    sha256_init(&s);
+    if (len) sha256_update(&s, data, len);
+    sha256_hex(&s, hex);
+    memcpy(out, "sha256:", 7);
+    memcpy(out + 7, hex, 32);
+    out[39] = 0;
+}
+static int test_rmdir_p(const char *p) {
+#if defined(_WIN32)
+    return _rmdir(p);
+#else
+    return rmdir(p);
+#endif
+}
+static void ident_path(char *out, size_t cap, const char *suffix) {
+    snprintf(out, cap, "%s/.identity/%s", g_mods, suffix);
+}
+static void ident_clean(void) {
+    char p[1400];
+    ident_path(p, sizeof p, "mapping.json.tmp");
+    remove(p);
+    test_rmdir_p(p);
+    ident_path(p, sizeof p, "mapping.json");
+    remove(p);
+    snprintf(p, sizeof p, "%s/.identity", g_mods);
+    test_rmdir_p(p);
+}
+static void ident_mkdir(const char *rel) {
+    char p[1400];
+    snprintf(p, sizeof p, "%s/%s", g_mods, rel);
+    mkdir(p, 0755);
+}
+static int ident_exists(void) {
+    char p[1400];
+    ident_path(p, sizeof p, "mapping.json");
+    struct stat st;
+    return stat(p, &st) == 0;
+}
+static int ident_dir_exists(void) {
+    char p[1400];
+    snprintf(p, sizeof p, "%s/.identity", g_mods);
+    struct stat st;
+    return stat(p, &st) == 0;
+}
+static int ident_read(char *out, size_t cap) {
+    char p[1400];
+    ident_path(p, sizeof p, "mapping.json");
+    return read_log_file(p, out, cap);
+}
+// Independent digest check: hash the entries array bytes taken from the file and compare with the file's digest.
+static int ident_file_digest_matches(const char *txt) {
+    const char *e = strstr(txt, "\"entries\":");
+    if (!e) return 0;
+    const char *arr = e + strlen("\"entries\":");
+    if (*arr != '[') return 0;
+    const char *end = strrchr(arr, ']');
+    if (!end) return 0;
+    char got[40];
+    ident_sha(arr, (size_t)(end - arr + 1), got);
+    const char *d = strstr(txt, "\"digest\":\"");
+    if (!d) return 0;
+    return !strncmp(d + 10, got, 39) && d[10 + 39] == '"';
+}
+// Writes a canonical mapping file from entries-array content (one object or comma-separated objects, already sorted).
+static void ident_write_mapping(const char *entries, int version) {
+    char digest[40], arr[16384], buf[16600];
+    snprintf(arr, sizeof arr, "[%s]", entries);
+    ident_sha(arr, strlen(arr), digest);
+    snprintf(buf, sizeof buf, "{\"schema\":1,\"mapping_version\":%d,\"digest\":\"%s\",\"entries\":%s}\n", version, digest,
+             arr);
+    put(".identity/mapping.json", buf);
+}
+static void ident_escape_lua(const char *s, char *out, size_t cap) {
+    size_t w = 0;
+    for (const unsigned char *p = (const unsigned char *)s; *p && w + 8 < cap; ++p) {
+        if (*p == '\\' || *p == '"') { out[w++] = '\\'; out[w++] = (char)*p; }
+        else if (*p == '\n') { out[w++] = '\\'; out[w++] = 'n'; }
+        else if (*p == '\r') { out[w++] = '\\'; out[w++] = 'r'; }
+        else out[w++] = (char)*p;
+    }
+    out[w] = 0;
+}
+static void ident_reset_notify(void) {
+    g_notify_count = 0;
+    g_notice_title[0] = 0;
+    g_notice_text[0] = 0;
+}
+static int ident_notify_ok(void) {
+    return g_notify_count == 1 && !strcmp(g_notice_title, "ident") && !strcmp(g_notice_text, "ok|");
+}
+static int ident_notify_err(const char *needle) {
+    if (g_notify_count != 1 || strcmp(g_notice_title, "ident") || strncmp(g_notice_text, "err|", 4)) return 0;
+    return !needle || strstr(g_notice_text, needle) != NULL;
+}
+// Lua mod: claim (kind,id) then rm.content_meta(kind,id,meta); notify "ok|" or "err|<error>".
+static void ident_mod_meta(const char *id, const char *kind, uint32_t cid, const char *meta) {
+    char esc[2048], lua[3072];
+    ident_escape_lua(meta, esc, sizeof esc);
+    snprintf(lua, sizeof lua,
+             "local ok,err=rm.content_claim('%s',%u)\n"
+             "if not ok then rm.notify('ident','claim|'..tostring(err)); return end\n"
+             "local mok,merr=rm.content_meta('%s',%u,\"%s\")\n"
+             "rm.notify('ident',(mok and 'ok' or 'err')..'|'..tostring(merr or ''))\n",
+             kind, (unsigned)cid, kind, (unsigned)cid, esc);
+    mod(id, "", lua);
+}
+static void ident_mod_lua(const char *id, const char *fmt, ...) {
+    char lua[4096];
+    va_list ap;
+    va_start(ap, fmt);
+    vsnprintf(lua, sizeof lua, fmt, ap);
+    va_end(ap);
+    mod(id, "", lua);
+}
+
+static void test_identity_mapping(void) {
+    printf("\n== B1.2b identity mapping: logical keys, mapping.json/version/digest, reservations, conflicts, report ==\n");
+    // No earlier (unkeyed) scenario may create a mapping file: unkeyed meta never creates .identity/mapping.json.
+    CHECK(!ident_exists() && !ident_dir_exists());
+    ident_clean();
+    setup_fake_player();
+    const char *a_ids[] = {"ident-a"};
+
+    // ---- A: keyed Lua meta binds mapping + file/version/digest/entry; report; restart persistence/idempotence --------
+    {
+        char map[8192], entry[1400], h[40], digest[40], expect[2048], want[2600];
+        ident_reset_notify();
+        ident_sha(IDENT_META_SCALE, strlen(IDENT_META_SCALE), h);
+        ident_mod_meta("ident-a", "item", 3540, IDENT_META_SCALE);
+        start(a_ids, 1);
+        printf("identity A: loaded=%d failed=%d notice=%s\n", runtime_mods_loaded_count(), runtime_mods_failed_count(),
+               g_notice_text);
+        CHECK(runtime_mods_loaded_count() == 1 && runtime_mods_failed_count() == 0);
+        CHECK(ident_notify_ok());
+        const char *owner = NULL;
+        const char *j = rm_host_content_meta_get("item", 3540, &owner);
+        CHECK(j && !strcmp(j, IDENT_META_SCALE) && owner && !strcmp(owner, "ident-a"));
+        CHECK(ident_read(map, sizeof map) > 0 && json_valid(map) && ident_file_digest_matches(map));
+        snprintf(entry, sizeof entry,
+                 "{\"owner\":\"ident-a\",\"kind\":\"item\",\"key\":\"ident-a/item/scale\",\"id\":3540,"
+                 "\"legacy_ids\":[],\"aliases\":[\"a\",\"b\",\"ident-a:zeta\"],\"status\":\"active\","
+                 "\"content_hash\":\"%s\"}",
+                 h);
+        {
+            char arr[1500];
+            snprintf(arr, sizeof arr, "[%s]", entry);
+            ident_sha(arr, strlen(arr), digest);
+        }
+        snprintf(expect, sizeof expect,
+                 "{\"schema\":1,\"mapping_version\":1,\"digest\":\"%s\",\"entries\":[%s]}\n", digest, entry);
+        CHECK(!strcmp(map, expect));
+        printf("identity mapping sample: %s", map);
+        save_report();
+        snprintf(want, sizeof want,
+                 "\"identity\":{\"mapping_version\":1,\"digest\":\"%s\",\"implemented\":true,\n\"entries\":[\n"
+                 "{\"owner\":\"ident-a\",\"kind\":\"item\",\"id\":3540,\"key\":\"ident-a/item/scale\",\"status\":\"active\","
+                 "\"aliases\":[\"a\",\"b\",\"ident-a:zeta\"],\"legacy_ids\":[],\"content_hash\":\"%s\"}],\n"
+                 "\"conflicts\":[],\n\"unresolved\":[]}",
+                 digest, h);
+        CHECK(strstr(report_json, want) != NULL);
+        CHECK(strstr(report_json, "\"resources\":{\"effects_owners\":[],\"guest_blocks\":0,\"ldn_sockets\":[],\"claims\":1,") != NULL);
+        printf("identity report sample: %s\n", want);
+        stop();
+        // Restart on the same directory: same mod claims the same id and re-binds the same key/meta -> idempotent:
+        // mapping version/digest/file stay unchanged, no rewrite.
+        ident_reset_notify();
+        start(a_ids, 1);
+        CHECK(runtime_mods_loaded_count() == 1 && runtime_mods_failed_count() == 0 && ident_notify_ok());
+        CHECK(ident_read(map, sizeof map) > 0 && !strcmp(map, expect));
+        CHECK(runtime_mods_conflicts_count(RM_CONFLICT_IDENTITY) == 0 &&
+              runtime_mods_conflicts_count(RM_CONFLICT_CONTENT_CLAIM) == 0);
+        save_report();
+        CHECK(strstr(report_json, want) != NULL);
+        stop();
+    }
+
+    // ---- B: same entry update: aliases/content_hash changed -> version++/digest/file update ----------------------------
+    {
+        char entries[1400], map[8192], entry[1400], h0[40], h[40], digest[40], expect[2048];
+        ident_clean();
+        ident_sha(IDENT_META_SCALE, strlen(IDENT_META_SCALE), h0);
+        snprintf(entries, sizeof entries,
+                 "{\"owner\":\"ident-a\",\"kind\":\"item\",\"key\":\"ident-a/item/scale\",\"id\":3540,"
+                 "\"legacy_ids\":[],\"aliases\":[\"a\",\"b\",\"ident-a:zeta\"],\"status\":\"active\","
+                 "\"content_hash\":\"%s\"}",
+                 h0);
+        ident_write_mapping(entries, 1);
+        ident_reset_notify();
+        ident_sha(IDENT_META_SCALE2, strlen(IDENT_META_SCALE2), h);
+        ident_mod_meta("ident-a", "item", 3540, IDENT_META_SCALE2);
+        start(a_ids, 1);
+        CHECK(runtime_mods_loaded_count() == 1 && ident_notify_ok());
+        snprintf(entry, sizeof entry,
+                 "{\"owner\":\"ident-a\",\"kind\":\"item\",\"key\":\"ident-a/item/scale\",\"id\":3540,"
+                 "\"legacy_ids\":[],\"aliases\":[\"ident-a:scale2\",\"z\"],\"status\":\"active\","
+                 "\"content_hash\":\"%s\"}",
+                 h);
+        {
+            char arr[1500];
+            snprintf(arr, sizeof arr, "[%s]", entry);
+            ident_sha(arr, strlen(arr), digest);
+        }
+        snprintf(expect, sizeof expect,
+                 "{\"schema\":1,\"mapping_version\":2,\"digest\":\"%s\",\"entries\":[%s]}\n", digest, entry);
+        CHECK(ident_read(map, sizeof map) > 0 && !strcmp(map, expect) && ident_file_digest_matches(map) && json_valid(map));
+        save_report();
+        CHECK(strstr(report_json, "\"mapping_version\":2,") != NULL);
+        CHECK(strstr(report_json, "\"aliases\":[\"ident-a:scale2\",\"z\"]") != NULL && strstr(report_json, h) != NULL);
+        stop();
+    }
+
+    // ---- C: unkeyed follow-up meta on an existing entry keeps key/status, updates content_hash/aliases ----------------
+    {
+        char map[8192], entry[1400], h[40];
+        ident_clean();
+        ident_reset_notify();
+        ident_mod_meta("ident-a", "item", 3540, IDENT_META_SCALE);
+        start(a_ids, 1);
+        CHECK(runtime_mods_loaded_count() == 1 && ident_notify_ok());
+        stop();
+        // C1: valid JSON, no logical_key, string id = alias -> key kept, aliases recomputed to the string id, hash updated.
+        const char *c1 = "{\"id\":\"ident-a:zeta\",\"name\":\"Scale v3\"}";
+        ident_sha(c1, strlen(c1), h);
+        ident_reset_notify();
+        ident_mod_meta("ident-a", "item", 3540, c1);
+        start(a_ids, 1);
+        CHECK(runtime_mods_loaded_count() == 1 && ident_notify_ok());
+        snprintf(entry, sizeof entry,
+                 "{\"owner\":\"ident-a\",\"kind\":\"item\",\"key\":\"ident-a/item/scale\",\"id\":3540,"
+                 "\"legacy_ids\":[],\"aliases\":[\"ident-a:zeta\"],\"status\":\"active\",\"content_hash\":\"%s\"}",
+                 h);
+        CHECK(ident_read(map, sizeof map) > 0 && strstr(map, "\"mapping_version\":2,") && strstr(map, entry) &&
+              ident_file_digest_matches(map) && json_valid(map));
+        stop();
+        // C2: private/non-JSON meta -> hash updated, existing aliases preserved (no alias declaration to apply).
+        const char *c2 = "PRIVATE-IDENT";
+        ident_sha(c2, strlen(c2), h);
+        ident_reset_notify();
+        ident_mod_meta("ident-a", "item", 3540, c2);
+        start(a_ids, 1);
+        CHECK(runtime_mods_loaded_count() == 1 && ident_notify_ok());
+        snprintf(entry, sizeof entry,
+                 "{\"owner\":\"ident-a\",\"kind\":\"item\",\"key\":\"ident-a/item/scale\",\"id\":3540,"
+                 "\"legacy_ids\":[],\"aliases\":[\"ident-a:zeta\"],\"status\":\"active\",\"content_hash\":\"%s\"}",
+                 h);
+        CHECK(ident_read(map, sizeof map) > 0 && strstr(map, "\"mapping_version\":3,") && strstr(map, entry) &&
+              ident_file_digest_matches(map) && json_valid(map));
+        {
+            const char *owner = NULL;
+            const char *j = rm_host_content_meta_get("item", 3540, &owner);
+            CHECK(j && !strcmp(j, c2) && owner && !strcmp(owner, "ident-a"));
+        }
+        stop();
+        // C3: valid JSON without aliases/id -> aliases recomputed to [] (key still kept), hash updated.
+        const char *c3 = "{\"name\":\"Scale v5\"}";
+        ident_sha(c3, strlen(c3), h);
+        ident_reset_notify();
+        ident_mod_meta("ident-a", "item", 3540, c3);
+        start(a_ids, 1);
+        CHECK(runtime_mods_loaded_count() == 1 && ident_notify_ok());
+        snprintf(entry, sizeof entry,
+                 "{\"owner\":\"ident-a\",\"kind\":\"item\",\"key\":\"ident-a/item/scale\",\"id\":3540,"
+                 "\"legacy_ids\":[],\"aliases\":[],\"status\":\"active\",\"content_hash\":\"%s\"}",
+                 h);
+        CHECK(ident_read(map, sizeof map) > 0 && strstr(map, "\"mapping_version\":4,") && strstr(map, entry) &&
+              ident_file_digest_matches(map) && json_valid(map));
+        save_report();
+        CHECK(strstr(report_json, "\"mapping_version\":4,") != NULL &&
+              strstr(report_json, "\"aliases\":[],\"legacy_ids\":[]") != NULL);
+        stop();
+    }
+
+    // ---- D: no logical_key -> unkeyed (numeric/string id never creates a key); keyed meta later binds ----------------
+    {
+        char map[8192], hh[40], ent[600];
+        ident_clean();
+        ident_reset_notify();
+        ident_mod_lua("ident-unkeyed",
+                      "local function put(id,j)\n"
+                      "  local ok,err=rm.content_claim('item',id)\n"
+                      "  assert(ok,err)\n"
+                      "  local m,e=rm.content_meta('item',id,j)\n"
+                      "  assert(m,e)\n"
+                      "end\n"
+                      "put(28673,'{\"id\":123,\"name\":\"numeric id\"}')\n"
+                      "put(28674,'{\"id\":\"123\",\"name\":\"numeric string id\"}')\n"
+                      "put(28675,'{\"id\":\"ident-unkeyed:str\",\"name\":\"string id\"}')\n"
+                      "put(28676,'PRIVATE-UNKEYED')\n"
+                      "rm.notify('ident','unkeyed-ok')\n");
+        const char *ids[] = {"ident-unkeyed"};
+        start(ids, 1);
+        CHECK(runtime_mods_loaded_count() == 1 && runtime_mods_failed_count() == 0);
+        CHECK(g_notify_count == 1 && !strcmp(g_notice_title, "ident") && !strcmp(g_notice_text, "unkeyed-ok"));
+        CHECK(!ident_exists() && !ident_dir_exists());
+        const char *owner = NULL;
+        const char *j = NULL;
+        CHECK((j = rm_host_content_meta_get("item", 28673, &owner)) && !strcmp(j, "{\"id\":123,\"name\":\"numeric id\"}"));
+        CHECK((j = rm_host_content_meta_get("item", 28674, &owner)) && !strcmp(j, "{\"id\":\"123\",\"name\":\"numeric string id\"}"));
+        CHECK((j = rm_host_content_meta_get("item", 28675, &owner)) && strstr(j, "ident-unkeyed:str") != NULL);
+        CHECK((j = rm_host_content_meta_get("item", 28676, &owner)) && !strcmp(j, "PRIVATE-UNKEYED"));
+        save_report();
+        CHECK(strstr(report_json,
+                     "\"identity\":{\"mapping_version\":0,\"digest\":\"" EMPTY_MAP_DIGEST "\",\"implemented\":true,\n"
+                     "\"entries\":[\n"
+                     "{\"owner\":\"ident-unkeyed\",\"kind\":\"item\",\"id\":28673,\"key\":null,\"status\":\"unkeyed\"},\n"
+                     "{\"owner\":\"ident-unkeyed\",\"kind\":\"item\",\"id\":28674,\"key\":null,\"status\":\"unkeyed\"},\n"
+                     "{\"owner\":\"ident-unkeyed\",\"kind\":\"item\",\"id\":28675,\"key\":null,\"status\":\"unkeyed\"},\n"
+                     "{\"owner\":\"ident-unkeyed\",\"kind\":\"item\",\"id\":28676,\"key\":null,\"status\":\"unkeyed\"}],\n"
+                     "\"conflicts\":[],\n\"unresolved\":[]}") != NULL);
+        stop();
+        // Same owner + unkeyed meta before ever keyed: unkeyed, no mapping; a later keyed meta binds the entry.
+        ident_reset_notify();
+        ident_mod_meta("ident-a", "item", 3540, "{\"id\":\"ident-a:pre\"}");
+        start(a_ids, 1);
+        CHECK(runtime_mods_loaded_count() == 1 && ident_notify_ok());
+        CHECK(!ident_exists() && !ident_dir_exists());
+        stop();
+        const char *later = "{\"logical_key\":\"later\",\"id\":\"ident-a:later\"}";
+        ident_reset_notify();
+        ident_mod_meta("ident-a", "item", 3540, later);
+        start(a_ids, 1);
+        CHECK(runtime_mods_loaded_count() == 1 && ident_notify_ok());
+        ident_sha(later, strlen(later), hh);
+        snprintf(ent, sizeof ent,
+                 "{\"owner\":\"ident-a\",\"kind\":\"item\",\"key\":\"ident-a/item/later\",\"id\":3540,"
+                 "\"legacy_ids\":[],\"aliases\":[\"ident-a:later\"],\"status\":\"active\",\"content_hash\":\"%s\"}",
+                 hh);
+        CHECK(ident_read(map, sizeof map) > 0 && json_valid(map) && ident_file_digest_matches(map) &&
+              strstr(map, "\"mapping_version\":1,") && strstr(map, ent));
+        stop();
+        ident_clean();
+    }
+
+    // ---- E: numeric-string id is not an alias; invalid keyed declarations are rejected without side effects -------
+    {
+        char map[2048], entry[700], hh[40];
+        ident_clean();
+        const char *plain = "{\"logical_key\":\"plain\",\"id\":\"123\"}";
+        ident_sha(plain, strlen(plain), hh);
+        ident_reset_notify();
+        ident_mod_meta("ident-a", "item", 3540, plain);
+        start(a_ids, 1);
+        CHECK(runtime_mods_loaded_count() == 1 && ident_notify_ok());
+        snprintf(entry, sizeof entry,
+                 "{\"owner\":\"ident-a\",\"kind\":\"item\",\"key\":\"ident-a/item/plain\",\"id\":3540,"
+                 "\"legacy_ids\":[],\"aliases\":[],\"status\":\"active\",\"content_hash\":\"%s\"}",
+                 hh);
+        CHECK(ident_read(map, sizeof map) > 0 && strstr(map, entry) && ident_file_digest_matches(map) && json_valid(map));
+        stop();
+        ident_clean();
+        ident_reset_notify();
+        // A single mod tries each invalid declaration; all must fail with the documented error and leave no mapping
+        // file/entry; an unkeyed meta with invalid aliases keeps the old behavior (accepted, no mapping).
+        ident_mod_lua("ident-a",
+                      "assert(rm.content_claim('item',29440))\n"
+                      "local ok,err=rm.content_meta('item',29440,'{\"logical_key\":7}')\n"
+                      "assert(not ok and err and err:find('logical_key must be a string',1,true), tostring(err))\n"
+                      "ok,err=rm.content_meta('item',29440,'{\"logical_key\":\"bad/key\"}')\n"
+                      "assert(not ok and err and err:find('logical_key must match',1,true), tostring(err))\n"
+                      "ok,err=rm.content_meta('item',29440,'{\"logical_key\":\"'..string.rep('a',65)..'\"}')\n"
+                      "assert(not ok and err and err:find('logical_key must match',1,true), tostring(err))\n"
+                      "ok,err=rm.content_meta('item',29440,'{\"logical_key\":\"ok\",\"aliases\":\"nope\"}')\n"
+                      "assert(not ok and err and err:find('aliases must be an array',1,true), tostring(err))\n"
+                      "ok,err=rm.content_meta('item',29440,'{\"logical_key\":\"ok\",\"aliases\":[1]}')\n"
+                      "assert(not ok and err and err:find('aliases must be an array',1,true), tostring(err))\n"
+                      "ok,err=rm.content_meta('item',29440,'{\"logical_key\":\"ok\",\"aliases\":[\"\"]}')\n"
+                      "assert(not ok and err and err:find('alias must be 1..128',1,true), tostring(err))\n"
+                      "ok,err=rm.content_meta('item',29440,'{\"logical_key\":\"ok\",\"aliases\":[\"'..string.rep('b',129)..'\"]}')\n"
+                      "assert(not ok and err and err:find('alias must be 1..128',1,true), tostring(err))\n"
+                      "ok,err=rm.content_meta('item',29440,'{\"logical_key\":\"ok\",\"aliases\":[\"1\",\"2\",\"3\",\"4\",\"5\",\"6\",\"7\",\"8\"],\"id\":\"ident-a:nine\"}')\n"
+                      "assert(not ok and err and err:find('too many aliases',1,true), tostring(err))\n"
+                      "assert(rm.content_claim('item',29441))\n"
+                      "local m,e=rm.content_meta('item',29441,'{\"aliases\":\"weird\",\"id\":123}')\n"
+                      "assert(m,e)\n"
+                      "rm.notify('ident','invalid-ok')\n");
+        start(a_ids, 1);
+        CHECK(runtime_mods_loaded_count() == 1 && runtime_mods_failed_count() == 0);
+        CHECK(g_notify_count == 1 && !strcmp(g_notice_title, "ident") && !strcmp(g_notice_text, "invalid-ok"));
+        CHECK(!ident_exists() && !ident_dir_exists());
+        CHECK(runtime_mods_conflicts_count(RM_CONFLICT_IDENTITY) == 0);
+        const char *owner = NULL;
+        CHECK(rm_host_content_meta_get("item", 29440, &owner) == NULL);
+        const char *j = rm_host_content_meta_get("item", 29441, &owner);
+        CHECK(j && !strcmp(j, "{\"aliases\":\"weird\",\"id\":123}"));
+        save_report();
+        CHECK(strstr(report_json, "\"implemented\":true") != NULL && strstr(report_json, "\"mapping_version\":0,") != NULL &&
+              strstr(report_json, "\"key\":null,\"status\":\"unkeyed\"") != NULL);
+        stop();
+        ident_clean();
+    }
+
+    // ---- F: reservations: explicit claim reserved conflict, auto alloc skips, same owner allowed, legacy ids -------
+    {
+        char entries[1400], seed_hash[40], map[8192], before[8192], want[1600];
+        ident_clean();
+        ident_sha("{}", 2, seed_hash);
+        snprintf(entries, sizeof entries,
+                 "{\"owner\":\"seed-owner\",\"kind\":\"item\",\"key\":\"seed-owner/item/scale\",\"id\":28672,"
+                 "\"legacy_ids\":[28656],\"aliases\":[],\"status\":\"active\",\"content_hash\":\"%s\"}",
+                 seed_hash);
+        ident_write_mapping(entries, 3);
+        CHECK(ident_read(before, sizeof before) > 0 && json_valid(before) && ident_file_digest_matches(before));
+        // Install seed-owner as a known-but-disabled mod so its effective status is deterministic ("disabled") even
+        // when the suite reruns on a mods directory left by a previous run (leak-runtime-mod reruns the binary).
+        mod("seed-owner", "", "return 1");
+        // F1: another owner cannot explicitly claim the primary or the legacy reserved id.
+        ident_reset_notify();
+        ident_mod_lua("ident-other",
+                      "local c,e=rm.content_claim('item',28656)\n"
+                      "rm.notify('ident',(c and 'ok' or 'err')..'|'..tostring(e or ''))\n");
+        const char *other[] = {"ident-other"};
+        start(other, 1);
+        printf("identity F1: loaded=%d notice=%s\n", runtime_mods_loaded_count(), g_notice_text);
+        CHECK(runtime_mods_loaded_count() == 1 && ident_notify_err("reserved by mapping legacy_ids"));
+        CHECK(strstr(g_notice_text, "owner seed-owner") && strstr(g_notice_text, "key seed-owner/item/scale"));
+        CHECK(runtime_mods_conflicts_count(RM_CONFLICT_CONTENT_CLAIM) == 1 &&
+              runtime_mods_conflicts_count(RM_CONFLICT_IDENTITY) == 0);
+        save_report();
+        snprintf(want, sizeof want,
+                 "\"entries\":[\n{\"owner\":\"seed-owner\",\"kind\":\"item\",\"id\":28672,\"key\":\"seed-owner/item/scale\","
+                 "\"status\":\"disabled\",\"aliases\":[],\"legacy_ids\":[28656],\"content_hash\":\"%s\"}],\n",
+                 seed_hash);
+        CHECK(strstr(report_json, want) != NULL);
+        CHECK(strstr(report_json, "\"conflicts\":[\n{\"class\":\"numeric\",\"kind\":\"item\",\"id\":28656,\"owners\":[\"seed-owner\",\"ident-other\"]}],\n\"unresolved\":[]}") != NULL);
+        CHECK(strstr(report_json, "\"kind\":\"content_claim\",\"earlier\":\"seed-owner\",\"owner\":\"ident-other\",\"type\":\"item\",\"id\":28656,\"reserved\":true,\"key\":\"seed-owner/item/scale\"}") != NULL);
+        CHECK(ident_read(map, sizeof map) > 0 && !strcmp(map, before));
+        stop();
+        // F2: primary reservation conflict + auto allocation skips reserved ids (primary/legacy) for another owner.
+        ident_reset_notify();
+        ident_mod_lua("ident-other",
+                      "local c,e=rm.content_claim('item',28672)\n"
+                      "local a,ae=rm.content_alloc('item',28672,28680)\n"
+                      "rm.notify('ident',(c and 'ok' or 'err')..'|'..tostring(e or 'nil')..'|'..tostring(a)..'|'..tostring(ae or 'nil'))\n");
+        start(other, 1);
+        printf("identity F2: notice=%s\n", g_notice_text);
+        CHECK(runtime_mods_loaded_count() == 1 && !strncmp(g_notice_text, "err|", 4));
+        CHECK(strstr(g_notice_text, "reserved by mapping for owner seed-owner") &&
+              strstr(g_notice_text, "key seed-owner/item/scale") && strstr(g_notice_text, "|28673|nil"));
+        CHECK(runtime_mods_conflicts_count(RM_CONFLICT_CONTENT_CLAIM) == 1);
+        save_report();
+        snprintf(want, sizeof want,
+                 "\"entries\":[\n{\"owner\":\"seed-owner\",\"kind\":\"item\",\"id\":28672,\"key\":\"seed-owner/item/scale\","
+                 "\"status\":\"disabled\",\"aliases\":[],\"legacy_ids\":[28656],\"content_hash\":\"%s\"},\n"
+                 "{\"owner\":\"ident-other\",\"kind\":\"item\",\"id\":28673,\"key\":null,\"status\":\"unkeyed\"}],\n"
+                 "\"conflicts\":[\n{\"class\":\"numeric\",\"kind\":\"item\",\"id\":28672,\"owners\":[\"seed-owner\",\"ident-other\"]}],\n"
+                 "\"unresolved\":[]}",
+                 seed_hash);
+        CHECK(strstr(report_json, want) != NULL);
+        CHECK(strstr(report_json, "\"kind\":\"content_claim\",\"earlier\":\"seed-owner\",\"owner\":\"ident-other\",\"type\":\"item\",\"id\":28672,\"reserved\":true,\"key\":\"seed-owner/item/scale\"}") != NULL);
+        CHECK(ident_read(map, sizeof map) > 0 && !strcmp(map, before));
+        stop();
+        // F3: the owner may claim its reserved primary + legacy id explicitly; auto allocation still skips its own
+        // reserved id (alloc returns 28673, not 28672); an unkeyed claim on the legacy id is covered by the mapping.
+        ident_reset_notify();
+        ident_mod_lua("seed-owner",
+                      "local c1,e1=rm.content_claim('item',28672)\n"
+                      "local c2,e2=rm.content_claim('item',28656)\n"
+                      "local a,ae=rm.content_alloc('item',28672,28680)\n"
+                      "rm.notify('ident',tostring(c1)..'|'..tostring(e1 or 'nil')..'|'..tostring(c2)..'|'..tostring(e2 or 'nil')..'|'..tostring(a)..'|'..tostring(ae or 'nil'))\n");
+        const char *seeds[] = {"seed-owner"};
+        start(seeds, 1);
+        printf("identity F3: notice=%s\n", g_notice_text);
+        CHECK(runtime_mods_loaded_count() == 1 && !strcmp(g_notice_text, "true|nil|true|nil|28673|nil"));
+        CHECK(runtime_mods_conflicts_count(RM_CONFLICT_CONTENT_CLAIM) == 0 &&
+              runtime_mods_conflicts_count(RM_CONFLICT_IDENTITY) == 0);
+        save_report();
+        snprintf(want, sizeof want,
+                 "\"entries\":[\n{\"owner\":\"seed-owner\",\"kind\":\"item\",\"id\":28672,\"key\":\"seed-owner/item/scale\","
+                 "\"status\":\"active\",\"aliases\":[],\"legacy_ids\":[28656],\"content_hash\":\"%s\"},\n"
+                 "{\"owner\":\"seed-owner\",\"kind\":\"item\",\"id\":28673,\"key\":null,\"status\":\"unkeyed\"}],\n"
+                 "\"conflicts\":[],\n\"unresolved\":[]}",
+                 seed_hash);
+        CHECK(strstr(report_json, want) != NULL);
+        CHECK(strstr(report_json, "\"resources\":{\"effects_owners\":[],\"guest_blocks\":0,\"ldn_sockets\":[],\"claims\":3,") != NULL);
+        CHECK(ident_read(map, sizeof map) > 0 && !strcmp(map, before));
+        stop();
+        // F4: native content claim with id=0 (rm_host_content_claim_auto) skips mapping-reserved ids even for the
+        // owner; the mapping entry is untouched (the native metas carry no logical_key).
+        ident_clean();
+        ident_sha("{}", 2, seed_hash);
+        snprintf(entries, sizeof entries,
+                 "{\"owner\":\"native-content\",\"kind\":\"trait\",\"key\":\"native-content/trait/seed\",\"id\":256,"
+                 "\"legacy_ids\":[],\"aliases\":[],\"status\":\"active\",\"content_hash\":\"%s\"}",
+                 seed_hash);
+        ident_write_mapping(entries, 1);
+        CHECK(ident_read(before, sizeof before) > 0 && json_valid(before) && ident_file_digest_matches(before));
+        ident_reset_notify();
+        const char *nids[] = {"registry-native-meta", "native-content"};
+        start(nids, 2);
+        printf("identity F4: loaded=%d failed=%d notices=%d last=%s/%s\n", runtime_mods_loaded_count(),
+               runtime_mods_failed_count(), g_notify_count, g_notice_title, g_notice_text);
+        CHECK(runtime_mods_loaded_count() == 2 && runtime_mods_failed_count() == 0);
+        CHECK(g_notify_count == 2 && !strcmp(g_notice_title, "native-content") && !strcmp(g_notice_text, "ok"));
+        {
+            const char *owner = NULL;
+            CHECK(rm_host_content_meta_get("trait", 256, &owner) == NULL);  // reserved -> auto alloc skipped it
+            const char *tj = rm_host_content_meta_get("trait", 257, &owner);
+            CHECK(tj && strstr(tj, "native:trait") && owner && !strcmp(owner, "native-content"));
+        }
+        CHECK(ident_read(map, sizeof map) > 0 && !strcmp(map, before));
+        save_report();
+        CHECK(strstr(report_json, "{\"owner\":\"native-content\",\"kind\":\"trait\",\"id\":256,\"key\":\"native-content/trait/seed\",\"status\":\"active\",\"aliases\":[],\"legacy_ids\":[],\"content_hash\":\"") != NULL);
+        CHECK(strstr(report_json, "{\"owner\":\"native-content\",\"kind\":\"trait\",\"id\":257,\"key\":null,\"status\":\"unkeyed\"}") != NULL);
+        {
+            // Report entries sort by canonical kind name, then id: custom, item, trait (mapped 256, unkeyed 257),
+            // weapon_piece (0x7f70 then 0x7f71).
+            const char *pc = strstr(report_json, "\"kind\":\"custom\",\"id\":4294967295");
+            const char *pi = strstr(report_json, "\"kind\":\"item\",\"id\":305419896");
+            const char *pt1 = strstr(report_json, "\"kind\":\"trait\",\"id\":256,\"key\":\"native-content/trait/seed\"");
+            const char *pt2 = strstr(report_json, "\"kind\":\"trait\",\"id\":257,\"key\":null");
+            const char *pw1 = strstr(report_json, "\"kind\":\"weapon_piece\",\"id\":32624");
+            const char *pw2 = strstr(report_json, "\"kind\":\"weapon_piece\",\"id\":32625");
+            CHECK(pc && pi && pt1 && pt2 && pw1 && pw2 && pc < pi && pi < pt1 && pt1 < pt2 && pt2 < pw1 && pw1 < pw2);
+        }
+        stop();
+        ident_clean();
+    }
+
+    // ---- G: pre-seeded statuses: reservations for any status, effective disabled/orphan, no boot rewrite ----------
+    {
+        char entries[4096], h[40], map[8192], before[8192];
+        ident_clean();
+        ident_sha("{}", 2, h);
+        int off = 0;
+        off += snprintf(entries + off, sizeof entries - (size_t)off,
+                        "{\"owner\":\"ident-owner\",\"kind\":\"item\",\"key\":\"ident-owner/item/scale\",\"id\":28928,"
+                        "\"legacy_ids\":[],\"aliases\":[],\"status\":\"active\",\"content_hash\":\"%s\"},", h);
+        off += snprintf(entries + off, sizeof entries - (size_t)off,
+                        "{\"owner\":\"disabled-mod\",\"kind\":\"item\",\"key\":\"disabled-mod/item/off\",\"id\":28929,"
+                        "\"legacy_ids\":[],\"aliases\":[],\"status\":\"active\",\"content_hash\":\"%s\"},", h);
+        off += snprintf(entries + off, sizeof entries - (size_t)off,
+                        "{\"owner\":\"ghost-mod\",\"kind\":\"item\",\"key\":\"ghost-mod/item/ghost\",\"id\":28930,"
+                        "\"legacy_ids\":[],\"aliases\":[],\"status\":\"active\",\"content_hash\":\"%s\"},", h);
+        off += snprintf(entries + off, sizeof entries - (size_t)off,
+                        "{\"owner\":\"ident-owner\",\"kind\":\"item\",\"key\":\"ident-owner/item/stored-disabled\",\"id\":28931,"
+                        "\"legacy_ids\":[],\"aliases\":[],\"status\":\"disabled\",\"content_hash\":\"%s\"},", h);
+        off += snprintf(entries + off, sizeof entries - (size_t)off,
+                        "{\"owner\":\"ident-owner\",\"kind\":\"item\",\"key\":\"ident-owner/item/stored-orphan\",\"id\":28932,"
+                        "\"legacy_ids\":[],\"aliases\":[],\"status\":\"orphan\",\"content_hash\":\"%s\"}", h);
+        ident_write_mapping(entries, 4);
+        CHECK(ident_read(before, sizeof before) > 0 && json_valid(before) && ident_file_digest_matches(before));
+        mod("disabled-mod", "", "return 1");  // installed but disabled in this boot (prepare_selection writes # off)
+        ident_reset_notify();
+        // ident-owner claims 28928 (active), 28931 (stored disabled) and 28932 (stored orphan): all reserved by itself.
+        ident_mod_lua("ident-owner",
+                      "assert(rm.content_claim('item',28928))\n"
+                      "assert(rm.content_claim('item',28931))\n"
+                      "assert(rm.content_claim('item',28932))\n");
+        ident_mod_lua("ident-other",
+                      "local c,e=rm.content_claim('item',28929)\n"
+                      "local a,ae=rm.content_alloc('item',28928,28940)\n"
+                      "rm.notify('ident',(c and 'ok' or 'err')..'|'..tostring(e or 'nil')..'|'..tostring(a)..'|'..tostring(ae or 'nil'))\n");
+        const char *ids[] = {"ident-owner", "ident-other"};
+        start(ids, 2);
+        printf("identity G: loaded=%d failed=%d notice=%s\n", runtime_mods_loaded_count(), runtime_mods_failed_count(),
+               g_notice_text);
+        CHECK(runtime_mods_loaded_count() == 2 && runtime_mods_failed_count() == 0);
+        CHECK(!strncmp(g_notice_text, "err|", 4) && strstr(g_notice_text, "reserved by mapping for owner disabled-mod") &&
+              strstr(g_notice_text, "key disabled-mod/item/off") && strstr(g_notice_text, "|28933|nil"));
+        save_report();
+        // Effective status: stored active + owner loaded -> active; stored active + known disabled -> disabled;
+        // stored active + unknown/absent owner -> orphan; stored disabled/orphan are kept verbatim.
+        CHECK(strstr(report_json, "{\"owner\":\"ident-owner\",\"kind\":\"item\",\"id\":28928,\"key\":\"ident-owner/item/scale\",\"status\":\"active\",\"aliases\":[],\"legacy_ids\":[],\"content_hash\":\"") != NULL);
+        CHECK(strstr(report_json, "{\"owner\":\"disabled-mod\",\"kind\":\"item\",\"id\":28929,\"key\":\"disabled-mod/item/off\",\"status\":\"disabled\",\"aliases\":[],\"legacy_ids\":[],\"content_hash\":\"") != NULL);
+        CHECK(strstr(report_json, "{\"owner\":\"ghost-mod\",\"kind\":\"item\",\"id\":28930,\"key\":\"ghost-mod/item/ghost\",\"status\":\"orphan\",\"aliases\":[],\"legacy_ids\":[],\"content_hash\":\"") != NULL);
+        CHECK(strstr(report_json, "{\"owner\":\"ident-owner\",\"kind\":\"item\",\"id\":28931,\"key\":\"ident-owner/item/stored-disabled\",\"status\":\"disabled\",\"aliases\":[],\"legacy_ids\":[],\"content_hash\":\"") != NULL);
+        CHECK(strstr(report_json, "{\"owner\":\"ident-owner\",\"kind\":\"item\",\"id\":28932,\"key\":\"ident-owner/item/stored-orphan\",\"status\":\"orphan\",\"aliases\":[],\"legacy_ids\":[],\"content_hash\":\"") != NULL);
+        CHECK(strstr(report_json, ",\n{\"owner\":\"ident-other\",\"kind\":\"item\",\"id\":28933,\"key\":null,\"status\":\"unkeyed\"}],\n\"conflicts\":[\n{\"class\":\"numeric\",\"kind\":\"item\",\"id\":28929,\"owners\":[\"disabled-mod\",\"ident-other\"]}],\n\"unresolved\":[]}") != NULL);
+        {
+            const char *p1 = strstr(report_json, "\"id\":28928,\"key\":\"ident-owner/item/scale\"");
+            const char *p2 = strstr(report_json, "\"id\":28929,\"key\":\"disabled-mod/item/off\"");
+            const char *p3 = strstr(report_json, "\"id\":28930,\"key\":\"ghost-mod/item/ghost\"");
+            const char *p4 = strstr(report_json, "\"id\":28931,\"key\":\"ident-owner/item/stored-disabled\"");
+            const char *p5 = strstr(report_json, "\"id\":28932,\"key\":\"ident-owner/item/stored-orphan\"");
+            const char *p6 = strstr(report_json, "\"id\":28933,\"key\":null");
+            CHECK(p1 && p2 && p3 && p4 && p5 && p6 && p1 < p2 && p2 < p3 && p3 < p4 && p4 < p5 && p5 < p6);
+        }
+        CHECK(strstr(report_json, "\"resources\":{\"effects_owners\":[],\"guest_blocks\":0,\"ldn_sockets\":[],\"claims\":4,") != NULL);
+        CHECK(ident_read(map, sizeof map) > 0 && !strcmp(map, before));  // report computes effective status; file unchanged
+        stop();
+        // An orphan (ghost owner) reserved id is rejected for another mod as well.
+        ident_reset_notify();
+        ident_mod_meta("ident-other", "item", 28930, "{\"logical_key\":\"ghost-try\"}");
+        const char *other[] = {"ident-other"};
+        start(other, 1);
+        CHECK(runtime_mods_loaded_count() == 1 && g_notify_count == 1 && !strcmp(g_notice_title, "ident") &&
+              !strncmp(g_notice_text, "claim|", 6));
+        CHECK(strstr(g_notice_text, "ghost-mod") && strstr(g_notice_text, "key ghost-mod/item/ghost"));
+        CHECK(ident_read(map, sizeof map) > 0 && !strcmp(map, before));
+        stop();
+        ident_clean();
+    }
+
+    // ---- H: logical-key conflicts: same id/different key, same key/different id, legacy-reserved; rollback ---------
+    {
+        char entries[1400], map[8192], before[8192], seed_hash[40];
+        ident_clean();
+        ident_sha("{}", 2, seed_hash);
+        // H1: (kind,id) already mapped to a different key (same owner) -> identity conflict, mapping/meta unchanged.
+        snprintf(entries, sizeof entries,
+                 "{\"owner\":\"ident-a\",\"kind\":\"item\",\"key\":\"ident-a/item/old\",\"id\":29184,"
+                 "\"legacy_ids\":[],\"aliases\":[],\"status\":\"active\",\"content_hash\":\"%s\"}", seed_hash);
+        ident_write_mapping(entries, 2);
+        ident_read(before, sizeof before);
+        ident_reset_notify();
+        ident_mod_meta("ident-a", "item", 29184, "{\"logical_key\":\"new\",\"id\":\"ident-a:new\"}");
+        start(a_ids, 1);
+        printf("identity H1: notice=%s\n", g_notice_text);
+        CHECK(runtime_mods_loaded_count() == 1 && ident_notify_err("identity conflict:"));
+        CHECK(strstr(g_notice_text, "ident-a/item/old") && strstr(g_notice_text, "ident-a/item/new"));
+        CHECK(runtime_mods_conflicts_count(RM_CONFLICT_IDENTITY) == 1 &&
+              runtime_mods_conflicts_count(RM_CONFLICT_CONTENT_CLAIM) == 0);
+        { const char *owner = NULL; CHECK(rm_host_content_meta_get("item", 29184, &owner) == NULL); }
+        CHECK(ident_read(map, sizeof map) > 0 && !strcmp(map, before));
+        save_report();
+        CHECK(strstr(report_json, "\"entries\":[\n{\"owner\":\"ident-a\",\"kind\":\"item\",\"id\":29184,\"key\":\"ident-a/item/old\",\"status\":\"active\",\"aliases\":[],\"legacy_ids\":[],\"content_hash\":\"") != NULL);
+        CHECK(strstr(report_json, "\"conflicts\":[\n{\"class\":\"identity\",\"kind\":\"item\",\"id\":29184,\"key\":\"ident-a/item/new\",\"owners\":[\"ident-a\"]}],\n\"unresolved\":[]}") != NULL);
+        CHECK(strstr(report_json, "\"kind\":\"identity\",\"earlier\":\"ident-a\",\"owner\":\"ident-a\",\"type\":\"item\",\"id\":29184,\"class\":\"identity\",\"key\":\"ident-a/item/new\",\"owners\":[\"ident-a\"]}") != NULL);
+        stop();
+        // H2: (owner,kind,key) already mapped to a different id -> identity conflict; the uncovered claim shows as unkeyed.
+        ident_clean();
+        snprintf(entries, sizeof entries,
+                 "{\"owner\":\"ident-a\",\"kind\":\"item\",\"key\":\"ident-a/item/scale\",\"id\":29184,"
+                 "\"legacy_ids\":[],\"aliases\":[],\"status\":\"active\",\"content_hash\":\"%s\"}", seed_hash);
+        ident_write_mapping(entries, 2);
+        ident_read(before, sizeof before);
+        ident_reset_notify();
+        ident_mod_meta("ident-a", "item", 29185, "{\"logical_key\":\"scale\",\"id\":\"ident-a:other\"}");
+        start(a_ids, 1);
+        printf("identity H2: notice=%s\n", g_notice_text);
+        CHECK(runtime_mods_loaded_count() == 1 && ident_notify_err("identity conflict:"));
+        CHECK(strstr(g_notice_text, "key ident-a/item/scale is already mapped to item 0x7200") &&
+              strstr(g_notice_text, "cannot bind item 0x7201"));
+        CHECK(runtime_mods_conflicts_count(RM_CONFLICT_IDENTITY) == 1);
+        CHECK(ident_read(map, sizeof map) > 0 && !strcmp(map, before));
+        save_report();
+        CHECK(strstr(report_json, "\"entries\":[\n{\"owner\":\"ident-a\",\"kind\":\"item\",\"id\":29184,\"key\":\"ident-a/item/scale\",\"status\":\"active\",\"aliases\":[],\"legacy_ids\":[],\"content_hash\":\"") != NULL);
+        CHECK(strstr(report_json, ",\n{\"owner\":\"ident-a\",\"kind\":\"item\",\"id\":29185,\"key\":null,\"status\":\"unkeyed\"}],\n\"conflicts\":[\n{\"class\":\"identity\",\"kind\":\"item\",\"id\":29185,\"key\":\"ident-a/item/scale\",\"owners\":[\"ident-a\"]}],\n\"unresolved\":[]}") != NULL);
+        stop();
+        // H3: id is another entry's legacy id -> identity conflict even for the mapping owner; the claim stays covered.
+        ident_clean();
+        snprintf(entries, sizeof entries,
+                 "{\"owner\":\"ident-a\",\"kind\":\"item\",\"key\":\"ident-a/item/scale\",\"id\":29184,"
+                 "\"legacy_ids\":[28656],\"aliases\":[],\"status\":\"active\",\"content_hash\":\"%s\"}", seed_hash);
+        ident_write_mapping(entries, 2);
+        ident_read(before, sizeof before);
+        ident_reset_notify();
+        ident_mod_meta("ident-a", "item", 28656, "{\"logical_key\":\"other\",\"id\":\"ident-a:other\"}");
+        start(a_ids, 1);
+        printf("identity H3: notice=%s\n", g_notice_text);
+        CHECK(runtime_mods_loaded_count() == 1 && ident_notify_err("identity conflict:"));
+        CHECK(strstr(g_notice_text, "reserved by mapping legacy_ids of key ident-a/item/scale") &&
+              strstr(g_notice_text, "0x6ff0"));
+        CHECK(runtime_mods_conflicts_count(RM_CONFLICT_IDENTITY) == 1);
+        { const char *owner = NULL; CHECK(rm_host_content_meta_get("item", 28656, &owner) == NULL); }
+        CHECK(ident_read(map, sizeof map) > 0 && !strcmp(map, before));
+        save_report();
+        CHECK(strstr(report_json, "\"entries\":[\n{\"owner\":\"ident-a\",\"kind\":\"item\",\"id\":29184,\"key\":\"ident-a/item/scale\",\"status\":\"active\",\"aliases\":[],\"legacy_ids\":[28656],\"content_hash\":\"") != NULL);
+        CHECK(strstr(report_json, "\"conflicts\":[\n{\"class\":\"identity\",\"kind\":\"item\",\"id\":28656,\"key\":\"ident-a/item/other\",\"owners\":[\"ident-a\"]}],\n\"unresolved\":[]}") != NULL);
+        CHECK(strstr(report_json, "\"kind\":\"identity\",\"earlier\":\"ident-a\",\"owner\":\"ident-a\",\"type\":\"item\",\"id\":28656,\"class\":\"identity\",\"key\":\"ident-a/item/other\",\"owners\":[\"ident-a\"]}") != NULL);
+        stop();
+        ident_clean();
+    }
+
+    // ---- I: unavailable mapping (corrupt/digest mismatch/duplicates): file untouched, unkeyed works, keyed fails --
+    {
+        char corrupt[] = "{\"schema\":1,\"mapping_version\":1";
+        char log[16384], logpath[1200], map[8192];
+        ident_clean();
+        put(".identity/mapping.json", corrupt);
+        ident_reset_notify();
+        ident_mod_lua("ident-a",
+                      "assert(rm.content_claim('item',29200))\n"
+                      "local m1,me1=rm.content_meta('item',29200,'{\"logical_key\":\"scale\"}')\n"
+                      "assert(rm.content_claim('item',29201))\n"
+                      "local m2,me2=rm.content_meta('item',29201,'{\"id\":\"ident-a:plain\"}')\n"
+                      "rm.notify('ident',(m1 and 'ok' or 'err')..'|'..tostring(me1 or 'nil')..'|'..tostring(m2)..'|'..tostring(me2 or 'nil'))\n");
+        ident_mod_lua("ident-other", "local c,e=rm.content_claim('item',29200)\nassert(not c and e)\n");
+        const char *i1_ids[] = {"ident-a", "ident-other"};
+        snprintf(logpath, sizeof logpath, "obj/runtime-mod-test/identity-unavailable.log");
+        CHECK(capture_log_begin(logpath));
+        start(i1_ids, 2);
+        capture_log_end();
+        printf("identity I1: notice=%s\n", g_notice_text);
+        CHECK(runtime_mods_loaded_count() == 2 && runtime_mods_failed_count() == 0);
+        CHECK(g_notify_count == 1 && strstr(g_notice_text, "err|identity: mapping unavailable:") != NULL &&
+              strstr(g_notice_text, "|true|nil") != NULL);
+        CHECK(read_log_file(logpath, log, sizeof log) > 0 &&
+              strstr(log, "[rm] identity: mapping unavailable: invalid JSON at byte") != NULL);
+        CHECK(ident_read(map, sizeof map) > 0 && !strcmp(map, corrupt));  // never overwritten on load failure
+        const char *owner = NULL;
+        CHECK(rm_host_content_meta_get("item", 29200, &owner) == NULL);
+        const char *j = rm_host_content_meta_get("item", 29201, &owner);
+        CHECK(j && !strcmp(j, "{\"id\":\"ident-a:plain\"}") && owner && !strcmp(owner, "ident-a"));
+        CHECK(runtime_mods_conflicts_count(RM_CONFLICT_IDENTITY) == 0 &&
+              runtime_mods_conflicts_count(RM_CONFLICT_CONTENT_CLAIM) == 1);
+        save_report();
+        // Mapping unavailable: entries are unkeyed active claims; numeric content-claim conflicts are still reported.
+        CHECK(strstr(report_json, "\"identity\":{\"mapping_version\":0,\"digest\":\"\",\"implemented\":false,\n\"entries\":[\n{\"owner\":\"ident-a\",\"kind\":\"item\",\"id\":29200,\"key\":null,\"status\":\"unkeyed\"},\n{\"owner\":\"ident-a\",\"kind\":\"item\",\"id\":29201,\"key\":null,\"status\":\"unkeyed\"}],\n\"conflicts\":[\n{\"class\":\"numeric\",\"kind\":\"item\",\"id\":29200,\"owners\":[\"ident-a\",\"ident-other\"]}],\n\"unresolved\":[]}") != NULL);
+        CHECK(strstr(report_json, "\"kind\":\"content_claim\",\"earlier\":\"ident-a\",\"owner\":\"ident-other\",\"type\":\"item\",\"id\":29200}") != NULL);
+        stop();
+        ident_clean();
+    }
+    {
+        // Digest mismatch: structurally valid file but wrong digest -> unavailable, file unchanged.
+        char entries[1400], bad[1800], before[1800], map[1800], h[40];
+        ident_clean();
+        ident_sha("{}", 2, h);
+        snprintf(entries, sizeof entries,
+                 "{\"owner\":\"ident-a\",\"kind\":\"item\",\"key\":\"ident-a/item/scale\",\"id\":29200,"
+                 "\"legacy_ids\":[],\"aliases\":[],\"status\":\"active\",\"content_hash\":\"%s\"}", h);
+        snprintf(bad, sizeof bad,
+                 "{\"schema\":1,\"mapping_version\":1,\"digest\":\"sha256:00000000000000000000000000000000\",\"entries\":[%s]}\n",
+                 entries);
+        put(".identity/mapping.json", bad);
+        ident_read(before, sizeof before);
+        CHECK(!strcmp(before, bad));
+        ident_reset_notify();
+        ident_mod_meta("ident-a", "item", 29200, "{\"logical_key\":\"scale\"}");
+        start(a_ids, 1);
+        printf("identity I2: notice=%s\n", g_notice_text);
+        CHECK(runtime_mods_loaded_count() == 1 && ident_notify_err("mapping unavailable") &&
+              strstr(g_notice_text, "digest mismatch"));
+        CHECK(ident_read(map, sizeof map) > 0 && !strcmp(map, bad));
+        save_report();
+        CHECK(strstr(report_json, "\"identity\":{\"mapping_version\":0,\"digest\":\"\",\"implemented\":false,\n\"entries\":[\n{\"owner\":\"ident-a\",\"kind\":\"item\",\"id\":29200,\"key\":null,\"status\":\"unkeyed\"}],\n\"conflicts\":[],\n\"unresolved\":[]}") != NULL);
+        stop();
+        ident_clean();
+    }
+    {
+        // Duplicate (kind,id) (valid digest over the duplicate entries): validation failure -> unavailable, unchanged.
+        char entries[1600], before[1800], map[1800], h[40];
+        ident_clean();
+        ident_sha("{}", 2, h);
+        snprintf(entries, sizeof entries,
+                 "{\"owner\":\"ident-a\",\"kind\":\"item\",\"key\":\"ident-a/item/a\",\"id\":29210,"
+                 "\"legacy_ids\":[],\"aliases\":[],\"status\":\"active\",\"content_hash\":\"%s\"},"
+                 "{\"owner\":\"ident-a\",\"kind\":\"item\",\"key\":\"ident-a/item/b\",\"id\":29210,"
+                 "\"legacy_ids\":[],\"aliases\":[],\"status\":\"active\",\"content_hash\":\"%s\"}",
+                 h, h);
+        ident_write_mapping(entries, 1);
+        ident_read(before, sizeof before);
+        ident_reset_notify();
+        ident_mod_meta("ident-a", "item", 29210, "{\"logical_key\":\"a\"}");
+        start(a_ids, 1);
+        printf("identity I3: notice=%s\n", g_notice_text);
+        CHECK(runtime_mods_loaded_count() == 1 && ident_notify_err("mapping unavailable") &&
+              strstr(g_notice_text, "duplicate (kind,id)"));
+        CHECK(ident_read(map, sizeof map) > 0 && !strcmp(map, before));
+        save_report();
+        CHECK(strstr(report_json, "\"implemented\":false") != NULL &&
+              strstr(report_json, "\"key\":null,\"status\":\"unkeyed\"") != NULL);
+        stop();
+        ident_clean();
+    }
+    {
+        // Duplicate full key across two ids: validation failure -> unavailable, file unchanged.
+        char entries[1600], before[1800], map[1800], h[40];
+        ident_clean();
+        ident_sha("{}", 2, h);
+        snprintf(entries, sizeof entries,
+                 "{\"owner\":\"ident-a\",\"kind\":\"item\",\"key\":\"ident-a/item/a\",\"id\":29210,"
+                 "\"legacy_ids\":[],\"aliases\":[],\"status\":\"active\",\"content_hash\":\"%s\"},"
+                 "{\"owner\":\"ident-a\",\"kind\":\"item\",\"key\":\"ident-a/item/a\",\"id\":29211,"
+                 "\"legacy_ids\":[],\"aliases\":[],\"status\":\"active\",\"content_hash\":\"%s\"}",
+                 h, h);
+        ident_write_mapping(entries, 1);
+        ident_read(before, sizeof before);
+        ident_reset_notify();
+        ident_mod_meta("ident-a", "item", 29210, "{\"logical_key\":\"a\"}");
+        start(a_ids, 1);
+        printf("identity I4: notice=%s\n", g_notice_text);
+        CHECK(runtime_mods_loaded_count() == 1 && ident_notify_err("mapping unavailable") &&
+              strstr(g_notice_text, "duplicate key"));
+        CHECK(ident_read(map, sizeof map) > 0 && !strcmp(map, before));
+        stop();
+        ident_clean();
+    }
+
+    // ---- J: mapping save failure rolls back in-memory state/version and preserves the old file ----------------------
+    {
+        // J1: create path: tmp path is a directory -> save fails, entry/version rolled back, no mapping.json appears.
+        char map[8192], h[40], entry[1400];
+        ident_clean();
+        ident_mkdir(".identity");
+        ident_mkdir(".identity/mapping.json.tmp");  // blocks fopen(tmp,"wb")
+        const char *meta = "{\"logical_key\":\"retry\",\"id\":\"ident-a:retry\"}";
+        ident_sha(meta, strlen(meta), h);
+        ident_reset_notify();
+        ident_mod_meta("ident-a", "item", 29312, meta);
+        start(a_ids, 1);
+        printf("identity J1: notice=%s\n", g_notice_text);
+        CHECK(runtime_mods_loaded_count() == 1 && runtime_mods_failed_count() == 0);
+        CHECK(ident_notify_err("mapping save failed"));
+        CHECK(!ident_exists());
+        const char *owner = NULL;
+        CHECK(rm_host_content_meta_get("item", 29312, &owner) == NULL);  // meta not updated on binding failure
+        CHECK(runtime_mods_conflicts_count(RM_CONFLICT_IDENTITY) == 0);
+        save_report();
+        // The mapping itself is still loaded/available (empty): version 0 + digest of "[]", claim reported unkeyed.
+        CHECK(strstr(report_json, "\"identity\":{\"mapping_version\":0,\"digest\":\"" EMPTY_MAP_DIGEST "\",\"implemented\":true,\n\"entries\":[\n{\"owner\":\"ident-a\",\"kind\":\"item\",\"id\":29312,\"key\":null,\"status\":\"unkeyed\"}],\n\"conflicts\":[],\n\"unresolved\":[]}") != NULL);
+        stop();
+        {
+            char p[1400];
+            ident_path(p, sizeof p, "mapping.json.tmp");
+            test_rmdir_p(p);
+        }
+        ident_reset_notify();
+        start(a_ids, 1);
+        CHECK(runtime_mods_loaded_count() == 1 && ident_notify_ok());
+        snprintf(entry, sizeof entry,
+                 "{\"owner\":\"ident-a\",\"kind\":\"item\",\"key\":\"ident-a/item/retry\",\"id\":29312,"
+                 "\"legacy_ids\":[],\"aliases\":[\"ident-a:retry\"],\"status\":\"active\",\"content_hash\":\"%s\"}", h);
+        CHECK(ident_read(map, sizeof map) > 0 && strstr(map, "\"mapping_version\":1,") && strstr(map, entry) &&
+              ident_file_digest_matches(map) && json_valid(map));
+        stop();
+        ident_clean();
+    }
+    {
+        // J2: update path: version/hash/aliases rolled back on save failure; old file stays; retry persists version++.
+        char entries[1400], before[8192], map[8192], old_hash[40], new_hash[40];
+        ident_clean();
+        ident_sha("{}", 2, old_hash);
+        snprintf(entries, sizeof entries,
+                 "{\"owner\":\"ident-a\",\"kind\":\"item\",\"key\":\"ident-a/item/scale\",\"id\":29312,"
+                 "\"legacy_ids\":[],\"aliases\":[\"old\"],\"status\":\"active\",\"content_hash\":\"%s\"}", old_hash);
+        ident_write_mapping(entries, 5);
+        ident_read(before, sizeof before);
+        ident_mkdir(".identity/mapping.json.tmp");
+        const char *meta = "{\"logical_key\":\"scale\",\"id\":\"ident-a:new\"}";
+        ident_sha(meta, strlen(meta), new_hash);
+        ident_reset_notify();
+        ident_mod_meta("ident-a", "item", 29312, meta);
+        start(a_ids, 1);
+        printf("identity J2: notice=%s\n", g_notice_text);
+        CHECK(runtime_mods_loaded_count() == 1 && ident_notify_err("mapping save failed"));
+        CHECK(ident_read(map, sizeof map) > 0 && !strcmp(map, before));
+        const char *owner = NULL;
+        CHECK(rm_host_content_meta_get("item", 29312, &owner) == NULL);
+        save_report();
+        CHECK(strstr(report_json, "\"identity\":{\"mapping_version\":5,\"digest\":\"") != NULL);
+        CHECK(strstr(report_json, "\"aliases\":[\"old\"]") != NULL && strstr(report_json, old_hash) != NULL &&
+              strstr(report_json, new_hash) == NULL);
+        stop();
+        {
+            char p[1400];
+            ident_path(p, sizeof p, "mapping.json.tmp");
+            test_rmdir_p(p);
+        }
+        ident_reset_notify();
+        start(a_ids, 1);
+        CHECK(runtime_mods_loaded_count() == 1 && ident_notify_ok());
+        CHECK(ident_read(map, sizeof map) > 0 && strstr(map, "\"mapping_version\":6,") &&
+              strstr(map, "\"aliases\":[\"ident-a:new\"]") && strstr(map, new_hash) && ident_file_digest_matches(map) &&
+              json_valid(map));
+        save_report();
+        CHECK(strstr(report_json, "\"mapping_version\":6,") != NULL && strstr(report_json, new_hash) != NULL);
+        stop();
+        ident_clean();
+    }
+
+    CHECK(!ident_exists() && !ident_dir_exists());  // every keyed scenario cleaned up after itself
+}
+
 int main(int argc, char **argv) {
     setvbuf(stdout, NULL, _IONBF, 0);
     snprintf(g_mods, sizeof g_mods, "%s", argc > 1 ? argv[1] : "obj/runtime-mod-test/mods");
@@ -9049,6 +9926,7 @@ int main(int argc, char **argv) {
     test_data_api();
     test_p4_ui_assets();
     test_manifest_and_optin();
+    test_identity_mapping();
 
     printf("\n[runtime-mod-test] %d checks, %d failures\n", checks, fails);
     printf(fails ? "[runtime-mod-test] FAILED\n" : "[runtime-mod-test] OK\n");

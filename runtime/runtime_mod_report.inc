@@ -131,14 +131,32 @@ typedef struct {
 typedef struct {
     int slot;  // content_kind() value
     uint32_t id;
-    const RmMod *earlier, *later;
+    char owners[2][64];  // earlier/first then later/acting; copied so unloaded mapping owners survive
+    int nowners;
+    int reserved;        // content-claim conflict caused by a mapping reservation (adds reserved/key to top-level row)
+    char key[RM_IDENTITY_KEY_MAX + 1];
 } ReportClaimConflict;
+
+typedef struct {
+    uint8_t kind;
+    uint32_t id;
+    char key[RM_IDENTITY_KEY_MAX + 1];
+    char owners[4][64];  // existing mapping owner(s), then acting mod; deduplicated
+    int nowners;
+} ReportIdentityConflict;
 
 typedef struct {
     ReportClaimRow *claims;
     size_t nclaims;
-    ReportClaimConflict *conflicts;
+    ReportClaimConflict *conflicts;      // numeric content-claim conflicts (class "numeric")
     size_t nconflicts;
+    ReportIdentityConflict *iconflicts;  // logical-key conflicts (class "identity"); only when mapping_ok
+    size_t niconflicts;
+    RmIdentityEntry *entries;            // mapping entries snapshot; only when mapping_ok
+    size_t nentries;
+    int mapping_ok;
+    int64_t mapping_version;
+    char digest[RM_IDENTITY_HASH_LEN + 1];
 } ReportIdentity;
 
 static int report_claim_cmp(const void *a, const void *b) {
@@ -156,9 +174,27 @@ static int report_conflict_cmp(const void *a, const void *b) {
     int c = strcmp(kind_name_of_claim(x->slot), kind_name_of_claim(y->slot));
     if (c) return c;
     if (x->id != y->id) return x->id < y->id ? -1 : 1;
-    c = strcmp(x->earlier ? x->earlier->id : "", y->earlier ? y->earlier->id : "");
+    int n = x->nowners < y->nowners ? x->nowners : y->nowners;
+    for (int i = 0; i < n; ++i) {
+        c = strcmp(x->owners[i], y->owners[i]);
+        if (c) return c;
+    }
+    return x->nowners < y->nowners ? -1 : x->nowners > y->nowners ? 1 : 0;
+}
+
+static int report_iconflict_cmp(const void *a, const void *b) {
+    const ReportIdentityConflict *x = a, *y = b;
+    int c = strcmp(kind_name_of_claim(x->kind), kind_name_of_claim(y->kind));
     if (c) return c;
-    return strcmp(x->later ? x->later->id : "", y->later ? y->later->id : "");
+    if (x->id != y->id) return x->id < y->id ? -1 : 1;
+    c = strcmp(x->key, y->key);
+    if (c) return c;
+    int n = x->nowners < y->nowners ? x->nowners : y->nowners;
+    for (int i = 0; i < n; ++i) {
+        c = strcmp(x->owners[i], y->owners[i]);
+        if (c) return c;
+    }
+    return x->nowners < y->nowners ? -1 : x->nowners > y->nowners ? 1 : 0;
 }
 
 static bool report_identity_snapshot(ReportIdentity *out) {
@@ -179,36 +215,93 @@ static bool report_identity_snapshot(ReportIdentity *out) {
     out->nclaims = (size_t)nclaims;
     if (out->nclaims > 1) qsort(out->claims, out->nclaims, sizeof *out->claims, report_claim_cmp);
 
+    // Mapping state is snapshotted under identity_mu; entries are plain fixed-size records (plain memcpy).
+    pthread_mutex_lock(&identity_mu);
+    out->mapping_ok = H->identity_ok ? 1 : 0;
+    if (out->mapping_ok) {
+        out->mapping_version = H->identity_version;
+        memcpy(out->digest, H->identity_digest, sizeof out->digest);
+        out->nentries = (size_t)H->nidentity;
+        if (out->nentries) {
+            out->entries = malloc(out->nentries * sizeof *out->entries);
+            if (!out->entries) {
+                pthread_mutex_unlock(&identity_mu);
+                free(out->claims);
+                memset(out, 0, sizeof *out);
+                return false;
+            }
+            memcpy(out->entries, H->identity_entries, out->nentries * sizeof *out->entries);
+        }
+    }
+    pthread_mutex_unlock(&identity_mu);
+
     pthread_mutex_lock(&conflict_mu);
     int nconf = H->nconflicts;
-    size_t cap = 0;
+    size_t cap = 0, icap = 0;
     for (int i = 0; i < nconf; ++i) {
         const RmConflict *c = H->conflicts[i];
         if (c->active && c->kind == RM_CONFLICT_CONTENT_CLAIM) ++cap;
+        if (c->active && c->kind == RM_CONFLICT_IDENTITY && out->mapping_ok) ++icap;
     }
     ReportClaimConflict *conflicts = cap ? calloc(cap, sizeof *conflicts) : NULL;
-    if (cap && !conflicts) {
+    ReportIdentityConflict *iconflicts = icap ? calloc(icap, sizeof *iconflicts) : NULL;
+    if ((cap && !conflicts) || (icap && !iconflicts)) {
         pthread_mutex_unlock(&conflict_mu);
         free(out->claims);
+        free(out->entries);
+        free(conflicts);
+        free(iconflicts);
         memset(out, 0, sizeof *out);
         return false;
     }
-    size_t w = 0;
-    for (int i = 0; i < nconf && w < cap; ++i) {
+    size_t w = 0, iw = 0;
+    for (int i = 0; i < nconf; ++i) {
         const RmConflict *c = H->conflicts[i];
-        if (!c->active || c->kind != RM_CONFLICT_CONTENT_CLAIM) continue;
-        conflicts[w++] = (ReportClaimConflict){c->slot, c->addr, c->earlier, c->later};
+        if (!c->active) continue;
+        if (c->kind == RM_CONFLICT_CONTENT_CLAIM && w < cap) {
+            ReportClaimConflict *r = &conflicts[w++];
+            memset(r, 0, sizeof *r);
+            r->slot = c->slot;
+            r->id = (uint32_t)c->addr;
+            if (c->nowner_ids > 0) {
+                for (int j = 0; j < c->nowner_ids && r->nowners < 2; ++j)
+                    snprintf(r->owners[r->nowners++], sizeof r->owners[0], "%s", c->owner_ids[j]);
+                r->reserved = c->identity_key[0] != 0;
+                if (r->reserved) snprintf(r->key, sizeof r->key, "%s", c->identity_key);
+            } else {
+                if (c->earlier) snprintf(r->owners[r->nowners++], sizeof r->owners[0], "%s", c->earlier->id);
+                if (c->later) snprintf(r->owners[r->nowners++], sizeof r->owners[0], "%s", c->later->id);
+            }
+        } else if (c->kind == RM_CONFLICT_IDENTITY && iw < icap) {
+            ReportIdentityConflict *r = &iconflicts[iw++];
+            memset(r, 0, sizeof *r);
+            r->kind = (uint8_t)c->slot;
+            r->id = (uint32_t)c->addr;
+            snprintf(r->key, sizeof r->key, "%s", c->identity_key);
+            if (c->nowner_ids > 0) {
+                for (int j = 0; j < c->nowner_ids && r->nowners < 4; ++j)
+                    snprintf(r->owners[r->nowners++], sizeof r->owners[0], "%s", c->owner_ids[j]);
+            } else {
+                if (c->earlier) snprintf(r->owners[r->nowners++], sizeof r->owners[0], "%s", c->earlier->id);
+                if (c->later) snprintf(r->owners[r->nowners++], sizeof r->owners[0], "%s", c->later->id);
+            }
+        }
     }
     pthread_mutex_unlock(&conflict_mu);
     out->conflicts = conflicts;
     out->nconflicts = w;
     if (out->nconflicts > 1) qsort(out->conflicts, out->nconflicts, sizeof *out->conflicts, report_conflict_cmp);
+    out->iconflicts = iconflicts;
+    out->niconflicts = iw;
+    if (out->niconflicts > 1) qsort(out->iconflicts, out->niconflicts, sizeof *out->iconflicts, report_iconflict_cmp);
     return true;
 }
 
 static void report_identity_free(ReportIdentity *s) {
     free(s->claims);
     free(s->conflicts);
+    free(s->iconflicts);
+    free(s->entries);
     memset(s, 0, sizeof *s);
 }
 
@@ -420,7 +513,7 @@ static bool report_registrations(FILE *f) {
 
 static void report_conflicts(FILE *f) {
     static const char *const names[] = {"", "replace_multiple", "replace_detour", "short_circuit",
-                                        "patch_bytes", "hook_write", "content_claim"};
+                                        "patch_bytes", "hook_write", "content_claim", "identity"};
     pthread_mutex_lock(&conflict_mu);
     int n = H->nconflicts;
     pthread_mutex_unlock(&conflict_mu);
@@ -428,22 +521,52 @@ static void report_conflicts(FILE *f) {
     for (int i = 0; i < n; ++i) {
         pthread_mutex_lock(&conflict_mu);
         const RmConflict *c = H->conflicts[i];
+        if (!c) { pthread_mutex_unlock(&conflict_mu); continue; }
+        int active = c->active, kind = c->kind, slot = c->slot, nowners = c->nowner_ids;
+        uint32_t addr = c->addr;
         uint64_t count = c->occurrences;
+        const char *ep = c->earlier ? c->earlier->id : NULL, *lp = c->later ? c->later->id : NULL;
+        char earlier[64] = "", owner[64] = "", owners[4][64], key[RM_IDENTITY_KEY_MAX + 1] = "";
+        int has_earlier = 0, has_owner = 0;
+        if (ep) { snprintf(earlier, sizeof earlier, "%s", ep); has_earlier = 1; }
+        if (lp) { snprintf(owner, sizeof owner, "%s", lp); has_owner = 1; }
+        for (int j = 0; j < nowners && j < 4; ++j) snprintf(owners[j], sizeof owners[0], "%s", c->owner_ids[j]);
+        snprintf(key, sizeof key, "%s", c->identity_key);
         pthread_mutex_unlock(&conflict_mu);
-        if (!c->active) continue;
-        fprintf(f, "%s\n{\"kind\":\"%s\"", comma ? "," : "", names[c->kind]);
-        comma = true;
-        if (c->earlier) fprintf(f, ",\"earlier\":\"%s\"", report_token(c->earlier->id));
-        if (c->later) fprintf(f, ",\"owner\":\"%s\"", report_token(c->later->id));
-        if (c->kind == RM_CONFLICT_CONTENT_CLAIM)
-            fprintf(f, ",\"type\":\"%s\",\"id\":%u", kind_name_of_claim(c->slot), c->addr);
-        else {
-            fputc(',', f);
-            report_location(f, c->addr, 1);
+        if (!active) continue;
+        // Reserved content claims and identity conflicts carry owner names (mapping owners may not be loaded) and
+        // the mapping/requested key; first owner = existing/reserved side, last owner = acting mod.
+        if ((kind == RM_CONFLICT_IDENTITY || (kind == RM_CONFLICT_CONTENT_CLAIM && nowners > 0)) && nowners > 0) {
+            snprintf(earlier, sizeof earlier, "%s", owners[0]);
+            snprintf(owner, sizeof owner, "%s", owners[nowners - 1]);
+            has_earlier = has_owner = 1;
         }
-        if (c->kind == RM_CONFLICT_HOOK_WRITE)
-            fprintf(f, ",\"slot\":\"%s\",\"occurrences\":%llu", call_slot_name(c->slot), (unsigned long long)count);
-        if (c->kind == RM_CONFLICT_SHORT_CIRCUIT) fprintf(f, ",\"handle\":%d", c->slot);
+        fprintf(f, "%s\n{\"kind\":\"%s\"", comma ? "," : "", names[kind]);
+        comma = true;
+        if (has_earlier) fprintf(f, ",\"earlier\":\"%s\"", report_token(earlier));
+        if (has_owner) fprintf(f, ",\"owner\":\"%s\"", report_token(owner));
+        if (kind == RM_CONFLICT_CONTENT_CLAIM) {
+            fprintf(f, ",\"type\":\"%s\",\"id\":%u", kind_name_of_claim(slot), addr);
+            if (nowners > 0 && key[0]) {
+                fputs(",\"reserved\":true,\"key\":", f);
+                report_json_string(f, key);
+            }
+        } else if (kind == RM_CONFLICT_IDENTITY) {
+            fprintf(f, ",\"type\":\"%s\",\"id\":%u,\"class\":\"identity\",\"key\":", kind_name_of_claim(slot), addr);
+            report_json_string(f, key);
+            fputs(",\"owners\":[", f);
+            for (int j = 0; j < nowners && j < 4; ++j) {
+                if (j) fputc(',', f);
+                fprintf(f, "\"%s\"", report_token(owners[j]));
+            }
+            fputc(']', f);
+        } else {
+            fputc(',', f);
+            report_location(f, addr, 1);
+        }
+        if (kind == RM_CONFLICT_HOOK_WRITE)
+            fprintf(f, ",\"slot\":\"%s\",\"occurrences\":%llu", call_slot_name(slot), (unsigned long long)count);
+        if (kind == RM_CONFLICT_SHORT_CIRCUIT) fprintf(f, ",\"handle\":%d", slot);
         fputc('}', f);
     }
 }
@@ -511,38 +634,158 @@ static bool report_hook_order(FILE *f) {
     return true;
 }
 
-// Schema 2 identity subset: logical keys, mapping files and mapping_version are not implemented yet
-// (B1.2b). Report live claims honestly as unkeyed, mapping_version 0, empty digest and no fabricated keys;
-// only numeric content-claim conflicts exist today. `unresolved` stays empty until orphan/mapping support.
+// Report view of mapping entries + unkeyed claims. Mapping rows use the stored `owner` and the effective status:
+// stored active -> active when the owner is loaded, disabled when the owner is known but disabled for this boot,
+// otherwise orphan; stored disabled/orphan are kept verbatim (no boot-time rewrite of mapping.json).
+static const char *report_identity_effective_status(const RmIdentityEntry *e) {
+    if (e->status != RM_IDENTITY_STATUS_ACTIVE) return identity_status_name(e->status);
+    for (int i = 0; i < H->nmods; ++i) {
+        const RmMod *m = H->mods[i];
+        if (m && m->active && !strcmp(m->id, e->owner)) return "active";
+    }
+    for (int i = 0; i < H->nknown; ++i) {
+        const RmKnown *k = H->known[i];
+        if (k && !strcmp(k->id, e->owner)) return !k->boot_enabled ? "disabled" : "orphan";
+    }
+    return "orphan";
+}
+
+typedef struct {
+    int mapped;
+    uint8_t kind;
+    uint32_t id;
+    char owner[64];
+    const RmIdentityEntry *entry;
+    const ReportClaimRow *claim;
+} ReportIdentityRow;
+
+// An active claim is covered by the mapping when its (kind,id) is an entry's primary id or legacy id (same kind);
+// covered claims are represented by the mapping row instead of an unkeyed row.
+static int report_identity_claim_covered(const ReportIdentity *id, uint8_t kind, uint32_t cid) {
+    for (size_t i = 0; i < id->nentries; ++i) {
+        const RmIdentityEntry *e = &id->entries[i];
+        if (e->kind != kind) continue;
+        if (e->id == cid) return 1;
+        for (int j = 0; j < e->nlegacy; ++j)
+            if (e->legacy_ids[j] == cid) return 1;
+    }
+    return 0;
+}
+
+static int report_identity_row_cmp(const void *a, const void *b) {
+    const ReportIdentityRow *x = a, *y = b;
+    int c = strcmp(kind_name_of_claim(x->kind), kind_name_of_claim(y->kind));
+    if (c) return c;
+    if (x->id != y->id) return x->id < y->id ? -1 : 1;
+    c = strcmp(x->owner, y->owner);
+    if (c) return c;
+    return x->mapped == y->mapped ? 0 : x->mapped ? -1 : 1;
+}
+
+// Schema 2 identity (B1.2b): mapping version/digest/implemented, mapped entries + uncovered unkeyed claims, numeric
+// content-claim conflicts followed by logical-key identity conflicts, unresolved: []. When the mapping is
+// unavailable, implement false / version 0 / digest "" / unkeyed entries only / numeric conflicts only.
+// Top-level `claims` and `resources.claims` remain live-claim counts (mapping entries with no live claim are not
+// claims); `modules[].identity.claims` is unchanged.
 static void report_identity(FILE *f, const ReportIdentity *id) {
-    fputs(",\n\"identity\":{\"mapping_version\":0,\"digest\":\"\",\"implemented\":false,\n\"entries\":[", f);
+    fputs(",\n\"identity\":{", f);
+    if (id->mapping_ok) {
+        fprintf(f, "\"mapping_version\":%lld,\"digest\":", (long long)id->mapping_version);
+        report_json_string(f, id->digest);
+        fputs(",\"implemented\":true", f);
+    } else {
+        fputs("\"mapping_version\":0,\"digest\":\"\",\"implemented\":false", f);
+    }
+    size_t maxrows = id->nentries + id->nclaims;
+    ReportIdentityRow *rows = maxrows ? calloc(maxrows, sizeof *rows) : NULL;
+    if (maxrows && !rows) {
+        fputs(",\n\"entries\":[],\n\"conflicts\":[],\n\"unresolved\":[]}", f);
+        return;
+    }
+    size_t nrows = 0;
+    if (id->mapping_ok) {
+        for (size_t i = 0; i < id->nentries; ++i) {
+            const RmIdentityEntry *e = &id->entries[i];
+            rows[nrows].mapped = 1;
+            rows[nrows].kind = e->kind;
+            rows[nrows].id = e->id;
+            snprintf(rows[nrows].owner, sizeof rows[nrows].owner, "%s", e->owner);
+            rows[nrows].entry = e;
+            nrows++;
+        }
+    }
     for (size_t i = 0; i < id->nclaims; ++i) {
         const ReportClaimRow *c = &id->claims[i];
-        fprintf(f, "%s\n{\"owner\":", i ? "," : "");
-        report_json_string(f, report_token(c->owner ? c->owner->id : ""));
+        if (id->mapping_ok && report_identity_claim_covered(id, c->kind, c->id)) continue;
+        rows[nrows].mapped = 0;
+        rows[nrows].kind = c->kind;
+        rows[nrows].id = c->id;
+        snprintf(rows[nrows].owner, sizeof rows[nrows].owner, "%s", c->owner ? c->owner->id : "");
+        rows[nrows].claim = c;
+        nrows++;
+    }
+    if (nrows > 1) qsort(rows, nrows, sizeof *rows, report_identity_row_cmp);
+    fputs(",\n\"entries\":[", f);
+    for (size_t i = 0; i < nrows; ++i) {
+        const ReportIdentityRow *r = &rows[i];
+        fputs(i ? ",\n" : "\n", f);
+        fputs("{\"owner\":", f);
+        report_json_string(f, report_token(r->owner));
         fputs(",\"kind\":", f);
-        report_json_string(f, kind_name_of_claim(c->kind));
-        fprintf(f, ",\"id\":%u,\"key\":null,\"status\":\"unkeyed\"}", (unsigned)c->id);
+        report_json_string(f, kind_name_of_claim(r->kind));
+        fprintf(f, ",\"id\":%u", (unsigned)r->id);
+        if (r->mapped) {
+            const RmIdentityEntry *e = r->entry;
+            fputs(",\"key\":", f);
+            report_json_string(f, e->key);
+            fputs(",\"status\":", f);
+            report_json_string(f, report_identity_effective_status(e));
+            fputs(",\"aliases\":[", f);
+            for (int j = 0; j < e->naliases; ++j) {
+                if (j) fputc(',', f);
+                report_json_string(f, e->aliases[j]);
+            }
+            fputs("],\"legacy_ids\":[", f);
+            for (int j = 0; j < e->nlegacy; ++j) fprintf(f, "%s%u", j ? "," : "", (unsigned)e->legacy_ids[j]);
+            fputs("],\"content_hash\":", f);
+            report_json_string(f, e->content_hash);
+            fputc('}', f);
+        } else {
+            fputs(",\"key\":null,\"status\":\"unkeyed\"}", f);
+        }
     }
     fputs("],\n\"conflicts\":[", f);
+    bool comma = false;
     for (size_t i = 0; i < id->nconflicts; ++i) {
         const ReportClaimConflict *c = &id->conflicts[i];
-        fputs(i ? ",\n" : "\n", f);
+        fputs(comma ? ",\n" : "\n", f);
+        comma = true;
         fputs("{\"class\":\"numeric\",\"kind\":", f);
         report_json_string(f, kind_name_of_claim(c->slot));
         fprintf(f, ",\"id\":%u,\"owners\":[", (unsigned)c->id);
-        bool comma = false;
-        if (c->earlier) {
-            report_json_string(f, report_token(c->earlier->id));
-            comma = true;
+        for (int j = 0; j < c->nowners; ++j) {
+            if (j) fputc(',', f);
+            report_json_string(f, report_token(c->owners[j]));
         }
-        if (c->later) {
-            if (comma) fputc(',', f);
-            report_json_string(f, report_token(c->later->id));
+        fputs("]}", f);
+    }
+    for (size_t i = 0; i < id->niconflicts; ++i) {
+        const ReportIdentityConflict *c = &id->iconflicts[i];
+        fputs(comma ? ",\n" : "\n", f);
+        comma = true;
+        fputs("{\"class\":\"identity\",\"kind\":", f);
+        report_json_string(f, kind_name_of_claim(c->kind));
+        fprintf(f, ",\"id\":%u,\"key\":", (unsigned)c->id);
+        report_json_string(f, c->key);
+        fputs(",\"owners\":[", f);
+        for (int j = 0; j < c->nowners; ++j) {
+            if (j) fputc(',', f);
+            report_json_string(f, report_token(c->owners[j]));
         }
         fputs("]}", f);
     }
     fputs("],\n\"unresolved\":[]}", f);
+    free(rows);
 }
 
 // Static subset of host resources: counts of live registrations/claims/instances/stage hooks/guest arena spans

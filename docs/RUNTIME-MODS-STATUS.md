@@ -119,7 +119,7 @@
 
 ## V18 B4-min 最小握手核心（2026-12-31，纯协议库 + 离线测试；未接线，门禁未达成）
 
-**范围/口径**：issue [#85](https://github.com/MHRelink/MHGUXX-Relink/issues/85) 的 **B4-min 前置门禁**中**纯协议与离线判定部分**——冻结 wire format（core v1）、`HELLO`/`QUERY`/`ANSWER` 编解码、离线依赖判定与聚合、peer/pending/ANSWER 缓存状态机、限速/自过滤/开关解析与诊断摘要；分支 `feat/abi-v18-b4min-core`（基于 `origin/master` `5cbe6218`，含 B1.1 + B1.2 报告 schema 2 + U28a）。**仅离线验证（Linux 无头/CI）**；**未接入** LDN/UDP/vsock、游戏线程、F1/UX；`compatibility.json` 的 `handshake` 仍为 `null`；不改 ABI（v18 1016 B）/导出（仍 **69**）/claim/identity/`runtime_mod.c`/`runtime_mod_report.inc`；不改 `ldn.c`/`vsock.c`/`hitsync.c`；核心不写文件、不读环境变量（由调用方传字符串）、无堆分配、无全局可变状态。**B4-min 门禁未达成，B2 格式 v2 仍不得启用。** 设计/冻结口径见 [HANDSHAKE](RUNTIME-MODS-ABI-V18-HANDSHAKE.md) §3.3/§4.1/§5.3/§7/§8.1；证据 [`evidence/2026-12-31-abi-v18-b4min-core.md`](evidence/2026-12-31-abi-v18-b4min-core.md)。
+**范围/口径**：issue [#85](https://github.com/MHRelink/MHGUXX-Relink/issues/85) 的 **B4-min 前置门禁**中**纯协议与离线判定部分**——冻结 wire format（core v1）、`HELLO`/`QUERY`/`ANSWER` 编解码、离线依赖判定与聚合、peer/pending/ANSWER 缓存状态机、限速/自过滤/开关解析与诊断摘要；PR #91 已合入（基于 `origin/master` `5cbe6218`，含 B1.1 + B1.2 报告 schema 2 + U28a）。**仅离线验证（Linux 无头/CI）**；**未接入** LDN/UDP/vsock、游戏线程、F1/UX；`compatibility.json` 的 `handshake` 仍为 `null`；不改 ABI（v18 1016 B）/导出（仍 **69**）/claim/identity/`runtime_mod.c`/`runtime_mod_report.inc`；不改 `ldn.c`/`vsock.c`/`hitsync.c`；核心不写文件、不读环境变量（由调用方传字符串）、无堆分配、无全局可变状态。**B4-min 门禁未达成，B2 格式 v2 仍不得启用。** 设计/冻结口径见 [HANDSHAKE](RUNTIME-MODS-ABI-V18-HANDSHAKE.md) §3.3/§4.1/§5.3/§7/§8.1；证据 [`evidence/2026-12-31-abi-v18-b4min-core.md`](evidence/2026-12-31-abi-v18-b4min-core.md)。
 
 **交付**：
 
@@ -150,6 +150,39 @@
 - **依赖未实现**：B1.2b 身份映射（`mapping.json`/`mapping_version`/`digest`/`content_hash`/owner/legacy_ids；核心只消费调用方传入）；B2 格式 v2（WID3/新 `mAttr`/存档 v4/WPN10/u16 图标槽）；effects owner 计数/回滚。
 - **门禁**：HANDSHAKE §1 五条门禁中仅第 1 条部分完成；**B4-min 门禁未达成，B2 格式 v2 仍不得启用**；不宣称已实机/可联机/稳定。
 - **平台**：仅 Linux 无头；Windows/Android/OHOS 未编译未运行；GitHub Actions 当前禁用，无远端 checks。
+
+## Native ABI V18 B1.2b：身份映射（逻辑键 / `mapping.json` / 预留 / 逻辑键冲突 / 报告 `identity`）（2026-12-31，PR #92 已合入）
+
+**范围**：issue [#85](https://github.com/MHRelink/MHGUXX-Relink/issues/85) 的**内容身份规则**落地（B1.2b）：逻辑键声明（现有 `content_meta` 可选 `logical_key`/`aliases`/字符串 `id`、`content_hash`）、`<runtime_mods>/.identity/mapping.json`（`schema:1`/`mapping_version`/`digest`/entries）、全部映射 `id`+`legacy_ids` 预留、逻辑键冲突（`RM_CONFLICT_IDENTITY`）、报告 schema 2 `identity` 完整视图与顶层 identity/预留冲突行。**不改公共 ABI/API/导出**（仍 v18 1016 B、v17 992 B、69 导出）、不改 `mhgu.lua`/guest 表/存档/网络/U28a 宽度。**未做**：effects owner 计数/回滚、`legacy_ids` 自动创建/迁移、孤儿清理/`unresolved`、F1 身份/映射展示、跨端映射合并、B4-min 握手、B2 格式 v2。依据：[IDENTITY](RUNTIME-MODS-ABI-V18-IDENTITY.md) §2/§4/§7、[RFC](RUNTIME-MODS-ABI-V18-RFC.md) B1.2b、[COMPAT](RUNTIME-MODS-COMPAT.md)、[证据](evidence/2026-12-31-abi-v18-b12-identity.md)。
+
+**交付**：
+
+- **声明/校验**：`content_meta` 顶层可选 `"logical_key":"<local>"`（`[A-Za-z0-9._:-]{1,64}`）→ 完整键 `<owner>/<kind>/<local>`（owner=实际 `RmMod.id`，kind=规范名，≤128 B）；`aliases` + 非数字字符串 `id` 去重/排序/≤8/1..128 B；`content_hash` = 原始 meta 字节 SHA-256 前 16 B；声明错误 `identity: ...` 且不改 meta/映射；**无 key → unkeyed**（非 JSON/私有 meta、`mhgu`/数字/字符串 `id` 均不建键/文件）。
+- **映射文件**：`<runtime_mods>/.identity/mapping.json`（隐藏目录；首个成功 keyed 绑定才创建）；紧凑单行+行尾 `
+`、固定字段顺序 `schema,mapping_version,digest,entries`（entry：`owner,kind,key,id,legacy_ids,aliases,status,content_hash`）、entries 按 `(kind,id)`/数组排序；`digest`=entries 数组规范字节 SHA-256 前 16 B（空 `[]`=`sha256:4f53cda18c2baa0c0354bb5f9a3ecbe5`）；`mapping_version` 每次持久变更 +1（新建/aliases+hash 更新）；`mkdir .identity` + `.tmp` + rename；保存失败回滚内存/版本并保留旧文件（`identity: mapping save failed: ...`）。
+- **加载**：`runtime_mods_init` 在 mods 前加载；文件缺失=空映射可用（version 0、digest of `[]`、不建文件）；严格校验 schema/字段/owner/kind/id 范围/key 格式/唯一 `(kind,id)`/唯一 key/预留 ID 唯一/aliases/legacy/status/`content_hash` 格式并重算 digest；**任何失败：不改写文件、unavailable、日志 `[rm] identity: mapping unavailable: ...`**；keyed meta 报 `identity: mapping unavailable: ...`，unkeyed 照常；报告 `implemented:false`/version 0/digest `""`/仅 unkeyed entries/numeric 冲突。
+- **预留**：所有映射 entry（任意 status）`id`+`legacy_ids` 按 kind 预留。显式 claim（`rm_host_content_claim`/native 显式 ID）先范围/活动 claim 检查，再预留检查：他人预留 → 拒绝（错误含 `reserved`/`mapping`/`owner`/`key` + `RM_CONFLICT_CONTENT_CLAIM`；报告数字冲突 owners `[mapping-owner,requester]`、顶层行 `reserved:true,key`）；同 owner 允许。`rm_host_content_claim_auto`/`rm_host_content_alloc` 跳过全部预留（含同 owner）。
+- **绑定**（仅 `rm_host_content_meta_set`；成功后才替换 `c->json`）：同 entry（owner+key+id）幂等，别名/摘要变化则更新并 `version++`；`(kind,id)` 已映射不同 owner/key、同 key 不同 id、或 `(kind,id)` 为其它 entry 的 `legacy_ids` → `identity conflict: ...` + `RM_CONFLICT_IDENTITY`（枚举 7；不改映射/meta）；否则新建 `status:"active", legacy_ids:[]`（保存失败回滚）。无 key 且同 owner 已有 entry：保留 key/status，按新 meta 更新 `content_hash`/aliases（非 JSON/非法别名声明保留旧别名）；无 entry 走旧 unkeyed 行为；同 owner claim+无 key 在首次 keyed 绑定前不建映射。`legacy_ids` 不自动创建；disabled/orphan 仅预置/加载；启动不回写文件。
+- **报告**（`runtime/runtime_mod_report.inc`，schema 2 内、不升 schema）：`identity` = `mapping_version`/`digest`/`implemented`（空映射 true；unavailable false+降级）/`entries`（映射 entry 含无 claim 项 + 未被 `id`/`legacy_ids` 覆盖的活动 unkeyed claim；有效状态：存 active→owner 已加载 `active`、已知禁用 `disabled`、否则 `orphan`；存 disabled/orphan 原样；按规范 kind→id→owner 排序）/`conflicts`（numeric 后 identity；预留 owners 两方；identity `{class:"identity",kind,id,key,owners}`）/`unresolved:[]`；顶层 `conflicts` 保留旧行并追加 `kind:"identity"` 行与预留 `content_claim` 的 `reserved`/`key`；`resources.claims` 仍是活动 claim 数（映射 entry 可多于 claim）。`RmConflict` 增 `owner_ids`/`identity_key`（owner 名脱离 `RmMod*`，未加载 owner 仍可报告）与 `detail[320]`。
+- **代码/构建**：新增 `runtime/runtime_mod_identity.h`、`runtime/runtime_mod_identity.inc`；改 `runtime/runtime_mod.c`（`identity_load` in init、shutdown 释放、claim/alloc/auto 预留、meta 绑定、冲突归因）、`runtime/runtime_mod_report.inc`（快照/`report_identity`/`report_conflicts`）、`runtime/runtime_mod.h`（`RM_CONFLICT_IDENTITY=7`）、`Makefile`（`runtime_mod.o` 依赖；`test-runtime-mod`/`bench-runtime-mod` 链接 `$(O)/updater/sha256.o`，真实构建已有）。
+- **测试**：`tests/test_runtime_mod.c::test_identity_mapping`（A–J 10 组、约 25 子场景、**228 断言**）：keyed 绑定/文件精确字节/独立 SHA-256 重算 digest+content_hash/报告 mapped 行；重启幂等（版本/文件不变）；aliases+hash 更新；unkeyed 后继更新（含私有 meta 保留旧别名、合法 JSON 清空 aliases）；无 key（数字/字符串 id）不建文件、先 unkeyed 后 keyed；aliases 去重/排序/数字字符串 id 非别名；非法声明全拒绝；预留（他人显式/同 owner/legacy/auto 跳过含自己/`content_claim_auto` native 自动分配跳过）；预置 disabled/orphan（已知禁用/未知/存储 disabled/orphan 有效状态、无启动回写）；三类逻辑键冲突（映射/meta 不变、报告 identity 行与顶层行/计数）；unavailable（损坏 JSON/digest 不符/重复 `(kind,id)`/重复 key，文件不变、unkeyed 可用、keyed 失败、numeric 冲突仍报）；保存失败创建/更新回滚与重试。`test_compat_report`/`test_compat_report_schema2` 更新为 `implemented:true`+空映射 `[]` digest。既有 2942 断言全部保持通过。
+
+**本机验证（Linux 无头，`O=obj`，`TMPDIR=$PWD/.work/tmp`；精确输出/样本见 [`evidence/2026-12-31-abi-v18-b12-identity.md`](evidence/2026-12-31-abi-v18-b12-identity.md)）**：
+
+| 检查 | 结果 |
+| --- | --- |
+| `make test-runtime-mod`（LuaJIT / Lua54） | 通过：各 **3170 checks, 0 failures**（B1.2 报告基线 2942，**+228**）；`test_identity_mapping` 全过；`0x0006 content32.catalog: supported=1 version=1 flags=0` |
+| `make leak-runtime-mod`（valgrind） | 通过：正常 **3170/0**；skip-WASM（`RM_TEST_SKIP_WASM=1`）**2726 checks/0 failures**；`ERROR SUMMARY: 0 errors from 0 contexts`；`definitely/indirectly/possibly lost: 0 bytes`；`still reachable: 3,845 bytes in 8 blocks`（与基线相同）。映射加载/保存/回滚/解析/报告快照无泄漏 |
+| `make ci` | 通过（`CI_EXIT=0`，`.work/ci.log`）：native-abi v18、layering、license-bundle、docs-links、audio-pack、rmod-sdk、effects、xianjue-fx、sdk-helpers、`test-runtime-mod` LuaJIT+Lua54 各 3170/0、mod-shaders、touch-buttons、settings-locale、roomkind。**GitHub Actions 当前禁用（非远端 CI）；Windows CI 未跑** |
+| `python3 tools/check_docs_links.py` | 通过：`docs-links: 122 files, 0 broken`（新增证据 +1；B1.2 报告基线 120） |
+| `git diff --check` | 通过（无输出） |
+
+**诚实边界（未做/未验证）**：
+
+- **仅离线**：真实游戏、Windows x64、Android/Android ARM64、OHOS、联机双实例/旧外部插件、Effects 启用版对照未实机/未跑；GitHub Actions 禁用，非远端 CI。
+- **未实现**：effects owner 计数/回滚（`resources.effects_owners` 恒 `[]`）、映射迁移/`legacy_ids` 自动创建或换号工具、孤儿清理与 `unresolved` 引用解析（恒 `[]`）、F1 身份/映射展示、`identity.mapped`、跨端映射合并/同步、per-mod 版本、多存档目录隔离、映射备份/恢复工具、B4-min 握手（`handshake:null`）、B2 `formats`/格式 v2、U28b/U29。
+- **语义边界**：`content_hash` 只覆盖 `content_meta` 原始字节（不含资源/定义文件/mod 版本）；`mapping_version` 全局单版本；`legacy_ids`/`status` 只来自预置/加载，B1.2b 不自动写；报告有效状态按加载情况计算、不改写文件；未映射内容的数字 ID 首次归属仍受加载顺序/first-claim-wins/自动分配影响；`.identity` 单进程写，无 fsync/掉电/并发启动保证；映射损坏/越界/上限等校验分支仅 I1–I4 有独立用例，其余由代码路径与审核覆盖。
+- **旧行为保持**：无 `logical_key` 的旧/私有/`mhgu` meta 行为不变（unkeyed，不建文件）；v17/v13、ABI、导出、U28a 宽度、guest/存档/网络未动。
 
 ## 联机任务队员快照
 

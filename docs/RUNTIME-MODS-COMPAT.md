@@ -4,7 +4,7 @@
 
 每次手动导出会替换上一次报告。若要比较两种加载顺序，先另存第一份，再重启并导出第二份。写入或替换失败时保留上次成功的文件，请确认界面出现“报告已保存”。如果上次异常退出遗留了 `compatibility.json.tmp`，请退出后先移走它。
 
-当前导出 **schema 2**（2026-12-31，V18 B1.2 报告部分）。schema 2 是**加法扩展**：`format` 仍为 `mhguxx-rm-compat`，schema 1 的全部键（`launcher`、`platform`、`game`、`api`、`native_abi`、`hook_stats`、`modules`、`registrations`、`claims`、`conflicts`）保留原名、原顺序与原语义；新增 `host`、`modules[]` 扩展字段、`hook_order`、`identity`、`resources`、`formats`、`handshake`。**schema 只在破坏性变更时递增**；新增可选字段保持 2。只按 schema 1 读取的旧消费者应继续忽略未知键，并接受 `schema` 为 `2`（按 `format` 与 `schema >= 1` 判断，或按 `schema` 精确匹配时放宽到 `>= 2`）。字段/范围/限制见下表与 [证据 2026-12-31-abi-v18-b12-report.md](evidence/2026-12-31-abi-v18-b12-report.md)。
+当前导出 **schema 2**（2026-12-31，V18 B1.2 报告部分 + B1.2b 身份映射）。schema 2 是**加法扩展**：`format` 仍为 `mhguxx-rm-compat`，schema 1 的全部键（`launcher`、`platform`、`game`、`api`、`native_abi`、`hook_stats`、`modules`、`registrations`、`claims`、`conflicts`）保留原名、原顺序与原语义；新增 `host`、`modules[]` 扩展字段、`hook_order`、`identity`、`resources`、`formats`、`handshake`。**schema 只在破坏性变更时递增**；新增可选字段保持 2。只按 schema 1 读取的旧消费者应继续忽略未知键，并接受 `schema` 为 `2`（按 `format` 与 `schema >= 1` 判断，或按 `schema` 精确匹配时放宽到 `>= 2`）。B1.2b 在 schema 2 内补全 `identity`（映射/逻辑键/冲突）并在顶层 `conflicts` 追加 `identity`/预留行，不升 schema。字段/范围/限制见下表与 [B1.2 报告证据](evidence/2026-12-31-abi-v18-b12-report.md)、[B1.2b 身份映射证据](evidence/2026-12-31-abi-v18-b12-identity.md)。
 
 The **Export compatibility report** action in the F1 Runtime Mods diagnostics view writes a local UTF-8 JSON file. It never uploads anything. Only an explicit export writes a file. It includes installed mod IDs and versions, including disabled ones. Review these before sharing. It omits absolute paths, logs, free-form error strings, configuration values, save data, raw addresses, register values, patch bytes, network data and resource contents.
 
@@ -20,9 +20,9 @@ Report markers: `"format": "mhguxx-rm-compat"`, `"schema": 2`. Top-level keys in
 | `modules` | v1 + additive fields | One row per discovered ID (including disabled/failed). Existing fields keep schema-1 meaning; new fields are appended after the v1 fields (and after the v1 `content` block when present). |
 | `registrations` | unchanged from 1 | Active function hooks, instruction hooks and patches; see “Schema 1 fields”. |
 | `claims` | unchanged from 1 | Live SDK reservations `{owner, type, id}`. |
-| `conflicts` | unchanged from 1 | Session conflict observations, including `content_claim` rows. |
+| `conflicts` | v1 rows preserved; additive identity/reserved rows | Session conflict observations: existing kinds (`replace_multiple`/`replace_detour`/`short_circuit`/`patch_bytes`/`hook_write`/`content_claim`) keep schema-1 shape. `content_claim` rows caused by a mapping reservation add `"reserved":true,"key":"<key>"` and take `earlier`/`owner` from stored owner names (so a disabled/uninstalled mapping owner is still shown). B1.2b adds `kind:"identity"` rows: `{"kind":"identity","earlier":"<existing>","owner":"<acting>","type":"<kind>","id":N,"class":"identity","key":"<requested-key>","owners":[...]}` (see below). |
 | `hook_order` | new in 2 | Ordered active observable registrations; see below. |
-| `identity` | new in 2 | Honest unkeyed subset: live claims plus numeric content-claim conflicts; logical keys/mapping not implemented yet. |
+| `identity` | new in 2; completed by B1.2b | Mapping version/digest/implemented, mapped entries + uncovered unkeyed claims, numeric + identity conflicts, `unresolved: []`. See “`identity`” below. |
 | `resources` | new in 2 | Static subset of host resources; empty arrays where the host does not expose owners/sockets yet. |
 | `formats` | new in 2 | Static current format facts only (`content`, `wid`); not a format-v2 capability signal. |
 | `handshake` | new in 2 | `null`: B4-min handshake is not implemented. |
@@ -41,7 +41,7 @@ Report markers: `"format": "mhguxx-rm-compat"`, `"schema": 2`. Top-level keys in
 | `effects` | `true` when this host exports `rm_native_effects_v1` (Windows `EFFEKSEER=1` enabled build); ordinary/Linux builds report `false`. Only says the export exists, not that effect resources are ready. |
 | `capabilities` | Six rows for IDs `0x0001..0x0006` in order, each `{id, supported, version, flags}`, produced by the same capability lookup as the SDK queries (`0x0001` lifecycle 1/1/0; `0x0002` environment 1/1/0; `0x0003` content32 0/0/0; `0x0004` icon16 0/0/0; `0x0005` render.effects dynamic; `0x0006` content32.catalog dynamic). |
 
-`0x0006` is **not hardcoded** in the report: it mirrors the host capability lookup. On this branch it is `0/0/0`; if U28a later answers `1/1` for `0x0006`, the report follows automatically without edits. `effects` and the `0x0005` row are consistent (both derive from the same `rm_native_effects_v1` availability check).
+`0x0006` is **not hardcoded** in the report: it mirrors the host capability lookup. With U28a merged it is `1/1/0` (`0x0003` content32 and `0x0004` icon16 remain `0/0/0` until U28b/U29). `effects` and the `0x0005` row are consistent (both derive from the same `rm_native_effects_v1` availability check).
 
 ### `modules[]` extension fields
 
@@ -56,7 +56,7 @@ The v1 row prefix is unchanged: `id`, `version`, `kind`, `state`, `batch`; loade
 | `reason` | Optional, only for a failure/result; a short validated code, never free-form text: `missing_capabilities` (failed load with an unsatisfied required capability), `load_failed` (failed manifest, dependency/plan failure, init failure or any other failed load), `content_rejected` (final content batch rejected), `content_unavailable` (content adapter unavailable). Note `state` keeps schema-1 semantics: a content-rejected mod remains `"loaded"` with `batch: "rejected"` and `reason: "content_rejected"`. Detailed error text stays in logs/F1 and is never exported. |
 | `identity` | `{claims}`: number of live content claims currently owned by this loaded mod (0 for failed/disabled/without claims). |
 
-`kind` and `version` already existed in schema 1. Dependency lists, `error`, `rolled_back` and `identity.mapped` from the design proposal are **not** emitted yet (no stable machine-readable dependency result / key mapping exists in this host); consumers must tolerate their absence.
+`kind` and `version` already existed in schema 1. Dependency lists, `error`, `rolled_back` and `identity.mapped` from the design proposal are **not** emitted yet; consumers must tolerate their absence. Logical-key mapping is exposed at top-level `identity` (B1.2b), not as a per-module `identity.mapped` summary.
 
 ### `hook_order`
 
@@ -74,16 +74,41 @@ Ordered observable registrations: currently active function hooks, instruction h
 
 ### `identity`
 
-Schema 2 exposes **only what the host really knows today**. Logical keys, `mapping.json`, `content_hash`, `mapping_version`, `reserved`/`orphan` ownership and logical-key conflicts are **not implemented yet** (B1.2b; see [RUNTIME-MODS-ABI-V18-IDENTITY.md](RUNTIME-MODS-ABI-V18-IDENTITY.md)); the report never fabricates keys or digests.
+B1.2b (2026-12-31) completes `identity` with the host's real mapping store (`<runtime_mods>/.identity/mapping.json`). The contract is in [IDENTITY](RUNTIME-MODS-ABI-V18-IDENTITY.md) §2/§4 and API §5.3.3; the report never fabricates keys, digests or hashes. Mapping/claims are loaded before mods; a stale or tampered mapping is not rewritten.
 
 | Field | Current value/meaning |
 | --- | --- |
-| `mapping_version` | `0` (no mapping store yet). |
-| `digest` | `""` (no mapping digest; not a hash of `entries`). |
-| `implemented` | `false` until the mapping layer lands. |
-| `entries` | One row per live claim (same set as top-level `claims`), sorted by `kind`, then `id`, then `owner`: `{owner, kind, id, key: null, status: "unkeyed"}`. `kind` is the canonical content kind (`item`, `custom`, `weapon_piece`, ...). Claims of failed/rolled-back mods are released and absent. |
-| `conflicts` | Content-claim conflicts only, `{class: "numeric", kind, id, owners: [earlier, later]}` where `owners` lists the first claimant and the acting mod from the recorded conflict; sorted by kind, id and owners. The same event also remains in top-level `conflicts` (`kind: "content_claim"`). Logical-key conflict classes are not emitted yet. |
-| `unresolved` | `[]` (no mapping/orphan support yet). |
+| `mapping_version` | Loaded mapping's version; `0` for an absent/empty mapping and when the mapping is unavailable. Incremented on every persisted change (new entry, aliases/content_hash update). |
+| `digest` | Mapping `digest`: `sha256:` + first 16 bytes of SHA-256 over the canonical compact entries array only (not over the whole file). Empty mapping → `sha256:4f53cda18c2baa0c0354bb5f9a3ecbe5`; unavailable → `""`. Compare digests/entries across ends, not version numbers alone. |
+| `implemented` | `true` when the mapping layer loaded successfully — including an absent file (empty mapping, version 0, digest of `[]`). `false` when the mapping file failed parsing/validation/digest; keyed `content_meta` then fails, unkeyed behavior continues, and `entries`/`conflicts` degrade to the unkeyed subset below. |
+| `entries` | Sorted by canonical `kind` name, then `id`, then `owner` (mapped rows before unkeyed for the same key): mapped entries — **including entries with no live claim** — `{owner, kind, id, key, status, aliases, legacy_ids, content_hash}` (field order as shown; `kind` canonical; `status` is the effective status: stored `active` → `active` when the owner is loaded, `disabled` when the owner is a known mod disabled for this boot, otherwise `orphan`; stored `disabled`/`orphan` are reported verbatim); plus active unkeyed claims not covered by the mapping `{owner, kind, id, key: null, status: "unkeyed"}`. A claim is covered when its `(kind,id)` is any mapping entry's `id` or `legacy_ids` (so a claim on a reserved legacy id is represented by the mapped row, not duplicated). Claims of failed/rolled-back mods are released and absent; an `orphan`/`disabled` entry can remain without a claim. `content_hash` is `"sha256:"` + first 16 bytes of SHA-256 over the raw `content_meta` JSON bytes (host meta only; not resources/definition files/mod version). |
+| `conflicts` | Numeric content-claim conflicts first (sorted by kind, id, owners), then logical-key conflicts (sorted by kind, id, key, owners). Numeric: `{class: "numeric", kind, id, owners: [...]}`; normal first-claim conflicts have `[earlier, later]`; mapping-reservation conflicts have `[mapping-owner, requester]` (the owner may not be loaded). Identity: `{class: "identity", kind, id, key, owners: [...]}` where `id` is the requested id, `key` is the requested logical key, and `owners` is deduplicated (existing mapping/legacy owner first, then acting mod; same-owner key/id mismatches list one owner). Each event also appears in top-level `conflicts` (see below); identity conflicts never change the mapping. |
+| `unresolved` | `[]` in B1.2b: `legacy_ids` are reserved and reported, but there is no reference resolution or orphan-cleanup tooling yet (B2). |
+
+Top-level `conflicts`:
+
+- Existing kinds keep their schema-1 shapes. A `content_claim` row for a mapping reservation adds `"reserved":true,"key":"<mapping-key>"` after `type`/`id`; its `earlier` is the mapping owner (from stored owner names, even if not loaded) and `owner` is the rejected mod.
+- B1.2b adds `kind:"identity"` rows: `{"kind":"identity","earlier":"<existing owner>","owner":"<acting mod>","type":"<kind>","id":<requested id>,"class":"identity","key":"<requested key>","owners":[...]}` (field order as shown). `identity.conflicts` holds the same event with `class`/`kind`/`id`/`key`/`owners`. `runtime_mods_conflicts_count(RM_CONFLICT_IDENTITY)` counts these rows too.
+
+When the mapping is unavailable (`implemented:false`), `mapping_version` is `0`, `digest` is `""`, `entries` lists only active unkeyed claims, and `conflicts` lists only numeric claim conflicts (including ordinary first-claim conflicts).
+
+Example (mapped entry + unkeyed claim + reserved numeric conflict + identity conflict):
+
+```json
+"identity": {
+  "mapping_version": 1, "digest": "sha256:…", "implemented": true,
+  "entries": [
+    {"owner": "seed-owner", "kind": "item", "id": 28672, "key": "seed-owner/item/scale", "status": "disabled",
+     "aliases": [], "legacy_ids": [28656], "content_hash": "sha256:…"},
+    {"owner": "ident-other", "kind": "item", "id": 28673, "key": null, "status": "unkeyed"}
+  ],
+  "conflicts": [
+    {"class": "numeric", "kind": "item", "id": 28672, "owners": ["seed-owner", "ident-other"]},
+    {"class": "identity", "kind": "item", "id": 29184, "key": "ident-a/item/new", "owners": ["ident-a"]}
+  ],
+  "unresolved": []
+}
+```
 
 ### `resources`
 
@@ -94,7 +119,7 @@ Static diagnostic subset; counts/identifiers only, never paths or payloads.
 | `effects_owners` | `[]` until the Windows effects-owner follow-up exposes owner tracking (CDD scenario; see §“限制与后续”). `host.effects` only says the export exists. |
 | `guest_blocks` | Number of guest arena spans currently held by the host (live plus reusable free spans, matching the guest-block term in `native_registration_count`); not a byte count. |
 | `ldn_sockets` | `[]`; the host net layer does not expose per-mod socket ownership to the report yet. |
-| `claims` | Live content-claim count (equals `identity.entries` length and top-level `claims` length at snapshot time). |
+| `claims` | Live content-claim count (equals top-level `claims` length at snapshot time). It no longer equals `identity.entries` length in general: mapping entries persist without a live claim and covered claims are not duplicated as unkeyed rows. |
 | `instances` | Live content instance count. |
 | `stage_hooks` | Active lifecycle stage hooks. Stage hooks are one-shot: hooks that already fired (`setup`/`ready`) are inactive and not counted; a still-pending `shutdown` hook is counted. |
 | `content_batches` | Pending content batches not yet drained (`SETUP` phase); `0` after drain (accepted or rejected batches are reflected in module `registration`). |
@@ -129,11 +154,13 @@ Start with `MHGU_RM_HOOK_STATS=1` to include existing function-hook `stats` wher
 
 ### 登记库使用
 
-使用支持 schema 2 的 [兼容登记工具](https://github.com/MHRelink/MHGUXX-Mod-Compatibility) 在本地比较版本差异。报告中的同址注册、实际写入冲突和登记库中的阻断规则有不同含义。手工登记的写入目标、配置条件和归属范围仍需作者确认。公开登记时只提交经过复核的元数据。`identity` 目前只有 unkeyed 数字 claim 与数字冲突，不能当作逻辑键/跨端身份依据；跨端身份比对要等 B1.2b 映射层。
+使用支持 schema 2 的 [兼容登记工具](https://github.com/MHRelink/MHGUXX-Mod-Compatibility) 在本地比较版本差异。报告中的同址注册、实际写入冲突和登记库中的阻断规则有不同含义。手工登记的写入目标、配置条件和归属范围仍需作者确认。公开登记时只提交经过复核的元数据。
+
+B1.2b 起 `identity` 的 `mapping_version`/`digest`/`entries[].key`/`status`/`aliases`/`legacy_ids`/`content_hash` 与 `conflicts` 可用于跨版本/跨端身份与内容一致性比对（`digest` 比较映射整体；`content_hash` 比较同一逻辑键的 meta；`status` 可见孤儿/禁用/冲突影响）。但 B1.2b **不做跨端合并或握手**：`content_hash` 只覆盖 `content_meta` 原始字节，不覆盖资源/定义文件/mod 版本；`unresolved` 恒为 `[]`；`legacy_ids` 只来自预置映射；两端映射不同步时报告只能暴露差异，不会自动修复。实际联机拦截/降级仍待 B4-min 握手（`handshake` 目前为 `null`）。
 
 ## 限制与后续
 
-- **身份映射未实现（B1.2b）**：`mapping_version` 固定 0、`digest` 空、`implemented` false、`key` 全为 null、`status` 全为 `unkeyed`、`unresolved` 空；没有逻辑键、`mapping.json`、`content_hash`、预留/孤儿/挂起状态，也没有逻辑键冲突类。加载顺序仍决定数字 ID 归属（first-claim-wins）；`identity.conflicts[].owners` 的先后即冲突时的首个占用者与申请者。
+- **身份映射（B1.2b 已实现，但仅 host 侧无头验证）**：`<runtime_mods>/.identity/mapping.json` 承载逻辑键/映射版本/digest/content_hash/`legacy_ids`/`aliases`/`status`；所有映射 `id`/`legacy_ids` 预留（他人显式 claim 报 reserved 数字冲突，自动分配跳过）；逻辑键冲突记 `RM_CONFLICT_IDENTITY` 且不改映射；加载失败不改写文件并降级为 unavailable。**限制**：不自动创建 `legacy_ids`、不自动迁移/换号、无删除/孤儿清理 API、无引用解析（`unresolved` 恒 `[]`）、无跨端合并、无 per-mod 版本、无多存档目录隔离、无 F1 身份/映射展示；`content_hash` 只覆盖 `content_meta` 原始字节（不含资源/定义/mod 版本）；`status` 有效值由报告按加载情况计算，文件不被自动改写；未映射内容的数字 ID 首次归属仍受加载顺序/first-claim-wins/自动分配影响。真实游戏、Windows/Android、联机双实例未验证。
 - **`resources` 是静态子集**：`effects_owners` 为空（Windows `EFFEKSEER=1` effects owner 计数/失败回滚是独立 follow-up，需要 enabled build helper）；`ldn_sockets` 为空（net 层未暴露 owner 归属）；`guest_blocks` 是 host arena span 数，不是 mod 级归属。
 - **`formats`/`handshake` 不是实现声明**：`formats` 只述当前静态格式（content 1 / WID2），没有 save/icon/迁移信息；`handshake` 为 null（B4-min 未实现）。
 - **`modules` 未导出的设计字段**：`dependencies`、`error`、`registration.result.rolled_back`、`identity.mapped` 未实现；`reason` 是粗粒度安全码（`missing_capabilities`/`load_failed`/`content_rejected`/`content_unavailable`），不替代 F1/日志里的完整原因与阶段。

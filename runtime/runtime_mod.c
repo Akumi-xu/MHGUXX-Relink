@@ -18,6 +18,7 @@
 #include "rt.h"
 #include "runtime_mod.h"
 #include "runtime_mod_internal.h"
+#include "runtime_mod_identity.h"
 #include "runtime_mod_pcm.h"
 #include "runtime_mod_lua.h"
 #include "runtime_mod_wasm.h"
@@ -38,6 +39,7 @@
 #include "runtime_mod_scene.h"
 #include "runtime_mod_gameplay.h"
 #include "settings_locale.h"
+#include "../updater/updater.h"  // sha256: content_hash (raw content_meta) and mapping digest
 
 #ifdef _WIN32
 #include <direct.h>
@@ -120,13 +122,19 @@ typedef struct {
 typedef struct RmConflict {
     int active;
     int kind;
-    char detail[240];
+    char detail[320];  // B1.2b: room for a full logical key in identity/reserved diagnostics
     // Structured attribution for the report. Never export the raw detail, byte values or pointers.
     // For HOOK_WRITE keep the first sample even when values change every frame.
     uint32_t addr;
     int slot;
     const RmMod *earlier, *later;
     uint64_t occurrences;
+    // B1.2b attribution for mapping-reserved numeric conflicts and logical-key identity conflicts: owner names are
+    // copied (the mapping owner may be disabled/uninstalled, so RmMod pointers can be absent); identity_key is the
+    // reserved/requested key ("" for other conflict kinds). owner_ids = existing/reserved owners, then acting mod.
+    char owner_ids[4][64];
+    int nowner_ids;
+    char identity_key[RM_IDENTITY_KEY_MAX + 1];
     struct RmConflict *next_write;
 } RmConflict;
 
@@ -348,6 +356,15 @@ struct RmHost {
     RmGuestBlock *guest_blocks; int nguest_blocks, cap_guest_blocks;  // guest_alloc arena (HLE heap + reuse)
     RmClaim *claims; int nclaims, cap_claims;
     RmInstance *instances; int ninstances, cap_instances; uint32_t next_instance_id;                       // content ID claims (see rm_host_content_claim)
+    // B1.2b identity mapping (<dir>/.identity/mapping.json), loaded at runtime_mods_init before any mod runs.
+    // identity_ok=1: mapping loaded/valid (an absent file is the empty mapping, version 0, digest of "[]");
+    // identity_ok=0: unavailable (load/validation failure; the file is never overwritten, keyed meta fails).
+    int identity_ok;
+    int64_t identity_version;
+    char identity_digest[RM_IDENTITY_HASH_LEN + 1];
+    char identity_unavailable[192];
+    RmIdentityEntry *identity_entries;
+    int nidentity, cap_identity;
     // P4.3 input snapshots (polled once in runtime_mods_frame; independent of Forge's takes)
     int input_key;
     int input_codes[96], input_prev[96], ninput, nprev;
@@ -374,6 +391,7 @@ struct RmHost {
 static RmHost g_host;
 static RmHost *H = &g_host;
 static pthread_mutex_t conflict_mu = PTHREAD_MUTEX_INITIALIZER;
+static pthread_mutex_t identity_mu = PTHREAD_MUTEX_INITIALIZER;
 // F1 may run while a mod registers or withdraws a handler. Only protect
 // structural publication and the on-demand copy. Dispatch never takes this lock.
 static pthread_mutex_t report_mu = PTHREAD_MUTEX_INITIALIZER;
@@ -4109,13 +4127,23 @@ static int content_claim_add(RmMod *mod, uint8_t k, uint32_t id) {
     return 0;
 }
 static RmClaim *content_claim_find(uint8_t k, uint32_t id);
+// B1.2b identity mapping entry points (runtime/runtime_mod_identity.inc, included near the end of this file).
+static int identity_id_reserved(uint8_t k, uint32_t id);
+static int identity_reserved(uint8_t k, uint32_t id, char owner[RM_IDENTITY_OWNER_LEN], char key[RM_IDENTITY_KEY_MAX + 1],
+                             int *legacy);
+static int identity_parse_decl(RmMod *mod, uint8_t k, const char *json, size_t len, RmIdentityDecl *decl);
+static int identity_apply_meta(RmMod *mod, uint8_t k, uint32_t id, const RmIdentityDecl *decl);
+static void identity_load(void);
+static void record_attributed_conflict(int ckind, const char *detail, uint32_t addr, int slot, const char *existing_owner,
+                                       RmMod *acting, const char *key);
 int rm_host_content_claim_auto(RmMod *mod, const char *kind, uint32_t *out) {
     uint32_t lo = 0, hi = 0;
     int k = content_kind(kind, &lo, &hi);
     if (!mod || !k || !out) { set_error("content_claim: invalid args"); return -1; }
     // hi may be UINT32_MAX: stop at hi before incrementing so the loop cannot wrap.
     for (uint32_t id = lo;; id++) {
-        if (!content_claim_find((uint8_t)k, id)) {
+        // Auto-allocation skips mapping-reserved IDs even for the entry's own owner (explicit claim is required).
+        if (!content_claim_find((uint8_t)k, id) && !identity_id_reserved((uint8_t)k, id)) {
             if (rm_host_content_claim(mod, kind, id) == 1) { *out = id; return 0; }
             return -1;
         }
@@ -4140,8 +4168,17 @@ int rm_host_content_meta_set(RmMod *mod, const char *kind, uint32_t id, const ch
     if (strlen(json) > 8192) { set_error("content_meta: metadata must be <= 8192 bytes"); return -1; }
     RmClaim *c = content_claim_find((uint8_t)k, id);
     if (!c || c->owner != mod) { set_error("content_meta: %s 0x%x is not claimed by this mod", kind, id); return -1; }
+    // B1.2b: this is the only binding path. Unkeyed/private meta keeps the old behavior (plus, when a mapping entry
+    // for this (kind,id) already exists for the same owner, a content_hash/aliases update); keyed meta must validate
+    // and win its mapping entry before the claim's JSON is replaced.
+    RmIdentityDecl decl;
+    if (identity_parse_decl(mod, (uint8_t)k, json, strlen(json), &decl) != 0) return -1;
     char *copy = strdup(json);
     if (!copy) { set_error("content_meta: out of memory"); return -1; }
+    if (identity_apply_meta(mod, (uint8_t)k, id, &decl) != 0) {
+        free(copy);
+        return -1;
+    }
     free(c->json);
     c->json = copy;
     return 0;
@@ -4314,6 +4351,19 @@ int rm_host_content_claim(RmMod *mod, const char *kind, uint32_t id) {
         set_error("content id %s 0x%x already claimed by mod %s", kind, id, owner ? owner->id : "?");
         return 0;
     }
+    // B1.2b: mapping-reserved IDs (primary or legacy, any entry status) belong to the mapping entry's owner.
+    // The same owner may claim its reserved IDs explicitly; other owners get a reserved numeric conflict.
+    char rowner[RM_IDENTITY_OWNER_LEN], rkey[RM_IDENTITY_KEY_MAX + 1];
+    int rlegacy = 0;
+    if (identity_reserved((uint8_t)k, id, rowner, rkey, &rlegacy) && strcmp(rowner, mod->id) != 0) {
+        char d[320];
+        snprintf(d, sizeof d, "content claim conflict (reserved by mapping%s): %s 0x%x owner %s key %s; rejected mod %s",
+                 rlegacy ? " legacy_ids" : "", kind, id, rowner, rkey, mod->id);
+        record_attributed_conflict(RM_CONFLICT_CONTENT_CLAIM, d, id, k, rowner, mod, rkey);
+        set_error("content id %s 0x%x is reserved by mapping%s for owner %s (key %s)", kind, id,
+                  rlegacy ? " legacy_ids" : "", rowner, rkey);
+        return 0;
+    }
     if (content_claim_add(mod, (uint8_t)k, id) != 0) return 0;
     return 1;
 }
@@ -4327,7 +4377,8 @@ int rm_host_content_alloc(RmMod *mod, const char *kind, uint32_t first, uint32_t
     if (first > last) { set_error("content alloc %s: empty range %u..%u", kind, first, last); return -1; }
     // last may be UINT32_MAX: stop at last before incrementing so the loop cannot wrap.
     for (uint32_t id = first;; id++) {
-        if (!content_claim_used((uint8_t)k, id, NULL)) {
+        // Auto-allocation skips live claims and mapping-reserved IDs (even the entry's own reserved IDs).
+        if (!content_claim_used((uint8_t)k, id, NULL) && !identity_id_reserved((uint8_t)k, id)) {
             if (content_claim_add(mod, (uint8_t)k, id) != 0) return -1;
             *out = id;
             return 0;
@@ -9194,6 +9245,7 @@ int rm_host_town_key(const char *local, uint32_t len, char key[96], bool npc) {
     }
     return n;
 }
+#include "runtime_mod_identity.inc"
 #include "runtime_mod_report.inc"
 void rm_host_content_error(const char *reason, size_t len) {
     if (!registering || !reason) return;
@@ -9256,6 +9308,7 @@ void runtime_mods_content_drain(struct Cpu *cpu, uint32_t (*send)(struct Cpu *, 
 void runtime_mods_init(const char *port_version) {
     if (H->initialized) return;
     runtime_mods_scan(RM_AUTO_ENABLE);
+    identity_load();  // B1.2b: mapping must be loaded before any mod claims IDs or binds keys
     g_interp_insn_hook = NULL;
     g_interp_insn_after = NULL;
     g_interp_insn_need_interp = NULL;
@@ -9382,6 +9435,9 @@ void runtime_mods_shutdown(void) {
     free(H->guest_blocks); H->guest_blocks = NULL; H->nguest_blocks = H->cap_guest_blocks = 0;
     for (int i = 0; i < H->nclaims; i++) free(H->claims[i].json);
     free(H->claims); H->claims = NULL; H->nclaims = H->cap_claims = 0;
+    // Mapping entries persist on disk (only released with the host); free the in-memory copy.
+    free(H->identity_entries); H->identity_entries = NULL; H->nidentity = H->cap_identity = 0;
+    H->identity_ok = 0; H->identity_version = 0; H->identity_digest[0] = 0; H->identity_unavailable[0] = 0;
     for (int i = 0; i < H->ninstances; i++) free(H->instances[i].json);
     free(H->instances); H->instances = NULL; H->ninstances = H->cap_instances = 0; H->next_instance_id = 0;
     H->q_count = H->q_head = 0;
