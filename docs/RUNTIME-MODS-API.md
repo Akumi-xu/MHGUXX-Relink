@@ -1972,7 +1972,7 @@ See `RUNTIME-MODS-NATIVE-ABI-POLICY.md` for limits, lifetime, fallback and a min
 
 ### `rm_native_effects_v1` (optional Windows x64 effects)
 
-启用 `EFFEKSEER=1` 的 Windows 宿主提供可选的 [Native 播放表](../runtime/mod_native_effects.h)。在插件里包含 [rmod_effects.h](../sdk/runtime-mod/rmod_effects.h)，调用 `rmod_effects_v1(api)`。缺失、版本不符或表过短时返回空指针，插件应跳过视觉效果。拿到表后还需检查资源状态。共享资源库和相机由提供者维护，普通客户端按 owner 使用，不能替别的插件释放资源。保留 Native v17 布局。见 [接入与回收说明](EFFEKSEER.md) 和 [无素材示例](../sdk/runtime-mod/examples/effects-probe/main.c)。
+启用 `EFFEKSEER=1` 的 Windows 宿主提供可选的 [Native 播放表](../runtime/mod_native_effects.h)。在插件里包含 [rmod_effects.h](../sdk/runtime-mod/rmod_effects.h)，调用 `rmod_effects_v1(api)`。缺失、版本不符或表过短时返回空指针，插件应跳过视觉效果。拿到表后还需检查资源状态。共享资源库和相机由提供者维护，普通客户端按 owner 使用，不能替别的插件释放资源。**owner 归属（U32）**：在 native 模组的 `rmod_init`/`rmod_shutdown`/hook/事件回调里调用 `clients().open()` 得到的 owner 会带上该模组的宿主标签；该模组初始化失败回滚或卸载时，宿主只撤回它名下的 owner（停止播放、取消在途 staged 路由、释放 client 槽），其它模组的 owner 与播放不受影响；owner 状态计入 `native_registration_count()`（失败尝试留有 owner 则禁止换 ABI 重试）；报告 `resources.effects_owners` 按模组 id 列出活动 owner 数（未在回调中打开的为 `null`）。普通 `open` 之外的、无标签的 owner 不会被模组回滚撤回。保留 Native v17 布局、导出与 WPN 表不变。见 [接入与回收说明](EFFEKSEER.md) 和 [无素材示例](../sdk/runtime-mod/examples/effects-probe/main.c)。
 
 ### `rm_native_ui_font_v1` (custom UI fonts, 2026-12-27)
 
@@ -2519,7 +2519,7 @@ not retrying older ABI`）；无交集错误动态列 `v13`/`v17`/`v18`；非法
 - **`hook_order`**：以 `seq` 排序的活动 `hook`/`insn`/`patch` 紧凑列表：`{seq,owner,target,kind,priority,phase,size}`；`target` 为
   `{region,offset}`（仅 `main`/`sdk` 文本相对偏移）或 `null`（无便携位置，如堆/匿名 patch）；不含阶段 hook/事件/裸写；不改变 `registrations`。
 - **`identity`（B1.2b 已实现）**：`mapping_version`、`digest`（entries 数组规范字节的 SHA-256 前 16 字节；空映射为 `sha256:4f53cda18c2baa0c0354bb5f9a3ecbe5`；unavailable 为 `""`）、`implemented`（映射文件加载/校验成功即 `true`，**文件不存在也算 `true`**；加载/校验失败为 `false` 并降级：version 0、digest `""`、entries 仅活动 unkeyed claims、conflicts 仅 numeric）；`entries` = 映射 entries（`{owner,kind,id,key,status,aliases,legacy_ids,content_hash}`，含无活动 claim 的 entry；`status` 为有效状态：存 `active` 按 owner 已加载/已知禁用/其它 → `active`/`disabled`/`orphan`，存 `disabled`/`orphan` 原样）+ 未被映射 `id`/`legacy_ids` 覆盖的活动 unkeyed claims（`{owner,kind,id,key:null,status:"unkeyed"}`），按规范 `kind` 名 → `id` → `owner` 排序；`conflicts` = numeric（`{class:"numeric",kind,id,owners}`；预留冲突 owners 为 `[mapping-owner, requester]`）+ identity（`{class:"identity",kind,id,key,owners}`；`key`/`id` 为本次请求值，`owners` 去重）；`unresolved: []`。顶层 `conflicts` 保留旧行并追加 identity 行 `{"kind":"identity","earlier","owner","type","id","class":"identity","key","owners"}` 与预留 `content_claim` 行的 `"reserved":true,"key"`。映射/预留/绑定/冲突规则见 §5.3.3 与 [IDENTITY](RUNTIME-MODS-ABI-V18-IDENTITY.md) §2/§4。**不伪造逻辑键/摘要**；`identity.mapped`（模块级映射摘要）、`unresolved` 引用解析、effects owner、握手与 B2 `formats` 仍未实现。
-- **`resources`（静态子集）**：`effects_owners: []`（Windows effects owner 计数/回滚 follow-up 未实现；`host.effects` 不等于资源可用）、
+- **`resources`（静态子集）**：`effects_owners`（U32：活动 F21 client owner 按所属模组 id 分组 `[{"owner":"<id>"|"null","count":N}]`，按 owner 排序、无归属最后；无 effects 模块或无 owner 时 `[]`；`host.effects` 不等于资源可用）、
   `guest_blocks`（guest arena span 数，含可复用空闲 span，与 `native_registration_count` 的 guest 项一致）、`ldn_sockets: []`（net 层未暴露
   owner 归属）、`claims`（活动 claim 数；B1.2b 起不再保证等于 `identity.entries` 长度，映射 entry 可多于活动 claim）、`instances`、`stage_hooks`（仅仍 active 的一次性阶段 hook）、`content_batches`（尚未 drain 的 pending 批次数）。
   仅计数/标识，不含路径/句柄/负载。

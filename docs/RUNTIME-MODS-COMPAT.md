@@ -116,7 +116,7 @@ Static diagnostic subset; counts/identifiers only, never paths or payloads.
 
 | Field | Meaning |
 | --- | --- |
-| `effects_owners` | `[]` until the Windows effects-owner follow-up exposes owner tracking (CDD scenario; see §“限制与后续”). `host.effects` only says the export exists. |
+| `effects_owners` | Live F21 client owners grouped by module id (U32): `[{"owner":"<module id>"|"null","count":N}]`, sorted by owner string with untagged/unknown tags last as `null`; `[]` when the host has no effects module or no owner is open. `host.effects` only says the export exists. |
 | `guest_blocks` | Number of guest arena spans currently held by the host (live plus reusable free spans, matching the guest-block term in `native_registration_count`); not a byte count. |
 | `ldn_sockets` | `[]`; the host net layer does not expose per-mod socket ownership to the report yet. |
 | `claims` | Live content-claim count (equals top-level `claims` length at snapshot time). It no longer equals `identity.entries` length in general: mapping entries persist without a live claim and covered claims are not duplicated as unkeyed rows. |
@@ -185,7 +185,7 @@ B1.2b 起 `identity` 的 `mapping_version`/`digest`/`entries[].key`/`status`/`al
 ## 限制与后续
 
 - **身份映射（B1.2b 已实现，但仅 host 侧无头验证）**：`<runtime_mods>/.identity/mapping.json` 承载逻辑键/映射版本/digest/content_hash/`legacy_ids`/`aliases`/`status`；所有映射 `id`/`legacy_ids` 预留（他人显式 claim 报 reserved 数字冲突，自动分配跳过）；逻辑键冲突记 `RM_CONFLICT_IDENTITY` 且不改映射；加载失败不改写文件并降级为 unavailable。**限制**：不自动创建 `legacy_ids`、不自动迁移/换号、无删除/孤儿清理 API、无引用解析（`unresolved` 恒 `[]`）、无跨端合并、无 per-mod 版本、无多存档目录隔离、无 F1 身份/映射展示；`content_hash` 只覆盖 `content_meta` 原始字节（不含资源/定义/mod 版本）；`status` 有效值由报告按加载情况计算，文件不被自动改写；未映射内容的数字 ID 首次归属仍受加载顺序/first-claim-wins/自动分配影响。真实游戏、Windows/Android、联机双实例未验证。
-- **`resources` 是静态子集**：`effects_owners` 为空（Windows `EFFEKSEER=1` effects owner 计数/失败回滚是独立 follow-up，需要 enabled build helper）；`ldn_sockets` 为空（net 层未暴露 owner 归属）；`guest_blocks` 是 host arena span 数，不是 mod 级归属。
+- **`resources` 是静态子集**：`effects_owners` 只列活动的 F21 client owner 及其所属模组 id（无归属的用 `null`），不是资源库状态；committed F22 resident 与排空状态不在报告里。`ldn_sockets` 为空（net 层未暴露 owner 归属）；`guest_blocks` 是 host arena span 数，不是 mod 级归属。`effects_owners` 在 Linux 无头以真实 `mailbox.inc` 状态机 + 假 ops 验证，Windows `EFFEKSEER=1` 实机未跑。
 - **`formats`/`handshake` 不是实现声明**：`formats` 只述当前静态格式（content 1 / WID2），没有 save/icon/迁移信息；`handshake` 在运行时宿主初始化后为 HELLO/peer/stats 对象（未初始化/关闭后为 `null`），做过门禁后追加 `last_gate{quest,mode,verdict,peers,timed_out,summary}`（聚合摘要；**无**本地 `mapping` 摘要、逐项 `missing[]/conflicts[]` 数组，不伪造）；`enabled:false` 仅表示开关关闭；`peers` 为空可能只是尚无 HELLO 或离线。B4-min 门禁未达成，B2 格式 v2 仍禁用；真实游戏/双实例/Windows/Android 未验证。
 - **`modules` 未导出的设计字段**：`dependencies`、`error`、`registration.result.rolled_back`、`identity.mapped` 未实现；`reason` 是粗粒度安全码（`missing_capabilities`/`load_failed`/`content_rejected`/`content_unavailable`），不替代 F1/日志里的完整原因与阶段。
 - **采样而非原子快照**：各段在导出瞬间收集，可能相差极短时间；报告不含时间戳，同一状态重复导出应逐字节确定。写入仍是 `compatibility.json.tmp` + 原子替换；`.tmp` 已存在时导出失败并保留旧报告。

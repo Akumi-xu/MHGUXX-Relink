@@ -1,6 +1,7 @@
 // Scope ownership lives entirely on the host. Tables contain no plugin callbacks.
 namespace relink_efk {
 static uint64_t openClient() {
+    void *tag = ownerTagGetterFn ? ownerTagGetterFn() : nullptr;
     auto &m = mail();
     std::lock_guard<std::mutex> l(m.mu);
     if (m.status != F8_READY || !m.nextOwner) return 0;
@@ -8,6 +9,7 @@ static uint64_t openClient() {
         if (!c.token) {
             c = Client{};
             c.token = m.nextOwner++;
+            c.tag = tag;
             c.routes.fill(F8_MAX_EFFECTS);
             std::fprintf(stderr, "[FX21] open owner=%llu\n", (unsigned long long)c.token);
             return c.token;

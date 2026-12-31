@@ -268,8 +268,15 @@ optional 时运行时允许（按 required 判定），`rmod_check` 仅 warning�
   内容批次/控制器/**stage hooks**；`native_registration_count()` 已计入 stage hooks、内容批次与控制器；存在残留 →
   禁止换 ABI 重试。
 - **特效 owner**（CDD 的 Effekseer 场景）：`rm_native_effects_v1` 的 owner 计数与“A 取得 owner 后失败 → 单独撤回、
-  B 不受影响、最后客户端退出后资源库排空、未回滚不换 ABI”自动化/Windows 实机是 **B1.1 follow-up**（Linux 默认构建
-  不编译 effects；需要 `EFFEKSEER=1` 的 Windows 验证）。B1 不宣称覆盖，验证矩阵与证据中列为待办。
+  B 不受影响、最后客户端退出后资源库排空、未回滚不换 ABI”**已由 U32 实现（2027-01-01，仅离线）**：
+  `runtime/effects_owner.h` + `runtime/effects/owner_bridge.c`（宿主桥，非 EFFEKSEER 构建为空实现，不改 ABI/导出）+
+  `runtime/effects/owners.inc`（`mailbox.inc` 静态注册 ops）。`F21Api.open()` 捕获当前 native mod 标签（宿主
+  `effects_owner_host_tag` 返回 `g_native_running`）；`native_registration_count()` 计入 `rm_effects_owner_state_count()`
+  （活动 owner + 在途 staged job + committed F22 resident）；`init_native` 失败清理与 `remove_mod_bits` 调用
+  `rm_effects_owner_revoke_tag(m)`；报告 `resources.effects_owners` 按模组 id 分组。验证：`tests/test_effects.cpp`
+  （真实 `mailbox.inc` 状态机 + 合成 EFKE 容器）与 `test_runtime_mod.c`（假 ops）离线通过；**Windows `EFFEKSEER=1`
+  实机、真实 GPU 排空与真实插件未跑**；无标签 owner（非 native 回调中打开）不随模组回滚撤回；committed resident
+  由渲染侧 `hot22` 在 GPU 用完后回收（此前 `state_count` 非零，阻止 ABI 重试）。
 - 已落地/验证范围：Linux 无头 ABI/协商/能力/生命周期/就绪/manifest/回滚测试与 `make ci`；**未在真实游戏、Windows、
   Android 实机运行**。具体命令/结果/未验证项见证据与 STATUS。
 

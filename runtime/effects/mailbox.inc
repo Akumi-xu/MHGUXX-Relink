@@ -1,4 +1,5 @@
 #include "api.h"
+#include "../effects_owner.h"
 #include "gpu_budget.h"
 #include <array>
 #include <atomic>
@@ -55,6 +56,7 @@ struct Client : EventQueue {
     int answer{};
 
     uint64_t token{};
+    void *tag{}; // opaque host tag captured at open() (native mod running on this thread, or NULL)
     std::array<uint32_t, F8_MAX_EFFECTS> routes{};
 };
 struct Mail : EventQueue {
@@ -434,6 +436,7 @@ extern "C" int fxlab30_transform(uint64_t owner, uint64_t id, const F30Transform
     s->oriented = true;
     return 0;
 }
+#include "owners.inc"
 #include "clients.inc"
 
 #include "../mod_native_effects.h"

@@ -2,6 +2,7 @@
 // Forge is untouched and unbridged: this file never calls Forge APIs, and Forge does not call it.
 #define _GNU_SOURCE
 #include <ctype.h>
+#include "effects_owner.h"
 #include <dirent.h>
 #include <errno.h>
 #include <stdarg.h>
@@ -20,6 +21,7 @@
 #include "runtime_mod_internal.h"
 #include "runtime_mod_identity.h"
 #include "mod_handshake_deps.h"
+#include "effects_owner.h"
 #include "runtime_mod_pcm.h"
 #include "runtime_mod_lua.h"
 #include "runtime_mod_wasm.h"
@@ -8215,8 +8217,13 @@ static void build_api_v13(const RmHostApi *src, RmHostApiV13 *out) {
 // registrations (or guest allocations) on the second attempt. Declared ranges avoid the failed attempt entirely.
 static long native_registration_count(void) {
     return (long)H->nhooks + H->ninsns + H->nsettings + H->npanels + H->nevents + H->npatches + H->nconflicts +
-           H->nclaims + H->ninstances + H->nguest_blocks + guest_slot_count + stage_hook_count();
+           H->nclaims + H->ninstances + H->nguest_blocks + guest_slot_count + stage_hook_count() +
+           rm_effects_owner_state_count();
 }
+
+// U32: the opaque tag captured by effects owners opened during a native mod's init/shutdown/callback is this
+// thread's running mod (g_native_running). Outside any native callback owners stay untagged (NULL).
+static void *effects_owner_host_tag(void) { return (void *)g_native_running; }
 
 // v17 view: fixed 992-byte prefix (never sizeof(RmHostApi)); v18 appends after this prefix.
 static void build_api_v17(const RmHostApi *src, RmHostApiV17 *out) {
@@ -8289,10 +8296,11 @@ static int init_native(RmMod *m, char *err, size_t errsz) {
         if (!api) { snprintf(err, errsz, "out of memory"); native_close_lib(lib); return -1; }
         m->native_lib = lib;
         m->native_api = api;
-        long effects_before = native_registration_count();
         RmMod *prev_run = (RmMod *)g_native_running;
         g_native_running = m;
+        long effects_before = native_registration_count();
         int rc = init((const RmHostApi *)api);
+        long effects_after = rc == 0 ? effects_before : native_registration_count();
         g_native_running = prev_run;
         if (rc == 0) {
             m->native_shutdown = (RmShutdownFn)native_sym(lib, "rmod_shutdown");
@@ -8303,9 +8311,9 @@ static int init_native(RmMod *m, char *err, size_t errsz) {
             return 0;
         }
         last = ef ? ef() : NULL;
-        long effects_after = native_registration_count();
         rm_pcm_drop_owner(m);
         guest_slots_close(m);
+        rm_effects_owner_revoke_tag(m);
         free(api);
         m->native_lib = NULL;
         m->native_api = NULL;
@@ -8375,6 +8383,7 @@ static void remove_mod_bits(RmMod *m) {
     rm_net_ldn_drop_owner(m);
     rm_proxy_drop_owner(m);
     touch_buttons_drop_owner(m);
+    rm_effects_owner_revoke_tag(m);
     for (int i = 0; i < H->nhooks; i++) {
         RmHook *hk = H->hooks[i];
         if (hk->active && hk->mod == m) {
@@ -9319,6 +9328,7 @@ void runtime_mods_init(const char *port_version) {
     H->report_result = 0;
     H->trace_hooks = trace && !strcmp(trace, "1");
     rm_gameplay_init();  // L1 registers the MHGU named points through rm_host_point_register
+    rm_effects_owner_set_host_tag(effects_owner_host_tag);
     init_native_api();
     if (H->nknown > 1) {
         H->ui_order = calloc((size_t)H->nknown, sizeof *H->ui_order);
