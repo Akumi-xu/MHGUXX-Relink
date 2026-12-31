@@ -239,11 +239,11 @@ Schema 2 示例（节选，当前已实现输出；示意包含映射 entry、un
 | 迁移/回滚（mapping + 存档） | 映射保存失败时原子回滚（旧文件保留、内存/版本恢复）；跨版本备份/迁移/存档回滚未实现 | **B1.2b 无头覆盖**（J1 创建失败、J2 更新失败回滚）；迁移/备份/回滚工具与 B2 存档未实现 |
 | 宽度边界（0x10000、0xffff 哨兵、>0xffff catalog-only、guest 类 >0xffff） | U28a 已实现：catalog-only 8 类可接收 `0x10000..0xffffffff` 且不截断（`0xffff` 仍是合法显式/旧号）；guest 类仍拒绝 >0xffff / icon >255；映射 entry 的 id/legacy 也按 kind 范围严格校验 | U28a 已由 Linux 无头验证；B1.2b 映射加载范围校验；U28b 待办 |
 | 映射文件损坏/摘要不符/重复/越界/非法别名/越界 kind 等 | 映射 unavailable（文件不改写、日志 `[rm] identity: ...`）；unkeyed claim/meta 照常；keyed meta 失败 `identity: mapping unavailable: ...`；报告 `implemented:false`/`mapping_version:0`/`digest:""`/entries 仅 unkeyed/numeric 冲突 | **B1.2b 无头覆盖**（I1 损坏 JSON、I2 digest 不符、I3 重复 (kind,id)、I4 重复 key；非法声明 E）；其它校验项代码覆盖，未逐项单测 |
-| 同号异物/单端缺地图/仅表现不同/旧端混房 | 握手给出 BLOCK/DEGRADE/OK；旧端不收到 v2 | **未实现**（B4-min 核心离线判定已实现；Slice 1 仅接 HELLO 传输/开关/报告；门禁/UX 与 T14 待做；[握手门禁](RUNTIME-MODS-ABI-V18-HANDSHAKE.md)） |
+| 同号异物/单端缺地图/仅表现不同/旧端混房 | 握手给出 BLOCK/DEGRADE/OK；旧端不收到 v2 | **未实现**（B4-min 核心离线判定、Slice 1 HELLO 传输/开关/报告、Slice 2a `online` 依赖/answer-derived 纯模块已实现；门禁/UX 与 T14 待做；[握手门禁](RUNTIME-MODS-ABI-V18-HANDSHAKE.md) §4.4） |
 | 混合实机（三种眠鸟地图 78、司银龙两形态、太刀/盾斧/双刀/斩斧、RP5 Android ARM64） | 队列/柜台/出发/结算/回城/清理与内容归属正确 | 未实机（Akumi-xu；B2/B4 实机） |
 | 特效 owner（A 取得 owner 后失败、B 继续播放、最后客户端退出排空） | 按 owner 撤回 A、B 不受影响；未完整回滚不换 ABI；报告 `resources.effects_owners` 可见 | **未实现**（CDD；B1.2b/U32 follow-up；Linux 无 effects 构建） |
 
-**当前状态（2026-12-31）**：B1.1 已合入；B1.2 报告 schema 2、U28a 已合入；**B1.2b 身份映射已在本分支实现并由 `test_identity_mapping` 无头覆盖**（Linux；仅离线）；**B4-min 接线 Slice 1** 已把映射版本/digest 快照接入 HELLO 与 `compatibility.json.handshake` 对象（`runtime_mods_identity_snapshot`；无头覆盖 `test_compat_report_handshake` 与 `test-handshake-host`）。**未实现**：`legacy_ids` 自动创建/迁移、换号/存档迁移/备份回滚、孤儿清理/`unresolved` 引用解析、F1 映射/身份展示、跨端映射合并、effect owner 计数/回滚、QUERY/ANSWER 门禁/UX、T14 双实例，以及 U28b/U29/B2 格式/宽度的任何改动。真实游戏/Windows/Android/联机仍未实机；**B4-min 门禁未达成，B2 格式 v2 仍禁用**。
+**当前状态（2026-12-31）**：B1.1 已合入；B1.2 报告 schema 2、U28a 已合入；**B1.2b 身份映射已在本分支实现并由 `test_identity_mapping` 无头覆盖**（Linux；仅离线）；**B4-min 接线 Slice 1** 已把映射版本/digest 快照接入 HELLO 与 `compatibility.json.handshake` 对象（`runtime_mods_identity_snapshot`；无头覆盖 `test_compat_report_handshake` 与 `test-handshake-host`）；**B4-min Slice 2a** 已实现纯 C 依赖模型 `runtime/mod_handshake_deps.{h,c}`（`content_meta` 顶层可选 `"online"` 声明，独立于 `logical_key` 且不以原始 meta `content_hash` 判同号异物，见 [HANDSHAKE](RUNTIME-MODS-ABI-V18-HANDSHAKE.md) §4.4 与 [Slice 2a 证据](evidence/2026-12-31-abi-v18-b4min-deps.md)）。**未实现**：`legacy_ids` 自动创建/迁移、换号/存档迁移/备份回滚、孤儿清理/`unresolved` 引用解析、F1 映射/身份展示、跨端映射合并、effect owner 计数/回滚、QUERY/ANSWER 门禁/UX、T14 双实例，以及 U28b/U29/B2 格式/宽度的任何改动。真实游戏/Windows/Android/联机仍未实机；**B4-min 门禁未达成，B2 格式 v2 仍禁用**。
 
 ## 6. 阶段记录（历史与 B1.2b 更新）
 

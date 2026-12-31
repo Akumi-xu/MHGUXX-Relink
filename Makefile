@@ -446,6 +446,15 @@ test-handshake-host:
 	$(CC) -std=c99 -O2 -g -Wall -Wextra -Werror -Iruntime tests/test_handshake_host.c runtime/mod_handshake_host.c runtime/mod_handshake.c -o $(O)/settings-test/test-handshake-host$(if $(filter windows,$(PLATFORM)),.exe)
 	$(O)/settings-test/test-handshake-host$(if $(filter windows,$(PLATFORM)),.exe)
 
+# Host-only checks of the B4-min handshake dependency model (runtime/mod_handshake_deps.c on top of
+# runtime/mod_handshake.c): online declaration JSON parser, provider snapshot lookup, D/F builders, hit_settlement
+# heuristic/override, answer validation, answer-derived evaluation equivalence and self-check. Pure C99, no OS/game.
+.PHONY: test-handshake-deps
+test-handshake-deps:
+	@mkdir -p $(O)/settings-test
+	$(CC) -std=c99 -O2 -g -Wall -Wextra -Werror -Iruntime tests/test_handshake_deps.c runtime/mod_handshake_deps.c runtime/mod_handshake.c -o $(O)/settings-test/test-handshake-deps$(if $(filter windows,$(PLATFORM)),.exe)
+	$(O)/settings-test/test-handshake-deps$(if $(filter windows,$(PLATFORM)),.exe)
+
 # Host-only test of the SGSR 2 uniform layout and motion conversion (no game dump or Vulkan headers).
 .PHONY: test-sgsr2
 test-sgsr2:
@@ -633,6 +642,7 @@ ci:
 	$(MAKE) test-native-abi
 	$(MAKE) test-handshake
 	$(MAKE) test-handshake-host
+	$(MAKE) test-handshake-deps
 	$(MAKE) test-layering
 	$(MAKE) test-license-bundle
 	$(MAKE) test-docs-links
