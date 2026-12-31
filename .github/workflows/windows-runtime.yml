@@ -10,12 +10,41 @@ name: Windows runtime (no game DLL)
 
 on:
   workflow_dispatch:
+  # A fork may not have registered the manual workflow yet. Exercise changes
+  # to the workflow or SDK bootstrap there without a second upstream build.
+  push:
+    paths:
+      - '.github/workflows/windows-runtime.yml'
+      - 'scripts/ci-effects.sh'
+  pull_request:
+    paths:
+      - '.github/workflows/windows-runtime.yml'
+      - 'Makefile'
+      - 'scripts/ci-effects.sh'
+      - 'runtime/effects/**'
+      - 'runtime/mod_native_effects.h'
+      - 'sdk/runtime-mod/rmod_effects.h'
+      - 'sdk/runtime-mod/examples/effects-probe/**'
+      - 'tests/test_effects*'
+      - 'tools/check_host_symbols.py'
+      - '.gitattributes'
 
 permissions:
   contents: read
 
 jobs:
   windows-runtime:
+    if: github.event_name != 'push' || github.event.repository.fork
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - { effects: 0, out: build, obj: obj, suffix: '' }
+          - { effects: 1, out: build-efk, obj: obj-efk, suffix: '-effekseer' }
+    env:
+      OUT_DIR: ${{ matrix.out }}
+      OBJ_DIR: ${{ matrix.obj }}
+      EFFECTS: ${{ matrix.effects }}
     runs-on: windows-latest
     timeout-minutes: 120
     steps:
@@ -45,10 +74,22 @@ jobs:
           install: >-
             make git diffutils curl
             mingw-w64-ucrt-x86_64-clang mingw-w64-ucrt-x86_64-lld mingw-w64-ucrt-x86_64-pkgconf
-            mingw-w64-ucrt-x86_64-cmake mingw-w64-ucrt-x86_64-libusb mingw-w64-ucrt-x86_64-shaderc
+            mingw-w64-ucrt-x86_64-cmake mingw-w64-ucrt-x86_64-ninja mingw-w64-ucrt-x86_64-libusb mingw-w64-ucrt-x86_64-shaderc
             mingw-w64-ucrt-x86_64-nasm mingw-w64-ucrt-x86_64-vulkan-headers mingw-w64-ucrt-x86_64-vulkan-loader
             mingw-w64-ucrt-x86_64-vulkan-memory-allocator mingw-w64-ucrt-x86_64-zlib mingw-w64-ucrt-x86_64-zstd
             mingw-w64-ucrt-x86_64-rust mingw-w64-ucrt-x86_64-gcc
+
+      - name: Verify and build the pinned Vulkan SDK from source
+        if: matrix.effects == 1
+        shell: msys2 {0}
+        run: |
+          set -eo pipefail
+          bash scripts/ci-effects.sh 2>&1 | tee build-sdk.log
+          {
+            echo 'EFK_SDK=.efk/EffekseerForCpp1.80.8'
+            echo 'EFK_BUILD=.efk/build'
+            echo 'EFK_ARCHIVE=.efk/EffekseerForCpp1.80.8.zip'
+          } >> "$(cygpath -u "$GITHUB_ENV")"
 
       - name: Build Windows runtime (game library intentionally absent)
         shell: msys2 {0}
@@ -61,9 +102,9 @@ jobs:
           # Keep MSYS Cargo for cloud; the ARM build needs rustup's matching rustc and target.
           tc=stable-x86_64-pc-windows-gnu
           gu_rustc="$(cygpath -m "$(rustup which --toolchain "$tc" rustc)")"
-          make -j"$(nproc)" GU_CARGO="env RUSTC='$gu_rustc' rustup run $tc cargo" VERSION="$version" 2>&1 | tee build-windows.log
+          make -j"$(nproc)" EFFEKSEER="$EFFECTS" GU_CARGO="env RUSTC='$gu_rustc' rustup run $tc cargo" VERSION="$version" 2>&1 | tee build-windows.log
           echo '--- build folder ---'
-          ls -la build
+          ls -la "$OUT_DIR"
 
       - name: "Headless Runtime Mods tests (Windows, Lua 5.4 + WASM)"
         shell: msys2 {0}
@@ -71,11 +112,11 @@ jobs:
           set -eo pipefail
           make -j"$(nproc)" test-runtime-mod 2>&1 | tee test-windows-lua54.log
 
-      - name: "Optional Effekseer backend state machine and SDK pin tests (Windows, EFFEKSEER=0)"
+      - name: "Effects mailbox, Native SDK and pin tests"
         shell: msys2 {0}
         run: |
           set -eo pipefail
-          make test-effects 2>&1 | tee test-windows-effects.log
+          make EFFEKSEER="$EFFECTS" test-effects 2>&1 | tee test-windows-effects.log
 
       - name: "Headless Runtime Mods tests (Windows, LuaJIT + WASM)"
         shell: msys2 {0}
@@ -83,9 +124,9 @@ jobs:
           set -eo pipefail
           make -j"$(nproc)" RM_LUA=luajit test-runtime-mod 2>&1 | tee test-windows-luajit.log
 
-      - name: "Host symbol ABI guard (Eden Browser 0.6.0 native tester mod)"
+      - name: "Host symbol ABI guard and optional effects exports"
         shell: pwsh
-        run: python tools/check_host_symbols.py build/mhguxx-relink.exe
+        run: python tools/check_host_symbols.py "$env:OUT_DIR/mhguxx-relink.exe" "--effects=$env:EFFECTS"
 
       - name: Prepare artifact for local game-DLL link/package
         if: success()
@@ -94,19 +135,24 @@ jobs:
           set -eo pipefail
           rm -rf windows-runtime
           mkdir -p windows-runtime
-          cp -a build/. windows-runtime/
-          cp obj/mhguxx-relink.dll.a windows-runtime/
-          cp obj/gamelib.id windows-runtime/
+          cp -a "$OUT_DIR"/. windows-runtime/
+          cp "$OBJ_DIR"/mhguxx-relink.dll.a windows-runtime/
+          cp "$OBJ_DIR"/gamelib.id windows-runtime/
           cp build-windows.log windows-runtime/
           cp test-windows-effects.log windows-runtime/ 2>/dev/null || true
           cp test-windows-lua54.log windows-runtime/ 2>/dev/null || true
           cp test-windows-luajit.log windows-runtime/ 2>/dev/null || true
+          if [ "$EFFECTS" = 1 ]; then
+            cp .efk/pins.json windows-runtime/effekseer-pins.json
+            grep -q 'Effekseer Project' windows-runtime/licenses/THIRD_PARTY_NOTICES.txt
+          fi
           cp build-version.txt windows-runtime/
           {
             echo "version=$(cat build-version.txt)"
             echo "commit=$(git rev-parse HEAD)"
             echo "date=$(date -u +%Y-%m-%dT%H:%M:%SZ)"
-            sha256sum build/mhguxx-relink.exe build/mhguxx-relink-updater.exe build/mhgu_cloud.dll obj/mhguxx-relink.dll.a
+            echo "effekseer=$EFFECTS"
+            sha256sum "$OUT_DIR"/mhguxx-relink.exe "$OUT_DIR"/mhguxx-relink-updater.exe "$OUT_DIR"/mhgu_cloud.dll "$OBJ_DIR"/mhguxx-relink.dll.a
           } > windows-runtime/build-info.txt
           echo '--- artifact files ---'
           ls -la windows-runtime
@@ -115,7 +161,7 @@ jobs:
       - uses: actions/upload-artifact@v4
         if: success()
         with:
-          name: windows-runtime-no-gamedll
+          name: windows-runtime-no-gamedll${{ matrix.suffix }}
           path: windows-runtime
           if-no-files-found: error
           retention-days: 7
@@ -123,12 +169,13 @@ jobs:
       - uses: actions/upload-artifact@v4
         if: failure()
         with:
-          name: windows-build-log
+          name: windows-build-log${{ matrix.suffix }}
           path: |
+            build-sdk.log
             build-windows.log
             test-windows-effects.log
             test-windows-lua54.log
             test-windows-luajit.log
-            obj
+            ${{ matrix.obj }}
           if-no-files-found: ignore
           retention-days: 3

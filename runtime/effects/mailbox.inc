@@ -435,3 +435,14 @@ extern "C" int fxlab30_transform(uint64_t owner, uint64_t id, const F30Transform
     return 0;
 }
 #include "clients.inc"
+
+#include "../mod_native_effects.h"
+extern "C" const RmNativeEffectsV1 *rm_native_effects_v1(void) {
+    static const RmNativeEffectsV1 table = {
+        sizeof(RmNativeEffectsV1), RM_EFFECTS_ABI_V1,
+        fxlab8_bank, fxlab8_status, fxlab8_tick, fxlab8_play, fxlab8_edit, fxlab8_poll, fxlab8_release,
+        fxlab19_dependency, fxlab19_cue, fxlab20_play, fxlab20_inputs, fxlab20_trigger, fxlab21_get,
+        fxlab22_get, fxlab25_play, fxlab30_transform, fxlab67_bank
+    };
+    return &table;
+}

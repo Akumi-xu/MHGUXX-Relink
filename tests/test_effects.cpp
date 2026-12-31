@@ -12,20 +12,29 @@ static bool materialPairs(const Pack &pack) {
 } // namespace relink_efk
 
 int main() {
-    assert(fxlab8_status() == F8_EMPTY && !scene_effects_pending());
-    assert(fxlab8_release() < 0);
+    const auto *fx = rm_native_effects_v1();
+    static_assert(sizeof(RmNativeEffectsV1) == 8 + 17 * sizeof(void (*)()), "v1 ABI changed");
+    assert(fx && fx->size == sizeof(*fx) && fx->abi == 1 && fx == rm_native_effects_v1());
+    assert(fx->bank == fxlab8_bank && fx->status == fxlab8_status && fx->tick == fxlab8_tick);
+    assert(fx->play == fxlab8_play && fx->edit == fxlab8_edit && fx->poll == fxlab8_poll);
+    assert(fx->release == fxlab8_release && fx->dependency == fxlab19_dependency && fx->cue == fxlab19_cue);
+    assert(fx->play_inputs == fxlab20_play && fx->inputs == fxlab20_inputs && fx->trigger == fxlab20_trigger);
+    assert(fx->clients == fxlab21_get && fx->staging == fxlab22_get && fx->play_tinted == fxlab25_play);
+    assert(fx->transform == fxlab30_transform && fx->bank_gpu == fxlab67_bank);
+    assert(fx->status() == F8_EMPTY && !scene_effects_pending());
+    assert(fx->release() < 0);
     F21Api api{};
     api.bytes = sizeof(api);
-    assert(fxlab21_get(&api) < 0);
+    assert(fx->clients(&api) < 0);
     api.abi = 1;
-    assert(fxlab21_get(&api) == 0 && api.open() == 0);
+    assert(fx->clients(&api) == 0 && api.open() == 0);
     uint8_t bytes[32] = {'E', 'F', 'K', 'E', 0, 0,   0,   0,   'B', 'I', 'N',
                          '_', 16,  0,   0,   0, 'S', 'K', 'F', 'E', 18,  7};
     F8Asset asset{0, 1, "../test.efkefc", bytes, sizeof(bytes)};
     assert(fxlab8_bank(&asset, 1) == -3);
     asset.name = "test.efkefc";
     assert(fxlab67_bank(&asset, 1, 2) == -7);
-    assert(fxlab8_bank(&asset, 1) == 0 && scene_effects_pending());
+    assert(fx->bank(&asset, 1) == 0 && scene_effects_pending());
     assert(fxlab8_bank(&asset, 1) < 0);
     bytes[0] = 0;
     auto &m = relink_efk::mail();
@@ -62,10 +71,10 @@ int main() {
     assert(api.edit(a, id, F8_MOVE, &pose) < 0);
     assert(api.edit(a, id, F8_TAIL, nullptr) == 0);
     assert(api.trigger(a, id, 0) < 0);
-    assert(fxlab8_release() < 0);
+    assert(fx->release() < 0);
     assert(api.close(a) == 0 && api.poll(a, id, &q) < 0);
     assert(relink_efk::find(m, id)->stop);
     assert(api.close(b) == 0);
-    assert(fxlab8_release() == 0 && fxlab8_status() == F8_DRAIN);
+    assert(fx->release() == 0 && fxlab8_status() == F8_DRAIN);
     std::puts("PASS effects: inputs, ownership, pause/resume, tail, close and drain");
 }
