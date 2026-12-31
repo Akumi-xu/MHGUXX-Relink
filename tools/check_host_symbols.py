@@ -64,6 +64,8 @@ EXPORTS.append("rm_native_ui_font_v1")
 EXPORTS.append("rm_native_render_v1")
 EXPORTS.append("rm_native_net_ldn_v1")
 EXPORTS.append("rm_native_net_ldn_status_v1")
+EXPORTS.extend(["rm_native_stage_translate_v1", "rm_native_arc_check_v1",
+                "rm_native_scene_key_v1", "rm_native_town_arrival_v1"])
 EXPORTS.append("rm_native_quest_party_v1")
 EXPORTS.append("rm_native_proxy_v1")
 EXPORTS.append("rm_native_call_v1")
