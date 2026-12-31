@@ -53,7 +53,8 @@ runs three host-only suites without any game files, SDK or graphics device:
 
 `make ci`, `scripts/ci.sh` and Linux CI include the offline tests. The Windows
 [workflow](../.github/workflows/windows-runtime.yml) runs on manual dispatch and
-on pull requests touching the listed paths. Its two jobs independently build and
+on pull requests touching the listed paths. Fork pushes that edit the Windows
+workflow or its SDK setup script also run both variants. The two jobs build and
 check the stock and enabled hosts. Only the latter runs
 [`scripts/ci-effects.sh`](../scripts/ci-effects.sh). The script verifies the pinned ZIP
 before extracting it, checks the raw tree, builds five static libraries, and records

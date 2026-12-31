@@ -10,6 +10,12 @@ name: Windows runtime (no game DLL)
 
 on:
   workflow_dispatch:
+  # A fork may not have registered the manual workflow yet. Exercise changes
+  # to the workflow or SDK bootstrap there without a second upstream build.
+  push:
+    paths:
+      - '.github/workflows/windows-runtime.yml'
+      - 'scripts/ci-effects.sh'
   pull_request:
     paths:
       - '.github/workflows/windows-runtime.yml'
@@ -28,6 +34,7 @@ permissions:
 
 jobs:
   windows-runtime:
+    if: github.event_name != 'push' || github.event.repository.fork
     strategy:
       fail-fast: false
       matrix:
