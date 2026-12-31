@@ -1,8 +1,8 @@
 # MHGUXX-Relink 1.1-preview — MHXX/MHGU 同入口 + Runtime Mods 预览版（独立编号第二版）
 
 > 发布日期：2026-12-31 · Tag：`1.1-preview` · 性质：**预览版（pre-release）**。
-> 独立编号第二版（上一版 `1.0-preview`，2026-12-29）；**1.0-preview 暂保留**至本版 Windows 资产补齐后按既定约定清理（run209：只保留当前最新预览版）。
-> 本预览版通过 GitHub Releases 发布源码 tag + **Linux / Android** 产物（本机打包）；**Windows 包由组织内 Windows 成员另行构建/上传**，发布时尚未附上（`SHA256SUMS-1.1-preview.txt` 先含 Linux + Android 两行，Windows zip 上传后追加）。
+> 独立编号第二版（上一版 `1.0-preview`，2026-12-29）；**`1.0-preview` 已随本版三平台资产齐备按 run209 约定清理**（只保留当前最新预览版）。
+> 本预览版通过 GitHub Releases 发布源码 tag + **Linux / Android / Windows** 产物：Linux + Android 本机打包；Windows 包由组织内 Windows 成员构建，维护者核验后上传（`SHA256SUMS-1.1-preview.txt` 覆盖三平台）。
 > 未完成项与招募见 [P2-HELP-WANTED.md](P2-HELP-WANTED.md)；API 规范 [RUNTIME-MODS-API.md](RUNTIME-MODS-API.md)；状态/证据 [RUNTIME-MODS-STATUS.md](RUNTIME-MODS-STATUS.md)；证据 [evidence/p2/run225-1.1-preview-release.txt](evidence/p2/run225-1.1-preview-release.txt)。
 > ABI：**Host ABI v17 冻结（992 B）+ 67 项独立导出**（普通构建）；可选 `EFFEKSEER=1` 构建另含 18 个特效导出（`rm_native_effects_v1` 等，默认关闭）。**V18 B1.1（PR #88）不包含在本预览版**；v18 表/能力查询/生命周期等留待后续预览版。
 
@@ -36,11 +36,12 @@
 |---|---|---|
 | `Linux-MHGUXX-Relink.1.1-preview.tar.gz` | 79,799,384 B | `88b73ef23f3fcbbf398a50e05fd896fe0bc9054da28c5973f13d7a2c63d2f807` |
 | `Android-MHGUXX-Relink.1.1-preview-arm64.apk` | 182,630,645 B | `cc5eb4503bf87bb1e7da03dc2d37dd67c010bca710ce111dd4d73adeb7527469` |
-| `SHA256SUMS-1.1-preview.txt` | 225 B | `93e6972b099a93824de033776ba016d3407421e270073a8950099d0595cbf1e5` |
-| Windows zip（由 Windows 成员上传） | 待补 | 待补；上传后追加到 `SHA256SUMS-1.1-preview.txt` |
+| `Windows-MHGUXX-Relink.1.1-preview.zip`（组织 Windows 成员构建） | 80,957,134 B | `6e62f1a154eaa04e1612869d3360d78df429a8fc8839d946ec29028633db0694` |
+| `SHA256SUMS-1.1-preview.txt` | 334 B | `861e2c7a0b6839934a48756d9d7d1e2e171056275269192fb39190a167e58a8a` |
 
 - **Linux**：`make clean && make -j$(nproc) VERSION=1.1-preview` + `make dist VERSION=1.1-preview`（干净构建；archive 26 entries；含 `mhguxx-relink`、`mhgugame.so`、updater、`libmhgu_cloud.so`、字体/许可/空 `data/mods/cheats/bonus`；无游戏文件）；updater 内嵌 `MHGUXX-Relink-updater/1.1-preview`。
 - **Android**：`make -j$(nproc) PLATFORM=android ABI=arm64-v8a VERSION=1.1-preview APP_ID=io.github.morerokk.mhguxxrelink.preview APK_VERSION_CODE=1501 apk`；`versionName 1.1-preview` / `versionCode 1501`；**debug 签名**（`CN=Android Debug`；证书 SHA-256 `9715…6da0`，与 `1.0-preview` **同一把 debug keystore** → 可直接覆盖升级 1.0-preview；非 release-key 签名，沿用 1.0 约定）。
+- **Windows**：由组织 Windows 成员构建；维护者核验：zip 完整性 OK（50 项，文件集与 1.0 Windows 一致），无游戏/用户数据；`pipelines.list` 与 3 个字体与 Linux 1.1 逐字节一致；预 V18 导出守卫 `23/23 COFF symbols + 67/67 exports OK (Eden Browser 0.6.0 compatible)`、18 effects exports absent；`mhguxx-relink.exe`/updater 版本 `1.1-preview`、含 MHXX 支持（`MHXX` 字符串）；无 V18 `rm_mod_ready_v1`/`rm_mod_state_v1`。**未由维护者在 Windows 真机/真实游戏运行**（由 Windows 成员构建与验证）。
 - **测试**：`make ci` 通过（`test-runtime-mod` LuaJIT + Lua54 各 **2650 checks / 0 failures**、docs-links **114/0**、`test-rmod-sdk`、`test-effects`、`test-rmod-sdk` 示例 0/0 等）；`make test-gu-content` 通过；`make test-actions` **2,983,536 checks / 0 failures**；`test-native-abi` v17/992 通过；exports 67（普通构建）。
-- **未验证 / 限制**：Linux 新包未做真实游戏内 smoke（仅自动测试 + 构建）；Windows/Android 真机、OHOS 构建/HAP、联机/多人、MHXX 实机全流程、Effekseer 启用版 vs 普通版对照、Android release-key 升级路径未验证；Android 为 debug 签名；V18 B1.1 及后续 B2/U28/U29 不在本版。
-- **历史清理**：`1.0-preview` 暂保留（本版 Windows 资产待补）；Windows zip 到位并更新 SHA 后删除 `1.0-preview` release/tag（与 1.0 清理 0.30 的约定一致）。
+- **未验证 / 限制**：Linux 新包未做真实游戏内 smoke（仅自动测试 + 构建）；Windows/Android 真机（Windows 由成员构建/验证，维护者仅做包与导出核验）、OHOS 构建/HAP、联机/多人、MHXX 实机全流程、Effekseer 启用版 vs 普通版对照、Android release-key 升级路径未验证；Android 为 debug 签名；V18 B1.1 及后续 B2/U28/U29 不在本版。
+- **历史清理**：`1.0-preview` 已在本版三平台资产齐备后按 run209 约定删除 release/tag（只保留 `1.1-preview`）；更早预览版此前已清理。

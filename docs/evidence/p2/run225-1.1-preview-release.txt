@@ -42,3 +42,13 @@ run225：1.1-preview 独立编号预览版发布（2026-12-31；Linux + Android 
 - **Windows zip 待补**：由组织内 Windows 成员构建/上传后，追加到 release 资产并把 `sha256  dist/Windows-MHGUXX-Relink.1.1-preview.zip` 追加进 `SHA256SUMS-1.1-preview.txt`（如有 release 资产需同步更新 SHA 文件，上传新 SHA 文件）。
 - 旧 `1.0-preview`：**暂保留**（Windows 用户过渡；1.1 Windows 资产补齐后按 run209 约定删除 release/tag）。
 - 未做：Linux 新包游戏内 smoke；Windows/Android 真机；OHOS；联机/多人；MHXX 实机全流程；V18 B1.1（PR #88）未合入本版，合入前需先解决发布文档与 V18 文档的合并冲突。
+
+
+== Windows 资产核验、上传与清理（发布后补记，2026-12-31）==
+- 来源：组织内 Windows 成员构建的 `Windows-MHGUXX-Relink.1.1-preview.zip`（80,957,134 B，sha256 `6e62f1a154eaa04e1612869d3360d78df429a8fc8839d946ec29028633db0694`；附件原样保存）。
+- 核验（Linux 维护机）：
+  - `unzip -t` 完整性 OK；50 entries，与 `1.0-preview` Windows zip **文件集完全一致**；顶层 `Windows-MHGUXX-Relink/{mhguxx-relink.exe,mhgugame.dll,mhguxx-relink-updater.exe,SDL3.dll,libshaderc_shared.dll,libusb-1.0.dll,mhgu_cloud.dll,pipelines.list,licenses/,data/mods/cheats/bonus,3 fonts}`；`data/` 仅 `putexefsromfsfoldershere.txt`（无游戏文件）；无配置/日志/mods/存档；`mods/cheats/bonus/` 为空目录。
+  - `pipelines.list`、`mhguxx-relink-cjk.otf`、`JetBrainsMapleMono-Regular.ttf`、`NotoEmoji-Regular.ttf` 与 Linux 1.1 tar 内文件 sha256 **逐字节一致**；`licenses/` 与 Linux 1.1 共同文件一致（仅平台差异：Windows `SDL3.txt` 与 1.0 Windows 相同；shaderc/zstd 在 Windows 下为子目录许可）；8 个许可/声明文件相对 1.0 的变化与仓库更新一致（AppIcon/LICENSE/MHGUCloud/OFL/README/THIRD_PARTY_NOTICES）。
+  - 版本/导出：`mhguxx-relink-updater.exe` 含 `MHGUXX-Relink-updater/1.1-preview`；`mhguxx-relink.exe` 含 `1.1-preview`；`mhguxx-relink.exe` 含 `MHXX` 字符串（1.1 MHXX 支持）；用 `b225ee2e` 的 `tools/check_host_symbols.py` 校验：`23/23 COFF symbols + 67/67 exports OK (Eden Browser 0.6.0 compatible)`、`18 effects exports absent`；**无** V18 `rm_mod_ready_v1`/`rm_mod_state_v1`（与 1.1-preview 为 V17/67 导出、不含 V18 B1.1 一致）；导入 DLL 均为系统 DLL 或包内 `SDL3.dll`/`libshaderc_shared.dll`/`mhguxx-relink.exe`。
+- 上传/清理：`dist/SHA256SUMS-1.1-preview.txt` 追加 Windows 行 → **334 B**，sha256 `861e2c7a0b6839934a48756d9d7d1e2e171056275269192fb39190a167e58a8a`；`sha256sum -c` 3/3 通过；上传 Windows zip + 更新后的 SHA256SUMS 到 release `1.1-preview`（替换旧 SHA 资产），release notes 更新为三平台；按 run209 约定删除 `1.0-preview` release/tag；当前只保留 `1.1-preview`。
+- 未由维护者在 Windows 真机运行；Windows 成员构建/验证；真实游戏内 smoke 仍未做。
