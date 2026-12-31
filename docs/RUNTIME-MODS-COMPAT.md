@@ -39,9 +39,9 @@ Report markers: `"format": "mhguxx-rm-compat"`, `"schema": 2`. Top-level keys in
 | `platform` | `android`, `ohos`, `windows`, `macos`, `linux` or `other`; same as top-level `platform`. |
 | `game` | Game version string; same as top-level `game` (`1.4.0`). |
 | `effects` | `true` when this host exports `rm_native_effects_v1` (Windows `EFFEKSEER=1` enabled build); ordinary/Linux builds report `false`. Only says the export exists, not that effect resources are ready. |
-| `capabilities` | Six rows for IDs `0x0001..0x0006` in order, each `{id, supported, version, flags}`, produced by the same capability lookup as the SDK queries (`0x0001` lifecycle 1/1/0; `0x0002` environment 1/1/0; `0x0003` content32 0/0/0; `0x0004` icon16 0/0/0; `0x0005` render.effects dynamic; `0x0006` content32.catalog dynamic). |
+| `capabilities` | Six rows for IDs `0x0001..0x0006` in order, each `{id, supported, version, flags}`, produced by the same capability lookup as the SDK queries (`0x0001` lifecycle 1/1/0; `0x0002` environment 1/1/0; `0x0003` content32 0/0/0; `0x0004` icon16 1/1/0 since U29; `0x0005` render.effects dynamic; `0x0006` content32.catalog dynamic). |
 
-`0x0006` is **not hardcoded** in the report: it mirrors the host capability lookup. With U28a merged it is `1/1/0` (`0x0003` content32 and `0x0004` icon16 remain `0/0/0` until U28b/U29). `effects` and the `0x0005` row are consistent (both derive from the same `rm_native_effects_v1` availability check).
+`0x0006` is **not hardcoded** in the report: it mirrors the host capability lookup. With U28a merged it is `1/1/0`, and `0x0004` icon16 is `1/1/0` since U29 (`0x0003` content32 remains `0/0/0` until U28b). `effects` and the `0x0005` row are consistent (both derive from the same `rm_native_effects_v1` availability check).
 
 ### `modules[]` extension fields
 

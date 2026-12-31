@@ -1,7 +1,8 @@
 #ifndef MOD_NATIVE_CONTENT_H
 #define MOD_NATIVE_CONTENT_H
 // P2.1 independent native export: read-only query over the global Runtime Mods content catalog
-// (weapon_piece / style_id / icon_slot / model_id / item / equipment / trait / monster / quest / map / recipe).
+// (weapon_piece / style_id / icon_slot / model_id / item / equipment / trait / monster / quest / map / recipe;
+// since U29 icon_slot is u16 128..65535, capability 0x0004 = 1/1, the other guest-bound kinds stay u16).
 // Lua, WASM and Native share the catalog. Claims are freed on mod rollback/unload/shutdown.
 // Versioned structure: check size >= sizeof and version == 1 before calling. All strings are UTF-8, NUL-terminated and
 // truncated to the caller's buffer; meta_get/meta_at return the number of bytes written (excluding NUL), or <= 0 when

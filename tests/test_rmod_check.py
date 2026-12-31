@@ -240,8 +240,9 @@ local hd = rm.on_stage('shutdown', function() end)
             ({"optional_capabilities": "0x0099"}, "optional_capabilities references unknown capability id 0x0099"),
             ({"requires_capabilities": "0x0003"},
              "requires_capabilities needs reserved capability 0x0003 (content32) @1, this host provides v0"),
-            ({"optional_capabilities": "0x0004"},
-             "optional_capabilities needs reserved capability 0x0004 (icon16) @1, this host provides v0"),
+            # 0x0004 icon16 has been provided at v1 since U29: only a higher @min_version warns.
+            ({"optional_capabilities": "0x0004@2"},
+             "optional_capabilities needs capability 0x0004 (icon16) @2, this host provides v1"),
             # 0x0006 content32.catalog has been provided at v1 since U28a: only a higher @min_version warns.
             ({"optional_capabilities": "0x0006@2"},
              "optional_capabilities needs capability 0x0006 (content32.catalog) @2, this host provides v1"),
@@ -260,6 +261,9 @@ local hd = rm.on_stage('shutdown', function() end)
         # 0x0006 must be a known, supported ID: no unknown/reserved warning, and @1 is satisfied.
         _e, w = self.errors(self.make(mod="warncap6", fields={"optional_capabilities": "0x0006"}))
         self.assertFalse(any("unknown capability" in x or "reserved capability" in x for x in w), w)
+        # 0x0004 icon16 (U29) is provided at v1 as well: @1 is satisfied and only a higher @min_version warns.
+        _e, w = self.errors(self.make(mod="warncap4", fields={"requires_capabilities": "0x0004"}))
+        self.assertFalse(any("unknown capability" in x or "reserved capability" in x or "provides v" in x for x in w), w)
         _e, w = self.errors(self.make(mod="warncap6req", fields={"requires_capabilities": "0x0006"},
                                       lua=GOOD_LUA))
         self.assertEqual((_e, w), ([], []))

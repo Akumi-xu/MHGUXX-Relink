@@ -61,7 +61,8 @@ pub(super) fn weapon_type(id: u16) -> Option<(&'static Entry, Weapon)> {
 #[derive(Clone, Copy)]
 pub(crate) struct Presentation {
     pub ranged: bool,
-    pub icon: u8,
+    /// U29 icon16: effective icon slot (u16; 0..=127 native atlas, 128..=65535 private TEX).
+    pub icon: u16,
 }
 
 #[derive(Clone, Copy)]
@@ -204,7 +205,7 @@ unsafe fn register_with_curves(
                 })),
                 custom: Some(equipment),
                 native: None,
-                kind: Presentation { ranged: kind.ranged, icon: kind.icon },
+                kind: Presentation { ranged: kind.ranged, icon: entry.icon },
                 levels,
                 sharpness,
                 model,
@@ -664,7 +665,9 @@ pub(crate) static API: registry::Service = registry::Service {
     register,
     register_equipment,
     model_path,
-    register_icon: super::icon::register,
+    // WPN9 keeps its frozen register_icon(u8) field; the u16 path is the independent mhgu_register_icon_v2
+    // endpoint (U29) plus the batch JSON icons/weapon_type/native icon_slot chain.
+    register_icon: super::icon::register_u8,
     base: self::base,
     level,
     equipped,

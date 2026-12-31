@@ -1812,6 +1812,18 @@ void runtime_mods_content_drain(Cpu *c, uint32_t (*send)(Cpu *, const char *, ui
         "\"controller\":\"stock\",\"art_slots\":0}]}";
     assert(!send(c, no_arts, sizeof no_arts - 1));
     assert(noted_stock == 1);
+    // U29 icon16: batch icons[] and styles[].weapon_type.icon accept u16 slots 128..65535 (256, 300, 0xffff) while
+    // native atlas slots <128, >0xffff and duplicates still fail; one batch registers type 300 with the u16 icon.
+    static const char icon_low[] = "{\"icons\":[{\"slot\":127,\"path\":\"GUI\\\\u29\\\\low\"}]}";
+    assert(send(c, icon_low, sizeof icon_low - 1) == 2);
+    static const char icon_big[] = "{\"icons\":[{\"slot\":65536,\"path\":\"GUI\\\\u29\\\\big\"}]}";
+    assert(send(c, icon_big, sizeof icon_big - 1) == 2);
+    static const char icon16[] = "{\"icons\":[{\"slot\":256,\"path\":\"GUI\\\\u29\\\\i256\"},"
+        "{\"slot\":300,\"path\":\"GUI\\\\u29\\\\i300\"},{\"slot\":65535,\"path\":\"GUI\\\\u29\\\\imax\"}],"
+        "\"styles\":[{\"id\":60008,\"weapon\":300,\"weapon_type\":{\"name\":\"U29 class\",\"icon\":300,\"ranged\":false},"
+        "\"name\":\"U29 type\",\"details\":\"\",\"controller\":\"stock\",\"art_slots\":0}]}";
+    assert(!send(c, icon16, sizeof icon16 - 1));
+    assert(send(c, icon16, sizeof icon16 - 1) == 2);  // duplicate icon slots/type/style id rejected on replay
     assert(send(c, batch, (uint32_t)n) == 0);
     assert(LD32(RANGE) == 0xe51ff004u && interp_owns(LD32(RANGE+4)));
     assert(send(c, batch, (uint32_t)n) == 2);

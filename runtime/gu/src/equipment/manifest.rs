@@ -614,7 +614,7 @@ pub(crate) struct NativeWeaponJson {
     #[serde(default)]
     pub icon: Option<String>,
     #[serde(default)]
-    pub icon_slot: Option<u8>,
+    pub icon_slot: Option<u16>,
     #[serde(default)]
     pub model_id: Option<u16>,
     #[serde(default)]
@@ -979,7 +979,7 @@ pub(crate) struct UnifiedManifestJson {
 #[derive(Clone, Debug)]
 pub(crate) struct ParsedNativeWeapon {
     pub smithy: Option<crate::weapon::smithy::Smithy>,
-    pub icon: Option<(u8, CString)>,
+    pub icon: Option<(u16, CString)>,
     pub base: NativeWeaponBase,
     pub auto_model_id: bool,
     pub levels: Vec<NativeWeaponLevel>,
@@ -1740,10 +1740,10 @@ fn parse_native_weapon_entry(
 
     let icon = match (w.icon_slot, &w.icon) {
         (None, None) => None,
-        (Some(slot @ 128..=255), Some(path)) if wide && path.len() < 64
+        (Some(slot @ 128..=65535), Some(path)) if wide && path.len() < 64
             && !path.contains(':') && !path.contains("..") && !path.starts_with(['/', '\\']) =>
                 Some((slot, cstr_path_str(path)?)),
-        _ => return Err(String::from("Expected a private icon path + slot 128..255 on a Relink weapon")),
+        _ => return Err(String::from("Expected a private icon path + slot 128..65535 on a Relink weapon")),
     };
     let mut parsed = ParsedNativeWeapon {
         smithy: w.smithy,

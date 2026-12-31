@@ -44,6 +44,9 @@ pub(crate) struct Entry {
     manual: gu_bindings::sync::Shared<Option<&'static [manual::Page]>>,
     pub(crate) style: &'static Style,
     pub(crate) kind: Option<gu_bindings::weapon::Weapon>,
+    /// Effective icon slot for this entry (U29 u16; 0..=127 native atlas, 128..=65535 private TEX). WPN9's
+    /// `Weapon.icon` field stays u8; batch JSON weapon types carry their u16 icon here instead.
+    pub(crate) icon: u16,
     pub(super) weapon_name: Option<&'static CStr>,
     pub(super) name: CString,
     pub(super) details: CString,
@@ -81,7 +84,19 @@ pub(crate) unsafe fn register_entry(
     name: *const c_char,
     details: *const c_char,
 ) -> u32 {
+    unsafe { register_entry_with_icon(style, weapon, name, details, None) }
+}
+
+// U29: batch JSON weapon types pass their u16 icon slot explicitly (WPN9's Weapon.icon stays u8).
+pub(crate) unsafe fn register_entry_with_icon(
+    style: &'static Style,
+    weapon: Option<(gu_bindings::weapon::Weapon, &'static CStr)>,
+    name: *const c_char,
+    details: *const c_char,
+    icon: Option<u16>,
+) -> u32 {
     let kind = weapon.map(|(kind, _)| kind);
+    let icon = icon.unwrap_or_else(|| kind.map_or(0, |kind| u16::from(kind.icon)));
     if crate::save::custom_id(style.id).is_none()
         || (kind.is_none() && style.weapon as usize >= crate::save::WEAPONS)
         || style.art_slots > 3
@@ -125,6 +140,7 @@ pub(crate) unsafe fn register_entry(
             manual: gu_bindings::sync::Shared::new(None),
             style,
             kind,
+            icon,
             weapon_name: weapon.map(|(_, name)| name),
             name,
             details,

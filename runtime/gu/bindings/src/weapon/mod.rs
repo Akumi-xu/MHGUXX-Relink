@@ -195,6 +195,8 @@ impl EquippedWeapon {
 }
 
 #[cfg(all(target_arch = "arm", target_endian = "little"))]
+pub mod icon;
+#[cfg(all(target_arch = "arm", target_endian = "little"))]
 pub mod registry;
 
 #[cfg(test)]

@@ -84,7 +84,7 @@ struct Variant {
     #[serde(default)]
     no_terrain: bool,
     #[serde(default)]
-    resources: Vec<Icon>,
+    resources: Vec<ResourceIcon>,
     #[serde(alias = "icon_tile")]
     atlas: Option<u8>,
     #[serde(alias = "icon_texture")]
@@ -153,7 +153,14 @@ enum Actor {
 
 #[derive(Deserialize)]
 #[serde(deny_unknown_fields)]
+// Batch `icons[]` rows and weapon-type icons use U29 u16 slots (128..=65535). Monster resource slots stay u8.
 struct Icon {
+    slot: u16,
+    path: CString,
+}
+#[derive(Deserialize)]
+#[serde(deny_unknown_fields)]
+struct ResourceIcon {
     slot: u8,
     path: CString,
 }
@@ -173,7 +180,7 @@ struct Music {
 #[serde(deny_unknown_fields)]
 struct WeaponType {
     name: CString,
-    icon: u8,
+    icon: u16,
     ranged: bool,
 }
 #[derive(Deserialize)]
@@ -309,10 +316,13 @@ impl Binding {
     fn install(self) -> Result<(), String> {
         let id = u32::from(self.id);
         let has_moves = !self.moves.is_empty();
+        let mut type_icon: Option<u16> = None;
         let kind = self.weapon_type.map(|t| {
+            type_icon = Some(t.icon);
             let weapon = Weapon {
                 id: WeaponId::new(self.weapon).unwrap(),
-                icon: t.icon,
+                // Legacy WPN9 u8 field: the effective U29 u16 slot is passed to register_entry_with_icon below.
+                icon: t.icon as u8,
                 ranged: t.ranged,
             };
             let name: &'static core::ffi::CStr = Box::leak(t.name.into_boxed_c_str());
@@ -343,11 +353,12 @@ impl Binding {
                 commands: None,
             }));
             let rc = unsafe {
-                weapon::style::register_entry(
+                weapon::style::register_entry_with_icon(
                     style,
                     kind,
                     self.name.as_ptr(),
                     self.details.as_ptr(),
+                    type_icon,
                 )
             };
             if rc != 0 {

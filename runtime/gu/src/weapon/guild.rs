@@ -609,14 +609,15 @@ unsafe fn draw_usage(view: u32) -> u32 {
         if layout == 0 || card == 0 {
             return original!(view);
         }
+        // U29: keep the entry's u16 icon slot next to the legacy Weapon kind (Weapon.icon stays u8).
         let mut kinds: Vec<_> = if own(card) {
             style::registered_entries()
-                .filter_map(|entry| entry.kind)
+                .filter_map(|entry| Some((entry.kind?, entry.icon)))
                 .collect()
         } else {
             Vec::new()
         };
-        kinds.sort_unstable_by_key(|kind| kind.id.get());
+        kinds.sort_unstable_by_key(|&(kind, _)| kind.id.get());
         let Some(chart) = chart_for(view, layout, kinds.len()) else {
             return original!(view);
         };
@@ -630,14 +631,14 @@ unsafe fn draw_usage(view: u32) -> u32 {
             kinds
                 .iter()
                 .take(chart.extra.len())
-                .map(|kind| {
+                .map(|&(kind, icon)| {
                     let totals = data
                         .guild_card
                         .usage
                         .get(&kind.id.get())
                         .copied()
                         .unwrap_or_default();
-                    (u32::from(kind.icon), count(totals, tab))
+                    (u32::from(icon), count(totals, tab))
                 })
                 .collect()
         });

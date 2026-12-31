@@ -205,7 +205,7 @@ unsafe fn notes_list(panel: u32) -> u32 {
                     *row,
                     2,
                     0,
-                    u32::from(entry.kind.unwrap().icon)
+                    u32::from(entry.icon)
                 );
                 entry.weapon_name.unwrap()
             } else {
@@ -258,8 +258,8 @@ unsafe fn notes_draw(panel: u32) -> u32 {
         gu!(0x65eb68, 0);
         gu!(0x54533c, layout, 0x27, 1);
         gu!(0x56e538, panel, 0x27, 1_000_006);
-        let (weapon, icon) = if let (Some(name), Some(kind)) = (entry.weapon_name, entry.kind) {
-            (name.as_ptr() as u32, u32::from(kind.icon))
+        let (weapon, icon) = if let (Some(name), Some(_kind)) = (entry.weapon_name, entry.kind) {
+            (name.as_ptr() as u32, u32::from(entry.icon))
         } else {
             let id = get(gu_bindings::memory::text() + 0x163b05c, index * 4);
             (

@@ -17,7 +17,7 @@ struct Menu {
     enabled: [u8; 4],
     count: u8,
     selected: u8,
-    icon: u8,
+    icon: u16,
 }
 static MENU: Shared<Option<Menu>> = Shared::new(None);
 
