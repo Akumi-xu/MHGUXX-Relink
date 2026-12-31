@@ -18,7 +18,7 @@ static PartyJoinMsg pj_inbox[32];static uint32_t pj_ips[32];static unsigned pj_c
 static struct{PartyJoinMsg hello;uint32_t ip;uint64_t seen;}pj_peers[4];
 static struct{
     unsigned phase,me,owner,newcomer,members,ready,loaded,prepared,actors_done,work_slot;
-    uint32_t room,ticket,group,task,map,entry;
+    uint32_t room,ticket,group,task,map,entry,gate_request;
     uint64_t next,until,cleanup;
 }pj;
 static atomic_int pj_clicked;
@@ -92,6 +92,7 @@ static void pj_stop(const char*why){
     latejoin_xth_host_leave(pj.newcomer);
     latejoin_xth_guest_leave();
 }
+#include "quest_party_gate.h"
 static bool pj_select(unsigned peer){
     if(peer>3||!pj_peers[peer].ip||plat_now_ns()-pj_peers[peer].seen>15000000000ull)return false;
     pj_native_peer=peer;pj_native_ip=pj_peers[peer].ip;pj_native_guid=pj_peers[peer].hello.guid;
@@ -270,21 +271,7 @@ static bool pj_poll(Cpu*c){
             if(!pj_select(slot)){pj_stop("owner_identity");continue;}
             bentry_selected_task=pj.task;bentry_selected_map=pj.map;bentry_entry_area=pj.entry;
             /* B4-min midjoin gate (before quest_B_entry_request / bentry_quarantine). */
-            RmHsTaskInfo ti={0};ti.quest_id=pj.task;ti.map_id=pj.map;
-            if(handshake_gate_begin(RMHS_MODE_MIDJOIN,&ti,ip)==RMHS_ERR_OK){
-                RmHsGateResult gr;int gst=handshake_gate_poll(&gr);
-                if(gst==RMHS_GATE_PENDING){pj.phase=8;atomic_store(&lj_display,1);}
-                else if(gst==RMHS_GATE_DONE&&gr.verdict==RMHS_BLOCK){
-                    overlay_notice_for("Mid-Join Blocked (Mod Handshake)",gr.summary,7000);
-                    pj_stop("handshake_blocked");
-                }else{
-                    if(gst==RMHS_GATE_DONE&&gr.verdict==RMHS_DEGRADE)
-                        overlay_notice_for("Mod Handshake Warning",gr.summary,5000);
-                    pj.phase=3;quest_B_entry_request();atomic_store(&lj_display,2);
-                }
-            }else{
-                pj.phase=3;quest_B_entry_request();atomic_store(&lj_display,2);
-            }
+            pj_gate_begin(ip);
         }
         if(m->op==PJ_PREPARE&&slot==m->owner&&(m->members&(1u<<me))&&m->owner<4&&m->newcomer<4&&
            m->members<=15&&(m->members&(1u<<m->owner))&&(m->members&(1u<<m->newcomer))&&!(m->members&~connected)&&m->group){
@@ -324,20 +311,7 @@ static bool pj_poll(Cpu*c){
             else LOG("[party272] need one active task offer, found=%u; wait for task load then click again\n",offers);
         }
     }
-    if(pj.phase==8){
-        RmHsGateResult gr;int gst=handshake_gate_poll(&gr);
-        if(gst==RMHS_GATE_DONE){
-            if(gr.verdict==RMHS_BLOCK){
-                overlay_notice_for("Mid-Join Blocked (Mod Handshake)",gr.summary,7000);
-                pj_stop("handshake_blocked");
-            }else{
-                if(gr.verdict==RMHS_DEGRADE)overlay_notice_for("Mod Handshake Warning",gr.summary,5000);
-                pj.phase=3;quest_B_entry_request();atomic_store(&lj_display,2);
-            }
-        }else if(gst==RMHS_GATE_IDLE){
-            pj_stop("handshake_cancelled");
-        }
-    }
+    if(pj.phase==8)pj_gate_poll();
     if(pj.phase==3&&!bentry_phase&&!atomic_load(&bentry_request)&&!atomic_load(&bentry_quarantine))pj_stop("resource_preparation_failed");
     if(pj.phase&&pj.phase!=7&&pj.phase!=99&&now>=pj.until)pj_stop("timeout");
     if(pj.phase==4&&pj.prepared&&pj_prepare_actors(c)){pj.phase=5;pj.ready|=1u<<me;pj.next=0;}

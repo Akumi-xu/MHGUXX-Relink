@@ -18,7 +18,7 @@
 #include "../hle.h"
 #include "../mod_handshake_host.h"
 #include "../net/net.h"
-#include "../overlay.h"
+#include "../overlay_notice.h"
 
 #define FN_SEL_UPDATE  0x5b7b94u   // sQuestSelector::update(sel) (runs every town frame on game thread)
 #define FN_START       0x5bf934u   // host depart confirm: returns 1 to start quest, 0 to cancel cleanly (0x986a14)
@@ -41,13 +41,22 @@
 #define FLAG_READY     0x04u
 #define FLAG_DEPART    0x08u
 
+typedef struct {
+    uint32_t sel, quest_id;
+    char room[33];
+    int count;
+    uint32_t ips[RMHS_MAX_PEERS];
+} DepartContext;
+
+static bool selector_hooked, fallback_hooked;
 static struct {
     bool pending;
     bool from_start;
     bool resume_start;
     bool approved_start;
     bool approved_depart;
-    uint32_t quest_id;
+    uint32_t request_id;
+    DepartContext ctx;
 } g_dep;
 
 static bool sane_ptr(uint32_t a) {
@@ -96,220 +105,201 @@ static void depart_cancel_restore(uint32_t sel) {
     if (sane_ptr(main_obj)) ST8(main_obj + MAIN_DEPLOCK, 0);
 }
 
-/* Primary host depart gate at FN_START (0x5bf934): runs before any network start packet, HUD hide, or input lock. */
-static void town_start_gate(Cpu *c) {
-    uint32_t sel = c->r[0];
-    uint32_t qid;
-    uint32_t peer_ips[RMHS_MAX_PEERS];
-    int np;
-    RmHsTaskInfo task;
+static void depart_reset(void) {
+    // The host gate is shared with mid-join. Only discard our local continuation.
+    memset(&g_dep, 0, sizeof g_dep);
+}
+
+static bool depart_context(uint32_t sel, DepartContext *ctx) {
+    int count, max;
+    if (!sane_ptr(sel) || !ldn_net_up()) return false;
+    ctx->sel = sel;
+    ctx->quest_id = LD32(sel + SEL_ORDERED);
+    if (!ctx->quest_id) return false;
+    ctx->count = ldn_players(ctx->ips, NULL, RMHS_MAX_PEERS);
+    if (ctx->count <= 0 || !ldn_party(&count, &max, ctx->room, sizeof ctx->room)) return false;
+    // A slot reorder alone does not change the set of participants.
+    for (int i = 1; i < ctx->count; i++) {
+        uint32_t ip = ctx->ips[i];
+        int j = i;
+        while (j && ctx->ips[j - 1] > ip) {
+            ctx->ips[j] = ctx->ips[j - 1];
+            j--;
+        }
+        ctx->ips[j] = ip;
+    }
+    return true;
+}
+
+static bool depart_matches(const DepartContext *ctx) {
+    return g_dep.ctx.sel == ctx->sel && g_dep.ctx.quest_id == ctx->quest_id &&
+           g_dep.ctx.count == ctx->count && !strcmp(g_dep.ctx.room, ctx->room) &&
+           !memcmp(g_dep.ctx.ips, ctx->ips, sizeof(uint32_t) * ctx->count);
+}
+
+static void depart_wait(uint32_t sel) {
+    ST8(sel + SEL_FLAGS, (uint8_t)(LD8(sel + SEL_FLAGS) & ~FLAG_DEPART));
+    ST32(sel + SEL_REQUEST, 0);
+}
+
+static bool depart_allowed(const RmHsGateResult *gr) {
+    if (gr->verdict == RMHS_BLOCK) {
+        overlay_notice_for("Quest Blocked (Mod Handshake)", gr->summary, 7000);
+        return false;
+    }
+    if (gr->verdict == RMHS_DEGRADE) overlay_notice_for("Mod Handshake Warning", gr->summary, 5000);
+    return true;
+}
+
+// Both entry points replace the previous attempt BEFORE begin, including error and immediate-result paths.
+static void depart_begin(Cpu *c, const DepartContext *ctx, bool start) {
+    RmHsTaskInfo task = {.quest_id = ctx->quest_id};
     RmHsGateResult gr;
-    int st;
-
-    if (!ldn_net_up() || in_quest()) {
-        fnhook_call_original(c, FN_START);
-        return;
-    }
-    np = ldn_players(peer_ips, NULL, RMHS_MAX_PEERS);
-    if (np <= 0) {
-        fnhook_call_original(c, FN_START);
-        return;
-    }
-    if (!sane_ptr(sel)) sel = LD32(G_SELECTOR);
-    qid = sane_ptr(sel) ? LD32(sel + SEL_ORDERED) : 0;
-    if (!qid) {
-        fnhook_call_original(c, FN_START);
-        return;
-    }
-
-    if (g_dep.approved_start && g_dep.quest_id == qid) {
-        g_dep.approved_start = false;
-        g_dep.approved_depart = true;
-        fnhook_call_original(c, FN_START);
-        return;
-    }
-
-    if (g_dep.pending && g_dep.quest_id == qid) {
-        c->r[0] = 0;
-        return;
-    }
-
-    memset(&task, 0, sizeof task);
-    task.quest_id = qid;
+    uint32_t fn = start ? FN_START : FN_TOWN_DEPART;
+    depart_reset();
     if (handshake_gate_begin(RMHS_MODE_DEPART, &task, 0) != RMHS_ERR_OK) {
-        fnhook_call_original(c, FN_START);
+        fnhook_call_original(c, fn);
         return;
     }
 
-    st = handshake_gate_poll(&gr);
+    int st = handshake_gate_poll(&gr);
+    if (st == RMHS_GATE_PENDING) {
+        g_dep.ctx = *ctx;
+        g_dep.request_id = gr.request_id;
+        g_dep.pending = true;
+        g_dep.from_start = start;
+        if (start) c->r[0] = 0;
+        else depart_wait(ctx->sel);
+        return;
+    }
     if (st == RMHS_GATE_DONE) {
-        if (gr.verdict == RMHS_BLOCK) {
-            overlay_notice_for("Quest Blocked (Mod Handshake)", gr.summary, 7000);
+        if (!depart_allowed(&gr)) {
+            if (start) c->r[0] = 0;
+            else depart_cancel_restore(ctx->sel);
+            return;
+        }
+        if (start && fallback_hooked) {
+            g_dep.ctx = *ctx;
+            g_dep.approved_depart = true;
+        }
+    }
+    fnhook_call_original(c, fn);
+    if (start && c->r[0] != 1u) depart_reset();
+}
+
+static void town_start_gate(Cpu *c) {
+    uint32_t sel = sane_ptr(c->r[0]) ? c->r[0] : LD32(G_SELECTOR);
+    DepartContext ctx = {0};
+    if (!selector_hooked) {
+        // No selector tick can resume a cancelled start. Leave the fallback in charge.
+        fnhook_call_original(c, FN_START);
+        return;
+    }
+    if (in_quest() || !depart_context(sel, &ctx)) {
+        bool resuming = g_dep.approved_start;
+        depart_reset();
+        if (resuming) c->r[0] = 0;
+        else fnhook_call_original(c, FN_START);
+        return;
+    }
+    if (g_dep.approved_start) {
+        g_dep.approved_start = false;
+        if (!depart_matches(&ctx)) {
+            depart_reset();
             c->r[0] = 0;
             return;
         }
-        if (gr.verdict == RMHS_DEGRADE) overlay_notice_for("Mod Handshake Warning", gr.summary, 5000);
-        g_dep.quest_id = qid;
         g_dep.approved_depart = true;
         fnhook_call_original(c, FN_START);
-        if (c->r[0] != 1u) {
-            /* the game refused after approval: no stale pass-through for the fallback 0x8c02a4 gate */
-            g_dep.approved_depart = false;
-            g_dep.quest_id = 0;
-        }
         return;
     }
-
-    if (st == RMHS_GATE_PENDING) {
-        g_dep.pending = true;
-        g_dep.from_start = true;
-        g_dep.resume_start = false;
-        g_dep.approved_start = false;
-        g_dep.approved_depart = false;
-        g_dep.quest_id = qid;
+    if ((g_dep.pending || g_dep.resume_start) && depart_matches(&ctx)) {
         c->r[0] = 0;
         return;
     }
-
-    fnhook_call_original(c, FN_START);
+    depart_begin(c, &ctx, true);
 }
 
-/* Town-frame selector update hook (0x5b7b94): resumes an approved FN_START departure cleanly on the game thread. */
 static void town_selector_tick(Cpu *c) {
     if (g_dep.resume_start) {
         uint32_t sel = c->r[0];
-        uint32_t qid = g_dep.quest_id;
+        DepartContext ctx = {0};
         g_dep.resume_start = false;
-        if (!in_quest() && sane_ptr(sel) && qid && LD32(sel + SEL_ORDERED) == qid) {
+        if (!in_quest() && sel == LD32(G_SELECTOR) && depart_context(sel, &ctx) &&
+            depart_matches(&ctx) && LD32(sel + SEL_REQUEST) != 3u) {
+            // This permission exists only for the synchronous guest_call, even if FN_ENTER is bypassed.
             g_dep.approved_start = true;
-            g_dep.approved_depart = true;
-            if (call1(c, FN_START, sel) == 1u) {
+            uint32_t result = call1(c, FN_START, sel);
+            g_dep.approved_start = false;
+            if (result == 1u && g_dep.approved_depart) {
                 ST8(sel + SEL_FLAGS, (uint8_t)(LD8(sel + SEL_FLAGS) | FLAG_READY | FLAG_DEPART));
+                if (!fallback_hooked) depart_reset();
             } else {
-                g_dep.approved_start = false;
-                g_dep.approved_depart = false;
-                g_dep.quest_id = 0;
+                depart_reset();
             }
         } else {
-            g_dep.quest_id = 0;
+            depart_reset();
         }
     }
     fnhook_call_original(c, FN_SEL_UPDATE);
 }
 
-/* Secondary fallback depart gate at FN_TOWN_DEPART (0x8c02a4) for paths that do not go through FN_START (e.g. LateJoin). */
 static void town_depart_gate(Cpu *c) {
-    uint32_t sel, qid;
-    uint32_t peer_ips[RMHS_MAX_PEERS];
-    int np;
-    RmHsTaskInfo task;
-    RmHsGateResult gr;
-    int st;
-
-    if (!ldn_net_up()) {
+    uint32_t sel = LD32(G_SELECTOR);
+    DepartContext ctx = {0};
+    if (!depart_context(sel, &ctx) || (g_dep.approved_depart && depart_matches(&ctx))) {
+        depart_reset();
         fnhook_call_original(c, FN_TOWN_DEPART);
         return;
     }
-    np = ldn_players(peer_ips, NULL, RMHS_MAX_PEERS);
-    if (np <= 0) {
-        fnhook_call_original(c, FN_TOWN_DEPART);
+    if ((g_dep.pending || g_dep.resume_start) && depart_matches(&ctx)) {
+        depart_wait(sel);
         return;
     }
-    sel = LD32(G_SELECTOR);
-    qid = sane_ptr(sel) ? LD32(sel + SEL_ORDERED) : 0;
-    if (!qid) {
-        fnhook_call_original(c, FN_TOWN_DEPART);
-        return;
-    }
-
-    if (g_dep.approved_depart && g_dep.quest_id == qid) {
-        g_dep.approved_depart = false;
-        g_dep.quest_id = 0;
-        fnhook_call_original(c, FN_TOWN_DEPART);
-        return;
-    }
-
-    if (g_dep.pending && g_dep.quest_id == qid) {
-        ST8(sel + SEL_FLAGS, (uint8_t)(LD8(sel + SEL_FLAGS) & ~FLAG_DEPART));
-        ST32(sel + SEL_REQUEST, 0);
-        return;
-    }
-
-    memset(&task, 0, sizeof task);
-    task.quest_id = qid;
-    if (handshake_gate_begin(RMHS_MODE_DEPART, &task, 0) != RMHS_ERR_OK) {
-        fnhook_call_original(c, FN_TOWN_DEPART);
-        return;
-    }
-
-    st = handshake_gate_poll(&gr);
-    if (st == RMHS_GATE_DONE) {
-        if (gr.verdict == RMHS_BLOCK) {
-            overlay_notice_for("Quest Blocked (Mod Handshake)", gr.summary, 7000);
-            depart_cancel_restore(sel);
-            return;
-        }
-        if (gr.verdict == RMHS_DEGRADE) overlay_notice_for("Mod Handshake Warning", gr.summary, 5000);
-        fnhook_call_original(c, FN_TOWN_DEPART);
-        return;
-    }
-
-    if (st == RMHS_GATE_PENDING) {
-        g_dep.pending = true;
-        g_dep.from_start = false;
-        g_dep.resume_start = false;
-        g_dep.approved_start = false;
-        g_dep.approved_depart = false;
-        g_dep.quest_id = qid;
-        ST8(sel + SEL_FLAGS, (uint8_t)(LD8(sel + SEL_FLAGS) & ~FLAG_DEPART));
-        ST32(sel + SEL_REQUEST, 0);
-        return;
-    }
-
-    fnhook_call_original(c, FN_TOWN_DEPART);
+    depart_begin(c, &ctx, false);
 }
 
 void handshake_gate_tick(void) {
-    RmHsGateResult gr;
-    uint32_t sel;
-    int st;
+    if (!g_dep.ctx.quest_id) return;
+    uint32_t sel = LD32(G_SELECTOR);
+    DepartContext ctx = {0};
+    bool fallback = g_dep.pending && !g_dep.from_start;
+    bool same_selector = sel == g_dep.ctx.sel && LD32(sel + SEL_ORDERED) == g_dep.ctx.quest_id;
+    bool active = in_quest();
+    if (!same_selector || active || LD32(sel + SEL_REQUEST) == 3u ||
+        !depart_context(sel, &ctx) || !depart_matches(&ctx)) {
+        if (fallback && same_selector && !active) depart_cancel_restore(sel);
+        depart_reset();
+        return;
+    }
     if (!g_dep.pending) return;
-    st = handshake_gate_poll(&gr);
-    if (st == RMHS_GATE_PENDING) return;
+
+    RmHsGateResult gr;
+    int st = handshake_gate_poll(&gr);
+    bool ours = gr.mode == RMHS_MODE_DEPART && gr.quest_id == ctx.quest_id && gr.request_id == g_dep.request_id;
+    if (ours && st == RMHS_GATE_PENDING) return;
+    if (!ours || st != RMHS_GATE_DONE || !depart_allowed(&gr)) {
+        if (fallback) depart_cancel_restore(sel);
+        depart_reset();
+        return;
+    }
     g_dep.pending = false;
-    if (st != RMHS_GATE_DONE) {
-        if (!g_dep.from_start) depart_cancel_restore(LD32(G_SELECTOR));
-        g_dep.from_start = false;
-        g_dep.quest_id = 0;
-        return;
-    }
-    if (gr.verdict == RMHS_BLOCK) {
-        if (!g_dep.from_start) depart_cancel_restore(LD32(G_SELECTOR));
-        g_dep.from_start = false;
-        g_dep.quest_id = 0;
-        overlay_notice_for("Quest Blocked (Mod Handshake)", gr.summary, 7000);
-        return;
-    }
-    if (gr.verdict == RMHS_DEGRADE) overlay_notice_for("Mod Handshake Warning", gr.summary, 5000);
-    if (g_dep.from_start) {
-        g_dep.from_start = false;
-        g_dep.resume_start = true;
-        return;
-    }
-    sel = LD32(G_SELECTOR);
-    if (sane_ptr(sel) && LD32(sel + SEL_ORDERED) == g_dep.quest_id) {
+    g_dep.from_start = false;
+    if (fallback) {
         g_dep.approved_depart = true;
         ST8(sel + SEL_FLAGS, (uint8_t)(LD8(sel + SEL_FLAGS) | FLAG_DEPART));
     } else {
-        g_dep.quest_id = 0;
+        g_dep.resume_start = true;
     }
 }
 
 void handshake_gate_init(void) {
     if (!fnhook_set_outer(FN_START, hle_register("handshake:start_gate", town_start_gate)))
         LOG("[rm] handshake: start gate hook at 0x%x could not be installed\n", (unsigned)FN_START);
-    if (!fnhook_set_outer(FN_SEL_UPDATE, hle_register("handshake:sel_tick", town_selector_tick)))
+    selector_hooked = fnhook_set_outer(FN_SEL_UPDATE, hle_register("handshake:sel_tick", town_selector_tick));
+    if (!selector_hooked)
         LOG("[rm] handshake: selector tick hook at 0x%x could not be installed\n", (unsigned)FN_SEL_UPDATE);
-    if (!fnhook_set_outer(FN_TOWN_DEPART, hle_register("handshake:depart_gate", town_depart_gate)))
+    fallback_hooked = fnhook_set_outer(FN_TOWN_DEPART, hle_register("handshake:depart_gate", town_depart_gate));
+    if (!fallback_hooked)
         LOG("[rm] handshake: depart gate hook at 0x%x could not be installed\n", (unsigned)FN_TOWN_DEPART);
 }
