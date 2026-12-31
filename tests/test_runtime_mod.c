@@ -3325,14 +3325,11 @@ static void native_entry_case(const char *extra, const char *expected) {
     stop();
 }
 
+static const char *v18_ext(void);
+
 static void abi_case(int mode, const char *bounds, const char *expected) {
-#ifdef _WIN32
-    const char *ext = "dll";
-#else
-    const char *ext = "so";
-#endif
     char extra[512];
-    snprintf(extra, sizeof extra, "kind = native\nnative = abi-%d.%s\n%s\n", mode, ext, bounds);
+    snprintf(extra, sizeof extra, "kind = native\nnative = abi-%d.%s\n%s\n", mode, v18_ext(), bounds);
     native_entry_case(extra, expected);
 }
 
@@ -3375,7 +3372,9 @@ static void test_native_views(void) {
     abi_case(18, "", NULL);                                        // undeclared default {17,13} never gets v18
     // export 17..18: v18 is tried first; registering host state before failing forbids the v17 retry.
     {
-        mod("native-test", "kind = native\nnative = abi-418.so\nnative_abi_min=17\nnative_abi_max=18\n", "");
+        char extra[128];
+        snprintf(extra, sizeof extra, "kind = native\nnative = abi-418.%s\nnative_abi_min=17\nnative_abi_max=18\n", v18_ext());
+        mod("native-test", extra, "");
         const char *ids[] = {"native-test"};
         start(ids, 1);
         CHECK(runtime_mods_loaded_count() == 0 && runtime_mods_failed_count() == 1);
@@ -9979,7 +9978,10 @@ static void test_effects_owner_bridge(void) {
     // An effects owner state acquired during a failed v18 attempt counts as registered host state: no v17 retry.
     {
         fx_state_seq = 1; fx_state_calls = 0; fx_nseen = 0; fx_revoke_calls = 0; fx_last_revoked = NULL;
-        mod("native-test", "kind=native\nnative=abi-17.so\nnative_abi_min=13\nnative_abi_max=18\n", "");
+        char manifest[128];
+        snprintf(manifest, sizeof manifest, "kind=native\nnative=abi-17.%s\nnative_abi_min=13\nnative_abi_max=18\n",
+                 v18_ext());
+        mod("native-test", manifest, "");
         const char *ids[] = {"native-test"};
         start(ids, 1);
         printf("fx-owner fallback: loaded=%d failed=%d err=%s revoke=%d tags=%d\n", runtime_mods_loaded_count(),
@@ -9990,7 +9992,7 @@ static void test_effects_owner_bridge(void) {
         stop();
         // Without the effects state delta the same fixture falls back to v17 and loads.
         fx_state_seq = 0; fx_state = 0;
-        native_entry_case("kind=native\nnative=abi-17.so\nnative_abi_min=13\nnative_abi_max=18\n", "17");
+        native_entry_case(manifest, "17");
     }
     rm_effects_owner_install(NULL);
 }
