@@ -325,6 +325,16 @@ The game also comes with my own LDN server preloaded (server software for hostin
 
 If you only want to play with friends or premade groups, set a matchmaking key in the F1 menu. Everyone who has a matchmaking key set, can only see each other.
 
+### Room types (modded / no mods)
+
+Before creating a hub, choose **Room type** in F1 → Network (or set `RoomType = Auto | NoMods | Modded` under `[Multiplayer]` in `mhguxx-relink.ini`):
+
+- **Auto** (default): marks the hub **Modded** when this game has Forge mods, enabled cheat codes or Runtime Mods loaded; otherwise it is **No mods / assist only**.
+- **No mods / assist only**: for a host whose mods only assist them (UI, information overlays, convenience helpers) and don't change gameplay for other hunters.
+- **Modded**: for gameplay-changing mods, or when other players may need mods too.
+
+The type is fixed when the hub is created and travels with its advertise data: older hub servers relay it unchanged and other new clients read it. F1 → Network → Rooms in the last search lists the hubs from the last search with their host and marked type, in the order the game received them; picking a hub in game also shows its type. **Neither kind is blocked: a player with no mods can freely join a Modded or a no-mods hub**, though custom content in a Modded hub may not appear without the matching mods. The label is the host's declaration (like the mod list) and doesn't replace anti-cheat; `AutokickCheaters` and `AcceptModdedDamage` keep working as before.
+
 See [server/original/README.md](server/original/README.md) if you want to host your own LDN server. If the hub server can't be reached, a notice at the top of the screen will tell you. I try to keep the LDN server up 24/7.
 
 ### Federated hub servers
