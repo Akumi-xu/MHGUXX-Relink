@@ -85,4 +85,18 @@ ASan/UBSan 构建在本机沙盒被拦截，未能运行（`make ci` 与 valgrin
 5. **门禁不跨次复用 ANSWER**：每次 `gate_begin` 新 `request_id` 并重发 QUERY（核心的 pending/ANSWER 状态机照常登记/清理，但宿主层未查缓存）；重试 750 ms、超时 1500 ms 为固定常量。
 6. **报告**：`handshake.last_gate.summary` 为聚合摘要（`rm_hs_format_aggregate_summary`）；仍无本地 `mapping` 摘要；`peers[].ip` 仍为明文虚拟 IPv4。
 7. **`FN_SEL_UPDATE` 每帧钩子**：非恢复帧只多一次 `g_dep.resume_start` 判断。
-8. **无头测试的边界**：`test-handshake-gate` 用桩（`guest_call` 重入钩子、`fnhook_call_original` 返回脚本值、脚本化门禁结果、假 guest 内存）验证 `handshake_gate.c` 的决策与内存写入，不是真实 `FN_ENTER`/重编译代码；XTH 中途加入的 `phase=8` 分支（`quest_party_join.h`）仍没有无头测试，只有宿主层 `RMHS_MODE_MIDJOIN`（`test-handshake-host`）与 `make -j` 编译覆盖。
+8. **无头测试的边界**：`test-handshake-gate` 用桩（`guest_call` 重入钩子、`fnhook_call_original` 返回脚本值、脚本化门禁结果、假 guest 内存）验证 `handshake_gate.c` 的决策与内存写入，不是真实 `FN_ENTER`/重编译代码；XTH 中途加入的 `phase=8` 分支（`quest_party_join.h`）在初版补测时只有宿主层 `RMHS_MODE_MIDJOIN`（`test-handshake-host`）与 `make -j` 编译覆盖。后续回归见 §6。
+
+## 6. #97 后续回归（基线 `9cae38b7`）
+
+- 修复前在原 148 项上加入两条断言，得到 150 项中 2 项失败。任务 A 挂起后 B 同步通过，原始出发函数被调用两次。恢复前对端清空、随后重新确认同任务，第二次查询被跳过。
+- 修复后 `make test-handshake-gate` 共 243 项通过。覆盖主路径与兜底换任务、同步拒绝和降级、启动失败、房间或对端变化、取消、替换选择器、寄存器恢复、部分钩子安装失败及共享门禁结果归属。临时将主钩子地址改为 `0x5bf938` 后，安装断言按预期失败。
+- `quest_party_gate.h` 在测试中使用真实的中途加入门禁处理函数，模拟 `pj_stop`、入场请求、提示和宿主返回值。覆盖同步决策、等待、完成、取消以及其他请求覆盖当前请求。未运行完整 XTH 网络收包、资源准备或实际入场。
+- Linux Clang 21 下独立门禁测试及 ASan/UBSan 通过。完整 `make ci` 使用系统库选项 `SDL3=system SHADERC=system ZSTD=system`，未安装 `wamrc`，两次 Runtime Mod 测试各 3266 项，跳过可选 AOT。以上保留初版历史计数和 Valgrind 记录。本次未做游戏实机或双实例验证，B4-min 仍待验，B2 v2 保持关闭。
+
+## 7. #98 复查与修复（基线 `3dc3ac8`）
+
+- 基线 243 项通过。加入 5 项后有 5 项失败。主入口等待期间兜底已接管输入，随后 BLOCK、IDLE 或原函数拒绝，三种情况都留下锁。另两项分别复现旧回调改写替换对象、任务已清零时未解锁。
+- 现在单独记录兜底是否暂停出发。中止时只恢复仍匹配的对象。增加单独替换区域或输入锁、替换任务、批准后取消、断线、请求被替代、成功交接与已进任务等对照。
+- 中途加入使用真实 `pj_identity` 和 `pj_pair` 读取模拟的槽位与 GUID。修复前新增 6 种身份变化均未按预期停止。覆盖断线、原槽位离开、同 IP 更换 GUID、缓存 IP 或 GUID 改变及等待中失联。测试替代了网络、准备资源与停止函数，未运行整个 `pj_poll` 收包循环。
+- Linux x86_64、Clang 21，`make test-handshake-gate` 301 项全部通过，ASan 与 UBSan 无报错。实机、双实例和同地址复用且身份字段完全相同的场景未验证。

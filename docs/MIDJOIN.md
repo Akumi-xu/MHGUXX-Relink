@@ -198,12 +198,14 @@ transport GUID before acting. `quest_join_trial.c` keeps XTH's retired pre-admis
   in place.
 - **B4-min handshake gate (2026-12-31, offline only):** after `PJ_GRANT` and before `quest_B_entry_request()`,
   `runtime/hle/quest_party_join.h` runs a `RMHS_MODE_MIDJOIN` gate against the host (`handshake_gate_begin/poll`
-  in `runtime/hle/handshake_gate.c`): a pending QUERY parks the transaction in the new `phase=8` (`lj_display=1`);
+  in `runtime/net/handshake.c`). A pending QUERY parks the transaction in the new `phase=8` (`lj_display=1`);
   `BLOCK` shows `Mid-Join Blocked (Mod Handshake)` and stops with `handshake_blocked`; `DEGRADE` shows a warning and
-  continues; a cancelled gate (e.g. network down) stops with `handshake_cancelled`. Hosts that do not answer within
+  continues. Phase 8 checks the original owner slot, IP, native GUID and live connection before entering.
+  An owner mismatch stops the join with `owner_identity`. A cancelled or superseded handshake with a valid owner
+  stops with `handshake_cancelled`. Hosts that do not answer within
   1500 ms are evaluated as legacy (v1 tasks pass with an advisory). Only offline host tests cover the gate state
-  machine (`tests/test_handshake_host.c`, 551 checks) and the depart-gate glue headlessly
-  (`tests/test_handshake_gate.c`, 148 checks); the mid-join path itself was not re-run live after the gate was added.
+  machine (`tests/test_handshake_host.c`, 551 checks) and the departure and phase 8 handlers headlessly
+  (`tests/test_handshake_gate.c`, 301 checks); the mid-join path itself was not re-run live after the gate was added.
 - **Crossplay:** the sidecar is UDP and therefore works in Ryujinx and room hubs. The port-only `F_AUX`
   features (small-monster sync, HP scaling, hitsync/partsync, friend/mod messages) are already off in
   crossplay hubs and are not used by live join.

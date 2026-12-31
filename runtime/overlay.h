@@ -4,6 +4,7 @@
 #include <stdbool.h>
 #include <stdint.h>
 
+#include "overlay_notice.h"
 #include <SDL3/SDL.h>
 #include <vulkan/vulkan.h>
 
@@ -28,10 +29,6 @@ int overlay_face_position(int semantic); // A, B, X, Y -> physical south/east/we
 void overlay_toggle_settings(void); // host main thread: F1 (one level back while open; over Forge's menu: closes that)
 void overlay_toggle_forge(void);    // host main thread: the Forge menu key, or the touch controls' anvil button
 void overlay_menu_chord(void); // host main thread: Start + Back. As F1, but Forge's menu open by itself closes
-// Any thread: a notice shown over the game for a few seconds (title on its own line; the latest replaces any other).
-void overlay_notice(const char *title, const char *text);  // 7 s
-void overlay_notice_for(const char *title, const char *text, uint32_t ms);  // on screen for ms (at least 1000)
-void overlay_notice_replace(const char *title, const char *text, uint32_t ms);  // as it, replacing any with the same title
 // Render thread: the overlay frame being drawn has a notice; hold: frames built from now on leave notices out (a
 // screenshot taken without one)
 bool overlay_notice_drawn(void);

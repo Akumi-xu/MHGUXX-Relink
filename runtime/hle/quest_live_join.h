@@ -6,6 +6,10 @@
 // admission state machines are XTH's.
 // Opt-in two-player live-admission experiment. No host departure or pause call.
 // Scope: two-player task admission; task/map are authorized by the live host.
+static bool pj_receive(const VPacket*,const void*,uint32_t);
+static bool pj_poll(Cpu*c);
+static bool pj_request(void);
+
 #define LJ_PORT 47322u
 #define LJ_MAGIC 0x584c4a32u
 enum {LJ_REQUEST=1,LJ_GRANT,LJ_LOADED,LJ_HOST_READY,LJ_PEER_READY,LJ_COMMIT,LJ_ACK,LJ_DENY,LJ_ABORT,LJ_WORLD,LJ_POSE};
