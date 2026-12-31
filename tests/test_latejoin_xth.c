@@ -46,6 +46,12 @@ int main(void) {
     latejoin_xth_state_reset(&s);
     assert(!s.hosts && !s.host_quest && !s.host_started && s.guest == -1 && !s.guest_started);
 
+    // Mirrored roster count sync after native LateJoin event 20.
+    assert(latejoin_roster_mirror_sync(2, 1) == 2);
+    assert(latejoin_roster_mirror_sync(4, 2) == 4);
+    assert(latejoin_roster_mirror_sync(0, 1) == 1);
+    assert(latejoin_roster_mirror_sync(5, 2) == 2);
+
     puts("PASS: XTH fallback host/guest state lifecycle");
     return 0;
 }

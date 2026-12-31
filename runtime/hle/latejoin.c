@@ -74,6 +74,7 @@
 #define G_COLOURS     0x01a38bd8u
 #define G_SELECTOR    0x01a8ae38u  // sQuestSelector *
 #define SEL_HUNTERS   0xd750u      //   the quest's hunters (counts the newcomers too)
+#define SEL_HUNTERS_MIRROR 0xd58u  //   mirrored u8 count checked by XTH ja_roster_read (set by ev 10/17, which LateJoin suppresses)
 #define G_HUD_BLOCK   0x01a40834u
 #define G_HUD_NAMES   0x01a3ff84u  // pointer to the name window's class
 #define G_ROW_PANES   0x01a402fcu
@@ -880,7 +881,15 @@ static void event(Cpu *c) {
     bool newcomer = ev == 20 && who < 4 && quest_able();
     if (newcomer && who != own()) g_had_late = true;  // (before the game counts the newcomer)
     fnhook_call_original(c, FN_EVENT);
-    if (newcomer && who != own() && member(who) == 3) g_late |= 1u << who, g_rebuild |= 1u << who;
+    if (newcomer && who != own() && member(who) == 3) {
+        g_late |= 1u << who, g_rebuild |= 1u << who;
+        uint32_t sel = LD32(G_SELECTOR);
+        if (sane(sel)) {
+            uint8_t cur = LD8(sel + SEL_HUNTERS_MIRROR);
+            uint8_t want = latejoin_roster_mirror_sync(LD32(sel + SEL_HUNTERS), cur);
+            if (want != cur) ST8(sel + SEL_HUNTERS_MIRROR, want);
+        }
+    }
 }
 
 static bool alone(void) { return g_we_late && (g_step == 3 || g_step == 4); }

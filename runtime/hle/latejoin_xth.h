@@ -47,4 +47,10 @@ static inline void latejoin_xth_state_reset(LatejoinXth *s) {
     s->guest = -1;
     s->guest_started = 0;
 }
+// When native LateJoin admits a newcomer via event 20 while suppressing events 10/17, sQuestSelector+0xd750
+// (SEL_HUNTERS) grows while the mirrored byte at +0xd58 (3416) stays at the pre-LateJoin count. Keep it synced so
+// XTH's ja_roster_read() keeps accepting the roster (for later XTH fallback / reconnects).
+static inline uint8_t latejoin_roster_mirror_sync(uint32_t hunters, uint8_t current_mirror) {
+    return (hunters >= 1u && hunters <= 4u) ? (uint8_t)hunters : current_mirror;
+}
 #endif
