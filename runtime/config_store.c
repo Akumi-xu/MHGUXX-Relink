@@ -443,8 +443,9 @@ int config_live_village_in_hub(void) { return SDL_GetAtomicInt(&live_village); }
 int config_live_quest_hold_send(void) { return SDL_GetAtomicInt(&live_hold_send); }
 int config_live_ldn_port(void) { return SDL_GetAtomicInt(&live_ldn_port); }
 int config_live_sync_small_monsters(void) { return SDL_GetAtomicInt(&live_sync_zako); }
-int config_live_allow_live_join(void) { return SDL_GetAtomicInt(&live_allow_live_join); }
-int config_live_late_join(void) { return SDL_GetAtomicInt(&live_late_join); }
+// The F1 menu has one switch for both paths: keep the legacy keys, but either one Off disables the merged feature.
+int config_live_allow_live_join(void) { return SDL_GetAtomicInt(&live_allow_live_join) && SDL_GetAtomicInt(&live_late_join); }
+int config_live_late_join(void) { return SDL_GetAtomicInt(&live_late_join) && SDL_GetAtomicInt(&live_allow_live_join); }
 int config_live_lag_compensation(void) { return SDL_GetAtomicInt(&live_lagcomp); }
 int config_live_accept_modded_damage(void) { return SDL_GetAtomicInt(&live_accept_modded_damage); }
 int config_live_touch_enable(void) { return SDL_GetAtomicInt(&live_touch_enable); }

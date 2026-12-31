@@ -3756,7 +3756,7 @@ std::vector<Row> main_rows() {
                 return;
             }
             quest_live_join_request();
-        }, c.allow_live_join != 0);
+        }, c.late_join && c.allow_live_join);
         r.back().help = tr("Join a quest other hunters have already started, from the same hub: direct, hub server, Ryujinx and room networks work. If a quest is open for Late Join, use the Quest Board instead. Up to four hunters; with more than one joining, do it one at a time and wait for each to enter before clicking again.");
         add_choice(r, "room.type", "Room type", c.room_type, {tr("Auto"), tr("No mods / assist only"), tr("Modded")},
                    [](int v) { c.room_type = v; }, ini("RoomType"));

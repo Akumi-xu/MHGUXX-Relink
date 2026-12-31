@@ -17,7 +17,8 @@ Late Join off) while the host is still present. The two now form one player-faci
 
 - **F1 → Network → Joining ongoing quests** has one master switch, **Allow joining ongoing quests**. Toggling it
   writes both legacy keys (`[Multiplayer] LateJoin` and `AllowLiveJoin`): Off disables both paths; On enables both.
-  The legacy keys are still read so existing configuration files keep working.
+  The legacy keys are still read so existing configuration files keep working, but at run time both keys must be On
+  (either key Off disables the merged feature).
 - **Join an ongoing quest** (F1) routes automatically. If another hunter's quest is open for Late Join, it shows a
   `Late Join: Open` notice and directs the player to the Quest Board; it does not start the XTH admission. Otherwise
   it starts the XTH sidecar fallback.
