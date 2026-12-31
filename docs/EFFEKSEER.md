@@ -172,6 +172,22 @@ Availability is independent of bank readiness. The host owns the read-only
 The existing 17 `fxlab*` exports remain available on the enabled build.
 The v17 host layout, Lua and WASM APIs are unchanged.
 
+U32 host binding: an owner token returned by `clients().open()` while a native
+mod's `rmod_init`/`rmod_shutdown`/hook/event callback is running is tagged with
+that mod through `runtime/effects_owner.h` / `runtime/effects/owner_bridge.c`.
+If that mod fails to initialize or is unloaded, the host revokes only its owners
+(stops their plays, cancels an in-flight staged route, frees the client slot):
+other clients keep playing, and the provider's `fxlab8_release()` enters drain
+once the last owner is gone. Owner state (live clients, an in-flight staged job,
+committed F22 residents) is counted by `native_registration_count()` so a failed
+attempt that acquired an owner never falls back to an older ABI. Owners opened
+outside any native callback are untagged and are not revoked by mod rollback.
+Committed residents remain charged until the render owner reclaims them after
+their last GPU use (`hot22`). The stock build has no effects module: the bridge
+is inert and reports zero owners. `tests/test_effects.cpp` covers this state
+machine on Linux with a synthetic container; the real Windows enabled build and
+GPU drain were not run here.
+
 ## Playback outline
 
 1. A bank provider submits `F8Asset` entries with `fxlab8_bank`. Groups start at zero and

@@ -49,6 +49,7 @@ GENFLAGS := -O2 -fno-strict-aliasing -ffp-contract=off -fno-math-errno -Wno-retu
 GEN_SRC  := $(strip $(wildcard $(GEN)/main/*.c) $(wildcard $(GEN)/sdk/*.c))
 GEN_OBJ  := $(patsubst $(GEN)/%.c,$(O)/gen/%.o,$(GEN_SRC)) $(O)/gen/tools/gamelib_entry.o
 RT_SRC   := $(wildcard runtime/*.c) $(wildcard runtime/hle/*.c) $(wildcard runtime/services/*.c) $(wildcard runtime/net/*.c) \
+            runtime/effects/owner_bridge.c \
             runtime/nvn/objects.c runtime/nvn/cmdbuf.c runtime/nvn/frame_report.c runtime/nvn/nvn_args.c runtime/nvn/tegra.c runtime/nvn/formats.c \
             runtime/nvn/backend_null.c runtime/nvn/astc.c runtime/nvn/bcn.c runtime/nvn/maxwell/translate.c $(wildcard runtime/nvn/vulkan/*.c) \
             runtime/platform/$(if $(filter ohos-x86_64,$(PLATFORM)),ohos,$(PLATFORM)).c
@@ -397,7 +398,8 @@ EFFECTS_CLIENT_TEST = $(EFFECTS_TEST_CC) tests/test_effects_client.c \
 .PHONY: test-effects
 test-effects:
 	@mkdir -p $(O)/effects
-	$(CXX) -std=c++17 -Wall -Wextra -O2 $(if $(filter windows,$(PLATFORM)),-fuse-ld=lld) -Iruntime tests/test_effects.cpp -o $(O)/effects/test-effects$(if $(filter windows,$(PLATFORM)),.exe)
+	$(CC) -std=c11 -O2 -Wall -Wextra -Werror -Iruntime -c runtime/effects/owner_bridge.c -o $(O)/effects/owner_bridge.o
+	$(CXX) -std=c++17 -Wall -Wextra -O2 $(if $(filter windows,$(PLATFORM)),-fuse-ld=lld) -Iruntime tests/test_effects.cpp $(O)/effects/owner_bridge.o -o $(O)/effects/test-effects$(if $(filter windows,$(PLATFORM)),.exe)
 	$(O)/effects/test-effects$(if $(filter windows,$(PLATFORM)),.exe)
 	$(EFFECTS_TEST_CC) -shared $(if $(filter windows,$(PLATFORM)),-fuse-ld=lld,-fPIC) \
 	    sdk/runtime-mod/examples/effects-probe/main.c -o $(EFFECTS_TEST_MOD)
@@ -613,7 +615,7 @@ ifeq ($(RM_WASM),1)
 	$(CC) --target=wasm32 -O2 -nostdlib -Isdk/runtime-mod/wasm -Wl,--no-entry -Wl,--export=rmod_init -Wl,--export=on_settle -Iruntime tests/wasm_hit_mod.c -o $(O)/runtime-mod-test/mods/wasm-hit/mod.wasm
 	@if [ -n "$(WAMRC)" ] && [ -x "$(WAMRC)" ]; then mkdir -p $(O)/runtime-mod-test/mods/wasm-aot && cp $(O)/runtime-mod-test/mods/wasm-test/mod.wasm $(O)/runtime-mod-test/mods/wasm-aot/mod.wasm && "$(WAMRC)" -o $(O)/runtime-mod-test/mods/wasm-aot/mod.aot $(O)/runtime-mod-test/mods/wasm-aot/mod.wasm >/dev/null; echo "wasm-aot built with $(WAMRC)"; else echo "WAMRC not found: AOT test skipped"; fi
 endif
-	$(CC) $(RTFLAGS) $(RM_LUA_DEF) $(RM_LUA_INC) $(RM_WASM_DEF) $(WAMR_INC) -Iruntime tests/test_runtime_mod.c runtime/runtime_mod.c runtime/runtime_mod_pcm.c runtime/runtime_mod_gameplay.c runtime/runtime_mod_lua.c runtime/runtime_mod_wasm.c runtime/runtime_mod_ui.c runtime/runtime_mod_net.c runtime/runtime_mod_proxy.c runtime/mod_handshake_host.c runtime/mod_handshake_deps.c runtime/mod_handshake.c runtime/touch_buttons.c runtime/touch_track.c runtime/log.c $(RM_LUA_OBJS) $(RM_WASM_OBJS) $(O)/updater/sha256.o $(if $(filter 1,$(RM_WASM)),-lstdc++) $(if $(filter windows,$(PLATFORM)),-lws2_32 -lbcrypt,-ldl) -lm -pthread $(if $(filter windows,$(PLATFORM)),,-rdynamic) -o $(O)/runtime-mod-test/test-runtime-mod$(if $(filter windows,$(PLATFORM)),.exe)
+	$(CC) $(RTFLAGS) $(RM_LUA_DEF) $(RM_LUA_INC) $(RM_WASM_DEF) $(WAMR_INC) -Iruntime tests/test_runtime_mod.c runtime/effects/owner_bridge.c runtime/runtime_mod.c runtime/runtime_mod_pcm.c runtime/runtime_mod_gameplay.c runtime/runtime_mod_lua.c runtime/runtime_mod_wasm.c runtime/runtime_mod_ui.c runtime/runtime_mod_net.c runtime/runtime_mod_proxy.c runtime/mod_handshake_host.c runtime/mod_handshake_deps.c runtime/mod_handshake.c runtime/touch_buttons.c runtime/touch_track.c runtime/log.c $(RM_LUA_OBJS) $(RM_WASM_OBJS) $(O)/updater/sha256.o $(if $(filter 1,$(RM_WASM)),-lstdc++) $(if $(filter windows,$(PLATFORM)),-lws2_32 -lbcrypt,-ldl) -lm -pthread $(if $(filter windows,$(PLATFORM)),,-rdynamic) -o $(O)/runtime-mod-test/test-runtime-mod$(if $(filter windows,$(PLATFORM)),.exe)
 	$(O)/runtime-mod-test/test-runtime-mod$(if $(filter windows,$(PLATFORM)),.exe) $(O)/runtime-mod-test/mods
 
 # Hook-chain latency benchmark (host-only stubs; Lua + native chains). Not a Forge hook benchmark.
@@ -631,7 +633,7 @@ leak-runtime-mod: test-runtime-mod
 bench-runtime-mod: $(LIB_STAMPS) $(RM_LUA_OBJS) $(RM_WASM_OBJS) $(O)/updater/sha256.o
 	@rm -rf $(O)/runtime-mod-test/benchmods && mkdir -p $(O)/runtime-mod-test/benchmods/bench-native
 	$(CC) -O2 -g -fPIC -shared -Iruntime tests/native_bench_mod.c -o $(O)/runtime-mod-test/benchmods/bench-native/native-bench.so
-	$(CC) $(RTFLAGS) $(RM_LUA_DEF) $(RM_LUA_INC) $(RM_WASM_DEF) $(WAMR_INC) -Iruntime tests/bench_runtime_mod.c runtime/runtime_mod.c runtime/runtime_mod_pcm.c runtime/runtime_mod_gameplay.c runtime/runtime_mod_lua.c runtime/runtime_mod_wasm.c runtime/runtime_mod_ui.c runtime/runtime_mod_net.c runtime/runtime_mod_proxy.c runtime/mod_handshake_host.c runtime/mod_handshake_deps.c runtime/mod_handshake.c runtime/touch_buttons.c runtime/touch_track.c runtime/log.c $(RM_LUA_OBJS) $(RM_WASM_OBJS) $(O)/updater/sha256.o $(if $(filter 1,$(RM_WASM)),-lstdc++) $(if $(filter windows,$(PLATFORM)),-lws2_32 -lbcrypt,-ldl) -lm -pthread -o $(O)/runtime-mod-test/bench-runtime-mod$(if $(filter windows,$(PLATFORM)),.exe)
+	$(CC) $(RTFLAGS) $(RM_LUA_DEF) $(RM_LUA_INC) $(RM_WASM_DEF) $(WAMR_INC) -Iruntime tests/bench_runtime_mod.c runtime/effects/owner_bridge.c runtime/runtime_mod.c runtime/runtime_mod_pcm.c runtime/runtime_mod_gameplay.c runtime/runtime_mod_lua.c runtime/runtime_mod_wasm.c runtime/runtime_mod_ui.c runtime/runtime_mod_net.c runtime/runtime_mod_proxy.c runtime/mod_handshake_host.c runtime/mod_handshake_deps.c runtime/mod_handshake.c runtime/touch_buttons.c runtime/touch_track.c runtime/log.c $(RM_LUA_OBJS) $(RM_WASM_OBJS) $(O)/updater/sha256.o $(if $(filter 1,$(RM_WASM)),-lstdc++) $(if $(filter windows,$(PLATFORM)),-lws2_32 -lbcrypt,-ldl) -lm -pthread -o $(O)/runtime-mod-test/bench-runtime-mod$(if $(filter windows,$(PLATFORM)),.exe)
 	$(O)/runtime-mod-test/bench-runtime-mod$(if $(filter windows,$(PLATFORM)),.exe) $(O)/runtime-mod-test/benchmods
 
 # Runtime Mods SDK checks: examples pass rmod_check, the bash/unit tests pass, and the SDK mod_api.h copy matches.

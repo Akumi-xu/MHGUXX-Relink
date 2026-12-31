@@ -793,16 +793,72 @@ static void report_identity(FILE *f, const ReportIdentity *id) {
     free(rows);
 }
 
+// U32: live effects owners grouped by module id (the native mod whose init/shutdown/callback opened the F21
+// client). Untagged or unknown tags are grouped last as null. Sorted by owner string for deterministic output.
+static void report_effects_owners(FILE *f) {
+    int n = rm_effects_owner_snapshot(NULL, 0);
+    if (n <= 0) {
+        fputs("[]", f);
+        return;
+    }
+    void **tags = calloc((size_t)n, sizeof *tags);
+    struct FxRow {
+        const char *id;
+        int count;
+    } *rows = calloc((size_t)n + 1, sizeof *rows);
+    int got = (tags && rows) ? rm_effects_owner_snapshot(tags, n) : 0;
+    if (got < 0) got = 0;
+    if (got > n) got = n;
+    int nrows = 0;
+    for (int i = 0; i < got; ++i) {
+        const char *owner = NULL;
+        if (tags[i])
+            for (int j = 0; j < H->nmods; ++j)
+                if ((void *)H->mods[j] == tags[i]) {
+                    owner = H->mods[j]->id;
+                    break;
+                }
+        int k = 0;
+        for (; k < nrows; ++k)
+            if (rows[k].id == owner || (rows[k].id && owner && !strcmp(rows[k].id, owner))) break;
+        if (k == nrows) rows[nrows++] = (struct FxRow){owner, 0};
+        rows[k].count++;
+    }
+    for (int i = 1; i < nrows; ++i) {
+        struct FxRow row = rows[i];
+        int j = i;
+        while (j > 0 && (rows[j - 1].id == NULL || (row.id && strcmp(row.id, rows[j - 1].id) < 0))) {
+            rows[j] = rows[j - 1];
+            --j;
+        }
+        rows[j] = row;
+    }
+    fputc('[', f);
+    for (int i = 0; i < nrows; ++i) {
+        if (i) fputc(',', f);
+        fputs("{\"owner\":", f);
+        if (rows[i].id) report_json_string(f, rows[i].id);
+        else fputs("null", f);
+        fprintf(f, ",\"count\":%d}", rows[i].count);
+    }
+    fputc(']', f);
+    free(rows);
+    free(tags);
+}
+
 // Static subset of host resources: counts of live registrations/claims/instances/stage hooks/guest arena spans
-// and pending content batches. effects_owners is empty until the Windows effects-owner follow-up; ldn_sockets
-// is not exposed by the host net layer yet and also stays empty. No paths, handles or payloads are exported.
+// and pending content batches. effects_owners lists live F21 client owners grouped by module id (U32; [] when the
+// host has no effects module or no open owner); ldn_sockets is not exposed by the host net layer yet and stays
+// empty. No paths, handles or payloads are exported.
 static void report_resources(FILE *f, const ReportIdentity *id) {
     int pending = 0;
     for (int i = 0; i < H->nmods; ++i) {
         const RmMod *m = H->mods[i];
         if (m->active && !m->failed && !m->rollback_done) pending += m->batch_count;
     }
-    fprintf(f, ",\n\"resources\":{\"effects_owners\":[],\"guest_blocks\":%d,\"ldn_sockets\":[],\"claims\":%u,"
+    fputs(",\n\"resources\":{\"effects_owners\":", f);
+    report_effects_owners(f);
+    fprintf(f, ",\"guest_blocks\":%d,\"ldn_sockets\":[],\"claims\":%u,"
                "\"instances\":%d,\"stage_hooks\":%d,\"content_batches\":%d}",
             H->nguest_blocks, (unsigned)id->nclaims, H->ninstances, stage_hook_count(), pending);
 }

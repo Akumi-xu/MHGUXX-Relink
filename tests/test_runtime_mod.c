@@ -37,6 +37,7 @@ static int set_env(const char *k, const char *v) { return setenv(k, v, 1); }
 #include "nvn/scene_pass.h"
 #include "runtime_mod.h"
 #include "mod_handshake_host.h"
+#include "effects_owner.h"
 #include <pthread.h>
 #include "runtime_mod_internal.h"
 #include "runtime_mod_wasm.h"
@@ -9792,6 +9793,130 @@ static void test_handshake_providers_and_gate(void) {
     CHECK(!ident_exists() && !ident_dir_exists());
 }
 
+
+// ---- U32: effects owner bridge (host side; fake ops simulate the enabled-build effects module) ----
+static int fx_owner_n;
+static void *fx_owner_tags[16];
+static int fx_state;
+static int fx_state_seq;   // non-zero: state_count() returns an incrementing counter (one delta per init attempt)
+static int fx_state_calls;
+static void *(*fx_bridge_tag)(void);
+static int fx_nseen;
+static void *fx_seen[8];   // distinct non-NULL tags observed through the bridge while g_native_running is set
+static int fx_revoke_calls;
+static void *fx_last_revoked;
+
+static int fake_fx_owner_count(void) { return fx_owner_n; }
+static int fake_fx_state_count(void) {
+    if (fx_bridge_tag) {
+        void *tag = fx_bridge_tag();
+        if (tag) {
+            if (!fx_nseen || fx_seen[fx_nseen - 1] != tag) {
+                if (fx_nseen < 8) fx_seen[fx_nseen++] = tag;
+            }
+        }
+    }
+    if (fx_state_seq) return fx_state_calls++;
+    return fx_state;
+}
+static int fake_fx_revoke_tag(void *tag) {
+    if (!tag) return -1;
+    fx_revoke_calls++;
+    fx_last_revoked = tag;
+    return 1;
+}
+static int fake_fx_snapshot(void **tags, int max) {
+    if (tags && max > 0)
+        for (int i = 0; i < fx_owner_n && i < max; i++) tags[i] = fx_owner_tags[i];
+    return fx_owner_n;
+}
+static void fake_fx_set_tag_getter(void *(*getter)(void)) { fx_bridge_tag = getter; }
+static const RmEffectsOwnerOpsV1 fake_fx_ops = {
+    sizeof(RmEffectsOwnerOpsV1), 1, fake_fx_owner_count, fake_fx_state_count, fake_fx_revoke_tag, fake_fx_snapshot,
+    fake_fx_set_tag_getter};
+
+static void test_effects_owner_bridge(void) {
+    printf("\n== U32 effects owner bridge: native_registration_count, rollback revoke, report effects_owners ==\n");
+    rm_effects_owner_install(&fake_fx_ops);
+    fx_owner_n = 0; fx_state = 0; fx_state_seq = 0; fx_state_calls = 0;
+    fx_nseen = 0; fx_revoke_calls = 0; fx_last_revoked = NULL;
+    // One native mod: report stays [] with no owner; live owners are grouped by module id (unknown tags -> null).
+    {
+        v18_fixture("v18", "");
+        const char *ids[] = {"v18"};
+        start(ids, 1);
+        printf("fx-owner report: loaded=%d failed=%d tags=%d\n", runtime_mods_loaded_count(),
+               runtime_mods_failed_count(), fx_nseen);
+        CHECK(runtime_mods_loaded_count() == 1 && runtime_mods_failed_count() == 0);
+        CHECK(fx_nseen == 1 && fx_seen[0] != NULL);
+        save_report();
+        CHECK(strstr(report_json, "\"effects_owners\":[]") != NULL);
+        static int unknown_tag;
+        fx_owner_n = 2;
+        fx_owner_tags[0] = fx_seen[0];
+        fx_owner_tags[1] = &unknown_tag;
+        save_report();
+        CHECK(strstr(report_json, "\"effects_owners\":[{\"owner\":\"v18\",\"count\":1},{\"owner\":null,\"count\":1}]") != NULL);
+        fx_owner_n = 3;
+        fx_owner_tags[2] = fx_seen[0];
+        save_report();
+        CHECK(strstr(report_json, "\"effects_owners\":[{\"owner\":\"v18\",\"count\":2},{\"owner\":null,\"count\":1}]") != NULL);
+        fx_owner_n = 0;
+        // Unload/shutdown revokes the mod's owners (remove_mod_bits) with the same opaque tag.
+        fx_revoke_calls = 0; fx_last_revoked = NULL;
+        stop();
+        CHECK(fx_revoke_calls >= 1 && fx_last_revoked == fx_seen[0]);
+    }
+    // Two native mods: rows sorted by module id, untagged last.
+    {
+        char lib[32], ini[96], src[1200], dst[96];
+        snprintf(lib, sizeof lib, "v18.%s", v18_ext());
+        snprintf(ini, sizeof ini, "kind=native\nnative=%s\n", lib);
+        snprintf(src, sizeof src, "%s/v18/%s", g_mods, lib);
+        snprintf(dst, sizeof dst, "v18b/%s", lib);
+        mod("v18b", ini, "");
+        put_file(dst, src);
+        v18_fixture("v18", "");
+        const char *ids[] = {"v18", "v18b"};
+        fx_nseen = 0;
+        start(ids, 2);
+        printf("fx-owner two mods: loaded=%d failed=%d tags=%d\n", runtime_mods_loaded_count(),
+               runtime_mods_failed_count(), fx_nseen);
+        CHECK(runtime_mods_loaded_count() == 2 && runtime_mods_failed_count() == 0);
+        CHECK(fx_nseen == 2);
+        static int unknown_tag2;
+        fx_owner_n = 3;
+        fx_owner_tags[0] = fx_seen[0];
+        fx_owner_tags[1] = fx_seen[1];
+        fx_owner_tags[2] = &unknown_tag2;
+        save_report();
+        CHECK(strstr(report_json,
+                     "\"effects_owners\":[{\"owner\":\"v18\",\"count\":1},{\"owner\":\"v18b\",\"count\":1},"
+                     "{\"owner\":null,\"count\":1}]") != NULL);
+        fx_owner_n = 0;
+        fx_revoke_calls = 0;
+        stop();
+        CHECK(fx_revoke_calls >= 2);
+    }
+    // An effects owner state acquired during a failed v18 attempt counts as registered host state: no v17 retry.
+    {
+        fx_state_seq = 1; fx_state_calls = 0; fx_nseen = 0; fx_revoke_calls = 0; fx_last_revoked = NULL;
+        mod("native-test", "kind=native\nnative=abi-17.so\nnative_abi_min=13\nnative_abi_max=18\n", "");
+        const char *ids[] = {"native-test"};
+        start(ids, 1);
+        printf("fx-owner fallback: loaded=%d failed=%d err=%s revoke=%d tags=%d\n", runtime_mods_loaded_count(),
+               runtime_mods_failed_count(), runtime_mods_last_init_error(), fx_revoke_calls, fx_nseen);
+        CHECK(runtime_mods_loaded_count() == 0 && runtime_mods_failed_count() == 1);
+        CHECK(strstr(runtime_mods_last_init_error(), "not retrying older ABI") != NULL);
+        CHECK(fx_nseen == 1 && fx_revoke_calls >= 1 && fx_last_revoked == fx_seen[0]);
+        stop();
+        // Without the effects state delta the same fixture falls back to v17 and loads.
+        fx_state_seq = 0; fx_state = 0;
+        native_entry_case("kind=native\nnative=abi-17.so\nnative_abi_min=13\nnative_abi_max=18\n", "17");
+    }
+    rm_effects_owner_install(NULL);
+}
+
 int main(int argc, char **argv) {
     setvbuf(stdout, NULL, _IONBF, 0);
     snprintf(g_mods, sizeof g_mods, "%s", argc > 1 ? argv[1] : "obj/runtime-mod-test/mods");
@@ -10160,6 +10285,7 @@ int main(int argc, char **argv) {
     test_v18_manifest_capabilities();
     test_compat_report_schema2();
     test_compat_report_handshake();
+    test_effects_owner_bridge();
     test_native_scene();
     test_native_origin();
     test_native();
