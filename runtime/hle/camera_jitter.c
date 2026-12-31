@@ -43,6 +43,8 @@
 #define CAM_FAR       0x30u
 #define CAM_NEAR      0x34u
 #define CAM_ASPECT    0x38u
+#define CAM_EYE       0x40u
+#define CAM_TARGET    0x60u
 #define RING          64u
 
 static pthread_mutex_t g_lock = PTHREAD_MUTEX_INITIALIZER;
@@ -163,6 +165,10 @@ static void projection_at(Cpu *c, uint32_t fn) {
     memcpy(r->proj, m, 64);
     r->jitter[0] = jx, r->jitter[1] = jy;
     r->far = LDF(cam + CAM_FAR), r->near = LDF(cam + CAM_NEAR);
+    float dx = LDF(cam + CAM_TARGET) - LDF(cam + CAM_EYE);
+    float dy = LDF(cam + CAM_TARGET + 4) - LDF(cam + CAM_EYE + 4);
+    float dz = LDF(cam + CAM_TARGET + 8) - LDF(cam + CAM_EYE + 8);
+    r->target_distance = sqrtf(dx*dx + dy*dy + dz*dz);
     r->fovy = m[5] > 0 ? 2.0f * atanf(1.0f / m[5]) : 1.0f;
     r->cam = cam;
     uint64_t seq = g_seq;

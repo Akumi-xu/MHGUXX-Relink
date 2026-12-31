@@ -49,6 +49,7 @@ Incomplete pairs do not override another mod. This is a separate filter slot and
 | normal (optional) | Scene color | Full resolution | Separate half-size RGBA16F target |
 | half | Scene color | Full resolution | Half width and height, rounded up, RGBA16F |
 | mix | Half output | Full resolution | Full resolution RGB, premultiplied blending over original color |
+| post (optional) | Snapshot after mix | Full resolution | Full resolution RGB, premultiplied blending over lit color |
 
 An optional `shaders/scene.normal.glsl` beside the pair runs first. Like the half pass, it
 receives coordinates in the half-size image. Both half and mix can read its output via
@@ -62,9 +63,18 @@ the original scene at set 0 binding 2. This adds one GPU image copy for a base-l
 Do not declare the sampler yourself. Return alpha 1 for replacement RGB, or 0 with zero RGB to leave
 a pixel untouched. Both paths preserve the game's alpha.
 
-All samplers are nearest-filtered `sampler2D`. Coordinates are integer texels of the destination image.
+An optional `shaders/scene.post.glsl` runs on the lit scene before game post-processing and UI.
+It reuses the snapshot allocation with another image copy and reads it as `inputImage` at binding 0.
+It has no `sceneColor` binding. Use `sceneDepth` at binding 1 for the original scene depth.
+In post only, `scene.p` contains `scene_26` through `scene_29` (mode, distance, strength, range)
+and `scene.r.x` contains the main camera's eye-to-target distance in world units. Validate that
+distance for cameras using a unit direction. The post stage is skipped unless mode and strength
+are positive. Failure to set up this stage leaves mix intact.
+
+All samplers are nearest-filtered `sampler2D` except the post stage's linearly filtered `inputImage`.
+Coordinates are integer texels of the destination image.
 Use `textureSize` and clamp texel reads, including the final row and column on odd dimensions.
-The mix result gives `result.rgb + destination.rgb * (1 - result.a)`. Destination alpha is preserved.
+The mix and post results use `result.rgb + destination.rgb * (1 - result.a)`. Destination alpha is preserved.
 Write all pixels. Do not use discard, additional descriptors or custom input/output blocks.
 
 The host supplies `scene.projection` (inverse horizontal and vertical focal lengths from the main projection,
@@ -119,7 +129,7 @@ before the game's post-processing and HUD. It skips multisampled or incompatible
 A transition to a colour-only post target also finishes a qualifying opaque scene without translucent
 draws. This handles the Hub when no transparent geometry is visible. Set `MHGU_SCENE_FILTER_TRACE=1`
 to log the applied frame number and whether the opaque-only path ran.
-Shader compilation or allocation failure disables the filter for this run. Check `[shader-mod]` in the log.
+Failure to compile or allocate a required stage disables the filter for this run. Check `[shader-mod]` in the log.
 Use the `gpuprof` control command for GPU measurements. Restart after changing shader files.
 
 ## Loading and recovery

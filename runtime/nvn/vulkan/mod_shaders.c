@@ -76,7 +76,9 @@ static void load_scene_filter(const char *id, const char *dir) {
     free((void *)filter.half);
     free((void *)filter.mix);
     free((void *)filter.normal);
-    filter = (RmSceneFilter){owner, half, mix, read_source(dir, "scene.normal.glsl")};
+    free((void *)filter.post);
+    filter = (RmSceneFilter){owner, half, mix, read_source(dir, "scene.normal.glsl"),
+                            read_source(dir, "scene.post.glsl")};
     rt_log("[shader-mod] %s registered scene filter\n", id);
 }
 
