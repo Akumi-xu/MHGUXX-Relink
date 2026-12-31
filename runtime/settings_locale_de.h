@@ -6,6 +6,9 @@
 
 static inline const char *settings_text_de(const char *english) {
     static const struct { const char *en, *de; } de[] = {
+        {"Joining ongoing quests", "Laufenden Quests beitreten"},
+        {"Join it from the Quest Board.", "Tritt ihr über die Questtafel bei."},
+        {"Join a quest other hunters have already started, from the same hub: direct, hub server, Ryujinx and room networks work. If a quest is open for Late Join, use the Quest Board instead. Up to four hunters; with more than one joining, do it one at a time and wait for each to enter before clicking again.", "Tritt einer Quest bei, die andere Jäger bereits im selben Raum begonnen haben: direkte Verbindung, Hub-Server, Ryujinx und Raum-Netzwerke funktionieren. Ist eine Quest für Late Join geöffnet, nutze stattdessen die Questtafel. Bis zu vier Jäger; wenn mehrere beitreten, tut dies nacheinander und wartet, bis jeder drin ist, bevor ihr fortfahrt."},
         {"SETTINGS", "EINSTELLUNGEN"},
         {"Room type", "Raumtyp"},
         {"No mods / assist only", "Keine Mods / nur Hilfe"},

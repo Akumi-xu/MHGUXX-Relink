@@ -3734,10 +3734,19 @@ std::vector<Row> main_rows() {
         add_bool(r, "direct", "Direct connections", &c.ldn_direct, ini("Direct"));
         r.back().help = tr("In an internet hub, your game and the host's send their packets straight to each other when both routers let them, for a lower ping; else through the hub server. The other player's game then sees your IP address. Off: always through the hub server.");
         add_bool(r, "autokick", "Autokick Cheaters (Experimental)", &c.ldn_autokick, ini("AutokickCheaters"));
+        header(r, "join.header", tr("Joining ongoing quests"));
+        add_bool(r, "latejoin", "Join departed quests (experimental)", &c.late_join, ini("LateJoin"));
         add_bool(r, "livejoin.allow", "Allow joining ongoing quests", &c.allow_live_join, ini("AllowLiveJoin"));
         r.back().help = tr("When off, you can't ask to join a quest in progress, and new hunters are refused when they ask to join yours. Hunters already in a quest keep playing as usual. Takes effect when saved.");
-        action(r, "livejoin.join", tr("Join an ongoing quest"), []() { quest_live_join_request(); }, c.allow_live_join != 0);
-        r.back().help = tr("Join a quest other hunters have already started, from the same hub: direct, hub server, Ryujinx and room networks work. Up to four hunters; with more than one joining, do it one at a time and wait for each to enter before clicking again.");
+        action(r, "livejoin.join", tr("Join an ongoing quest"), []() {
+            if (latejoin_open_quest()) {
+                int lang = config_language();
+                overlay_notice(settings_text(lang, "Late Join: Open"), settings_text(lang, "Join it from the Quest Board."));
+                return;
+            }
+            quest_live_join_request();
+        }, c.allow_live_join != 0);
+        r.back().help = tr("Join a quest other hunters have already started, from the same hub: direct, hub server, Ryujinx and room networks work. If a quest is open for Late Join, use the Quest Board instead. Up to four hunters; with more than one joining, do it one at a time and wait for each to enter before clicking again.");
         add_choice(r, "room.type", "Room type", c.room_type, {tr("Auto"), tr("No mods / assist only"), tr("Modded")},
                    [](int v) { c.room_type = v; }, ini("RoomType"));
         r.back().help = tr("The kind of hub you create. Auto marks it as Modded when this game has Forge mods, enabled cheat codes or Runtime Mods loaded, and as No mods / assist only otherwise. Choose No mods / assist only yourself when your mods only assist you and don't change gameplay for other hunters. Hub listings and joins say which kind a hub is; nobody is blocked from joining either kind. Takes effect at the next hub you create.");
@@ -3815,7 +3824,6 @@ std::vector<Row> main_rows() {
         header(r, "hub.header", tr("Hub"));
         add_bool(r, "sync", "Sync small monsters", &c.sync_small_monsters, ini("SyncSmallMonsters"));
         add_bool(r, "lagcomp", "Lag compensation (experimental)", &c.lag_compensation, ini("LagCompensation"));
-        add_bool(r, "latejoin", "Join departed quests (experimental)", &c.late_join, ini("LateJoin"));
         add_bool(r, "acceptmodded", "Accept modded damage", &c.accept_modded_damage, ini("AcceptModdedDamage"));
         r.back().help = tr("Use other hunters' hit reports even when your game doesn't have their weapon, style, moves or damage, for rooms where players use different mods. This trusts their damage numbers, so use it only with people you trust. Autokick Cheaters still applies.");
         add_bool(r, "village", "Village quests in Hub", &c.village_in_hub, ini("VillageQuestsInHub"));

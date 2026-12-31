@@ -12,6 +12,9 @@
 // strings; an English string with no entry here stays English.
 static inline const char *settings_text_zh(const char *english) {
     static const struct { const char *en, *zh; } zh[] = {
+        {"Joining ongoing quests", "加入进行中的任务"},
+        {"Join it from the Quest Board.", "请在任务板上加入。"},
+        {"Join a quest other hunters have already started, from the same hub: direct, hub server, Ryujinx and room networks work. If a quest is open for Late Join, use the Quest Board instead. Up to four hunters; with more than one joining, do it one at a time and wait for each to enter before clicking again.", "从同一集会所加入其他猎人已经开始的任务：直连、大厅服务器、Ryujinx 和房间网络均可。若任务已开放 Late Join，请改用任务板。最多四人；多人加入时请一次一个，等前一个进入后再继续。"},
         {"SETTINGS", "设置"},
         {"Room type", "房间类型"},
         {"No mods / assist only", "无 Mod / 仅辅助"},
@@ -1170,6 +1173,9 @@ static inline const char *settings_text_zh(const char *english) {
 // (Hub), 마을 (Village), 아이템 박스, 보상 상자, 긴급 퀘스트, 아이루 (Palico), 수렵 (Hunt).
 static inline const char *settings_text_ko(const char *english) {
     static const struct { const char *en, *ko; } ko[] = {
+        {"Joining ongoing quests", "진행 중인 퀘스트 합류"},
+        {"Join it from the Quest Board.", "퀘스트 보드에서 참가하세요."},
+        {"Join a quest other hunters have already started, from the same hub: direct, hub server, Ryujinx and room networks work. If a quest is open for Late Join, use the Quest Board instead. Up to four hunters; with more than one joining, do it one at a time and wait for each to enter before clicking again.", "같은 집회소에서 다른 사냥꾼이 이미 시작한 퀘스트에 참가합니다. 직접 연결, 허브 서버, Ryujinx, 방 네트워크에서 작동합니다. Late Join이 열려 있는 퀘스트라면 대신 퀘스트 보드를 사용하세요. 최대 4명이며, 여러 명이 참가할 때는 한 명씩 들어간 뒤 다시 시도하세요."},
         {"SETTINGS", "설정"},
         {"Room type", "방 종류"},
         {"No mods / assist only", "모드 없음 / 보조 전용"},
@@ -2337,6 +2343,9 @@ static inline const char *settings_text(int language, const char *english) {
     if (language == 7) return settings_text_ru(english);
     if (language != 1) return english;
     static const struct { const char *en, *es; } messages[] = {
+        {"Joining ongoing quests", "Unirse a misiones en curso"},
+        {"Join it from the Quest Board.", "Únete desde el tablón de misiones."},
+        {"Join a quest other hunters have already started, from the same hub: direct, hub server, Ryujinx and room networks work. If a quest is open for Late Join, use the Quest Board instead. Up to four hunters; with more than one joining, do it one at a time and wait for each to enter before clicking again.", "Únete a una misión que otros cazadores ya han empezado, desde la misma sala: funcionan la conexión directa, el servidor de salas, Ryujinx y las redes de sala. Si una misión está abierta para Late Join, usa el tablón de misiones. Hasta cuatro cazadores; si se unen varios, hacedlo de uno en uno y esperad a que cada uno entre antes de continuar."},
         {"SETTINGS", "OPCIONES"},
         {"Room type", "Tipo de sala"},
         {"No mods / assist only", "Sin mods / solo asistencia"},

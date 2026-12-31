@@ -87,7 +87,11 @@ extern "C" int voice_player_volume(uint32_t) { return 100; }
 extern "C" void voice_set_player_volume(uint32_t, int) {}
 extern "C" int ldn_players(uint32_t *, char (*)[33], int) { return 0; }
 extern "C" void ldn_hub_check(const char *, const char *) {}
-extern "C" void quest_live_join_request(void) {}  // (XTH mid-join: the row only fires the request; no game thread here)
+static int livejoin_requests, notices;
+static bool latejoin_open;
+extern "C" void quest_live_join_request(void) { livejoin_requests++; }  // (XTH mid-join: the row only fires the request; no game thread here)
+extern "C" bool latejoin_open_quest(void) { return latejoin_open; }  // (Late Join: no game thread here)
+extern "C" void overlay_notice(const char *, const char *) { notices++; }  // (the F1 join action may show a notice)
 extern "C" bool ldn_session_code(char *, size_t) { return false; }
 extern "C" bool ldn_join_code(const char *, const char *) { return true; }
 extern "C" int ldn_invite_state(char *code, size_t size) { if (code) snprintf(code, size, "ABCD-EFGH"); return 0; }
@@ -952,11 +956,19 @@ int main() {
     selected("rooms.1");
     press(ImGuiKey_Home);
     selected("port");
-    // Mid-quest join (XTH live join): both Network rows exist; Join is enabled while Allow is on.
+    // Joining ongoing quests: the Late Join row is in this section, then the XTH fallback rows.
+    down_to("latejoin");
+    selected("latejoin");
     down_to("livejoin.allow");
     selected("livejoin.allow");
     down_to("livejoin.join");
     selected("livejoin.join");
+    latejoin_open = true;
+    confirm();  // LateJoin is open: the row points at the Quest Board and does not start XTH.
+    assert(livejoin_requests == 0 && notices == 1);
+    latejoin_open = false;
+    confirm();  // otherwise the XTH fallback request is the one sent.
+    assert(livejoin_requests == 1);
     press(ImGuiKey_Home);
     selected("port");
     press(ImGuiKey_GamepadL1);
@@ -1001,8 +1013,6 @@ int main() {
     selected("code.join");  // (the Friends tab: Session code is disabled without a hub)
     tab();
     selected("sync");  // (the Hub heading first)
-    down_to("latejoin");
-    selected("latejoin");
     down_to("acceptmodded");
     selected("acceptmodded");
     down_to("rewards.hold");

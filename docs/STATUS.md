@@ -3415,3 +3415,10 @@ functions the memory test never calls.
 
 - 合并 `upstream/master`（`morerokk/MHGURecomp`）`7d086447`（Late join: monsters go for the hunter who posted the quest again）；仅改 `runtime/hle/latejoin.c` 与 `docs/STATUS.md`，`latejoin.c` 自动合并并与上游逐字节一致。备份分支 `backup/pre-upstream-2026-12-31b`（同步前创建）。
 - 内容：Late join 开启时，发布任务者的任务记录会回到 “recruiting”，游戏把未处于 “departed” 的猎人当作不在任务中，导致怪物只攻击其他玩家、发布者独自时甚至无人被攻击。现在发布者在任务开放期间也计为在任务中（`0x3e29f4` 对自己的 slot 返回 true），并在任务中关闭 Late join 时把记录恢复为 “departed”。上游记录：`docs/STATUS.md` 中 `Monsters ignored whoever had posted the quest` 段，验证帧数 `0.25.2 0/71` → 修复后 `22/17` 等。
+
+## 合并 LateJoin 与 XTH 中途加入（2026-12-31）
+
+- F1 → 网络页现在把 `[Multiplayer] LateJoin`（原生任务板延迟加入）与 `AllowLiveJoin` / **Join an ongoing quest**（XTH sidecar 中途加入）归入同一个 **Joining ongoing quests** 分组。LateJoin 是主路径：支持任务板原生加入、完整任务状态同步、房主离开后加入以及模拟器 Late Join 插件；XTH 路径保留为房主仍在任务中、LateJoin 未开放时的 fallback。
+- 新增 `latejoin_open_quest()`：游戏线程在 `latejoin_tick()` 中缓存当前是否有其他猎人的 LateJoin 开放任务，F1 的 “Join an ongoing quest” 动作检测到开放任务时在屏幕上提示去任务板加入，不再发起 XTH sidecar admission；否则仍调用 `quest_live_join_request()`。
+- 两个配置键和两套协议保持不变，避免破坏上游 `LateJoin`/模拟器插件与现有 XTH 中途加入配置；同步了八种菜单语言中的新分组标题、提示文案和 F1 动作帮助。
+- 验证：`make -j4`；`make test-settings`；`make test-settings-panel`；`make test-settings-locale`；`make test-midjoin`。未做实机双开/房主离开场景复测。

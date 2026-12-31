@@ -6,6 +6,9 @@
 
 static inline const char *settings_text_ja(const char *english) {
     static const struct { const char *en, *ja; } ja[] = {
+        {"Joining ongoing quests", "進行中のクエストへの参加"},
+        {"Join it from the Quest Board.", "クエストボードから参加してください。"},
+        {"Join a quest other hunters have already started, from the same hub: direct, hub server, Ryujinx and room networks work. If a quest is open for Late Join, use the Quest Board instead. Up to four hunters; with more than one joining, do it one at a time and wait for each to enter before clicking again.", "同じハブで他のハンターがすでに始めたクエストに参加します。直接接続、ハブサーバー、Ryujinx、ルームネットワークで動作します。Late Join が開放されているクエストでは、代わりにクエストボードを使ってください。最大4人まで。複数人が参加する場合は一人ずつ入り、入ったのを確認してから次を試してください。"},
         {"SETTINGS", "設定"},
         {"Room type", "部屋の種類"},
         {"No mods / assist only", "MOD なし / 補助のみ"},

@@ -232,6 +232,7 @@ static uint64_t g_stage_from;      //   ... StageInfo counts from here on (the o
 static bool g_stage_done;          //   ... and was taken: once, from there on it is the game's own
 static bool g_reopened;            // host: our quest is on and its record is back at "recruiting", by us
 static uint64_t g_departed;        // when our quest began
+static volatile int g_any_open;     // another hunter has an open Late Join quest (read from the UI thread)
 static int g_drawn = -1, g_ribbons;  // while the board is drawn: the next row with a ribbon; which of them are open (a bit each)
 
 static bool sane(uint32_t a) { return a >= 0x10000 && !(a & 3); }
@@ -1128,6 +1129,7 @@ void latejoin_tick(Cpu *c) {
     static bool was;
     bool on = active();
     if (!on) {
+        __atomic_store_n(&g_any_open, 0, __ATOMIC_RELEASE);
         if (was) {
             uint32_t r = record(own());  // (switched off in our open quest: departed again, as it was)
             if (g_reopened && r && in_quest() && LD32(r + REC_STATE) == 1) ST32(r + REC_STATE, 2);
@@ -1153,12 +1155,26 @@ void latejoin_tick(Cpu *c) {
     uint64_t now = plat_now_ns();
     let_in(c, now);
     keep_records(c);
+    bool any_open = false;
+    if (!in_quest()) {
+        uint32_t me = own();
+        for (uint32_t i = 0; i < 4; i++) {
+            Hello h;
+            if (i != me && can(i, &h) && h.open) {
+                any_open = true;
+                break;
+            }
+        }
+    }
+    __atomic_store_n(&g_any_open, any_open, __ATOMIC_RELEASE);
     clock_answer(c);
     say_hello(now);
     say_quest(now);
     say_end(now);
     hear_quest(c, now);
 }
+
+bool latejoin_open_quest(void) { return __atomic_load_n(&g_any_open, __ATOMIC_ACQUIRE) != 0; }
 
 void latejoin_init(void) {
     g_msg = hle_alloc(4 * 48), g_hud_block = hle_alloc(128);

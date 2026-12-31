@@ -5,6 +5,23 @@ fork of the original MHGU Recomp project (MHGU-Xth 0.2.6). Both the host of an o
 joining it can be in any of this project's network modes; the admission protocol rides in ordinary virtual UDP
 packets, so it needs no new transport.
 
+## Relationship to Late Join
+
+The fork also carries the upstream **Late Join** feature (`runtime/hle/latejoin.c`, `[Multiplayer] LateJoin`),
+which reopens the native Quest Board entry and lets a newcomer enter through the normal gate/start handshake.
+It is the primary path: it syncs quest state (faints, objectives, monsters, boxes, stage), works after the quest's
+host has departed, and has an emulator plugin for crossplay.
+
+XTH mid-join is kept as a **fallback** for cases where Late Join is not open (for example, a hunter in the quest
+has Late Join off) while the host is still present. F1 → Network now groups both under **Joining ongoing quests**:
+
+- `LateJoin` — native Late Join through the Quest Board.
+- `AllowLiveJoin` / **Join an ongoing quest** — XTH F1 admission. If another hunter's quest is open for Late Join,
+  the F1 action shows a notice directing the player to the Quest Board instead of starting the XTH admission.
+
+Both settings and both wire protocols remain separate for compatibility with upstream Late Join and its emulator
+plugin; this is a UI/entry-point merge, not a replacement of the XTH admission protocol.
+
 ## Credit and license
 
 The live-join implementation is XTH's work, used here under the project's **MulanPSL-2.0** license with the

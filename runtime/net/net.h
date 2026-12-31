@@ -179,6 +179,7 @@ void latejoin_tick(struct Cpu *c);  // game thread, each frame
 void latejoin_aux_received(const void *data, uint32_t len);
 int latejoin_started_with(void);     // the hunters the quest started with, once somebody came late to it; 0: nobody did
 void latejoin_udp_received(uint32_t src_ip, const void *data, uint32_t len);  // in crossplay, a datagram to this port:
+bool latejoin_open_quest(void);  // another hunter in the hub has an open Late Join quest (UI thread)
 #define LATEJOIN_UDP_PORT 47319     // the emulators' Late Join plugin's port (crossplay)
 
 #ifdef __cplusplus

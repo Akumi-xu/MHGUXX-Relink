@@ -6,6 +6,9 @@
 
 static inline const char *settings_text_ru(const char *english) {
     static const struct { const char *en, *ru; } ru[] = {
+        {"Joining ongoing quests", "Присоединение к идущим квестам"},
+        {"Join it from the Quest Board.", "Присоединяйтесь через доску заданий."},
+        {"Join a quest other hunters have already started, from the same hub: direct, hub server, Ryujinx and room networks work. If a quest is open for Late Join, use the Quest Board instead. Up to four hunters; with more than one joining, do it one at a time and wait for each to enter before clicking again.", "Присоединитесь к квесту, который другие охотники уже начали, из того же зала: работают прямое соединение, сервер залов, Ryujinx и комнатные сети. Если квест открыт для Late Join, используйте вместо этого доску заданий. До четырёх охотников; если присоединяются несколько, делайте это по одному и ждите, пока каждый войдёт, прежде чем продолжать."},
         {"SETTINGS", "НАСТРОЙКИ"},
         {"Room type", "Тип комнаты"},
         {"No mods / assist only", "Без модов / только помощь"},
