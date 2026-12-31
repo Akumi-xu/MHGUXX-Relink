@@ -27,6 +27,12 @@
 //   jit = on|off|auto            (LuaJIT only; default auto/on; off = interpreter)
 //   memory_max / instruction_limit / timeout_ms  (optional; default 0 = unlimited)
 //   permissions = ...            (legacy, accepted and ignored)
+//   requires_capabilities = 0x0001, 0x0005@1    (v18; see docs/RUNTIME-MODS-ABI-V18-RFC.md)
+//   optional_capabilities = ...                 (v18; absent optional capabilities are logged, not fatal)
+//       comma/space/tab separated capability IDs (hex 0x.... or decimal; table below), optional @min_version
+//       (default 1), max 16 per list. Required capability missing or below min_version => the mod fails before
+//       instantiation ("missing required capabilities: ..."); optional missing => "[rm] <id>: optional
+//       capabilities unavailable: ..." log and the mod may degrade. Older hosts ignore both keys.
 //   [dependencies]               required: id = range (missing/wrong version/failed load => mod refused)
 //   [optional_dependencies]      absent => fine; present => version must match; loads before dependent
 //   [conflicts]                  present + version matches => mod refused
@@ -82,6 +88,26 @@
 //   rm.patch_remove(handle)                                            restore/recompute overlay
 //   rm.game_base() -> main text base (0x200000 in this build)
 //   rm.mod_loaded(id) -> bool / rm.mod_version(id) -> string | nil      dependency & interop queries
+//   v18 capabilities / lifecycle / readiness (docs/RUNTIME-MODS-ABI-V18-RFC.md):
+//   rm.capability(id) -> capability_version int (0 when unavailable/unknown/invalid id), where id is an
+//       RM_CAP_* capability ID: 0x0001 lifecycle (v1), 0x0002 environment (v1), 0x0003 content32 (reserved,
+//       unavailable), 0x0004 icon16 (reserved, unavailable), 0x0005 render.effects (v1, experimental; only when
+//       the host build exports rm_native_effects_v1), 0x0006 content32.catalog (reserved/proposed for U28a;
+//       not advertised in B1.1, unavailable). "Supported" means the interface exists, not that a
+//       subsystem's resources are currently loaded; resources are tracked separately.
+//   rm.capability_flags(id) -> flags int (0 when unavailable/unknown/invalid; bit0 = experimental)
+//   rm.stage() -> "pre_register" | "register" | "setup" | "ready" | "shutdown"   (current global lifecycle stage)
+//   rm.mod_ready(id) -> bool   true only when the mod is active and ready for gameplay (stage ready, not
+//       failed/rolled back, style hooks ready and controller ready when one is registered)
+//   rm.mod_state(id) -> "absent" | "registering" | "setup" | "ready" | "failed" | "disabled"
+//       (unknown id -> "absent"; failure reason is available to native mods via rm_mod_state_v1)
+//   rm.on_stage("setup"|"ready"|"shutdown", fn) -> handle | nil, err   register during mod init/loading only;
+//       fn(stage) runs once when that stage is entered (setup after every mod finished loading, ready when
+//       content batches drained / gameplay is ready, shutdown before mods close); stage is "setup"|"ready"|
+//       "shutdown" (same as rm.stage()) and can be ignored by a zero-argument callback. Handler errors are caught (pcall),
+//       logged as "[rm:<id>] stage hook '<stage>' error: ..." and never stop the host. Hooks are dropped on
+//       init rollback/shutdown; v1 has no native-side remove, Lua can call rm.stage_hook_remove(handle).
+//   rm.stage_hook_remove(handle) -> bool   remove a pending stage hook; true on success, false if unknown/fired
 // Constants: rm.BEFORE, rm.AROUND, rm.AFTER, rm.REPLACE, rm.OVERRIDE (5th hook arg: allow REPLACE over an
 // existing Forge/port detour; otherwise REPLACE is refused and recorded as a conflict).
 // Named points are registered by the gameplay layer (L1, e.g. runtime/runtime_mod_gameplay.c) through the generic
@@ -101,11 +127,17 @@
 // action fn()); see docs/RUNTIME-MODS-PHASE2.md and sdk/runtime-mod/wasm/rmod_wasm.h. Supports bool/int/text/float/choice/
 // action F1 rows, hooks/events add/remove/add_addr, config getters, guest bytes/call/scan, managed patches, game_base,
 // mod_version, mod_loaded, point_addr; game.* events for the named points (game.update/hit/monster.*/rank/net/equip)
-// are emitted after the point runs (kind 3..9 in WASM). AOT and mobile builds are follow-ups.
+// are emitted after the point runs (kind 3..9 in WASM). v18 adds query-only imports: rm_capability_version,
+// rm_capability_flags, rm_stage, rm_mod_ready, rm_mod_state (see rmod_wasm.h); no stage hooks in WASM yet.
+// AOT and mobile builds are follow-ups.
 // Native B layer: include runtime/mod_native.h; export rmod_init(const RmHostApi*) (and optional
 // rmod_shutdown / rmod_last_error). API v4 exposes F1 settings bool/int/choice/text/float/action + setting_locale,
 // config_get_* (bool/int/choice/text/float), hooks/call/events, guest u32/bytes/call/scan, managed patches,
 // mod queries/version, hook_add_addr and game_base; WASM uses the same managed surface via imports.
+// v18 native ABI (RM_NATIVE_API_VERSION 18, RmHostApi 1016 B; v17 prefix 992 B unchanged, v13 944 B unchanged):
+// appends capability_query, lifecycle_register and environment_get after last_error; independent optional
+// exports rm_mod_ready_v1 / rm_mod_state_v1. See runtime/mod_native.h, runtime/mod_capabilities.h and
+// docs/RUNTIME-MODS-ABI-V18-RFC.md; undeclared mods keep the v17/v13 negotiation and never see v18.
 #ifndef MHGU_RUNTIME_MOD_API_H
 #define MHGU_RUNTIME_MOD_API_H
 

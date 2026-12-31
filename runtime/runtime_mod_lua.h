@@ -14,5 +14,9 @@ int rm_lua_call_hook(RmMod *mod, int fn_ref, uint32_t call_id, int point_id, cha
 int rm_lua_call_event(RmMod *mod, int fn_ref, const char *name, double dt, char *err, size_t err_size);
 int rm_lua_call_ui(RmMod *mod, int fn_ref, char *err, size_t err_size);
 const char *rm_lua_backend_name(void);
+// v18 lifecycle stage hooks: call a Lua callback stored at registry ref fn_ref with the stage name.
+void rm_lua_stage_hook_invoke(RmMod *mod, int fn_ref, int stage);
+// Release a registry ref owned by a stage hook (call when the hook is removed or the owner is cleaned up).
+void rm_lua_stage_hook_release(RmMod *mod, int fn_ref);
 
 #endif

@@ -52,6 +52,15 @@ RM_EXPORT("rmod_init") int rmod_init(void) {
 #else
 #include "mod_native.h"
 #include "mod_native_lookup.h"
+#include <string.h>
+// Copy only the host view actually passed (v17 = 992 B, v18 = 1016 B); never read past api->size.
+static RmHostApi copy_api_view(const RmHostApi *api) {
+    RmHostApi copy;
+    memset(&copy, 0, sizeof copy);
+    size_t n = api && api->size < sizeof copy ? (size_t)api->size : sizeof copy;
+    if (api && n) memcpy(&copy, api, n);
+    return copy;
+}
 static void tick(const RmHostApi *api, void *user, float dt) { frames += api == user && dt == .25f; }
 static void draw(const RmHostApi *api, void *user, const RmHudFrame *f) {
     if (api == user && f->width == 960 && f->height == 540 && f->menu_open) {
@@ -62,7 +71,7 @@ static void draw(const RmHostApi *api, void *user, const RmHudFrame *f) {
 static int handle(const RmHostApi *api, void *user, RmMonsterHookV1 *e) {
     if (e->event == RM_HOOK_DRIVE) {
         RmNativeMonsterOpV1 op = (RmNativeMonsterOpV1)rm_native_lookup(api, "rm_native_monster_op_v1");
-        RmHostApi copy = *api;
+        RmHostApi copy = copy_api_view(api);
         if (!op || !op(&copy, &probe, "{}", 2) || op(api, &probe, "{}", 2)) return 0;
         if (op(api, &material, "glow", 4)) return 0;
         probe.version = 2;
@@ -80,7 +89,7 @@ RM_NATIVE_EXPORT int rmod_init(const RmHostApi *api) {
     RmControllerV1 spec = {sizeof spec, 2, (void *)api, tick, draw, handle};
     if (!reg || !send || reg(api, &spec) != -1) return -1;
     spec.version = 1;
-    RmHostApi copy = *api;
+    RmHostApi copy = copy_api_view(api);
     if (reg(&copy, &spec) != -1 || reg(api, &spec) || reg(api, &spec) != -1) return -1;
     return send(api, batch, sizeof batch - 1);
 }

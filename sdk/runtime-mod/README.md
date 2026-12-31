@@ -2,6 +2,8 @@
 
 Windows x64 Native 可选特效接口见 [rmod_effects.h](rmod_effects.h)、[能力检测示例](examples/effects-probe/main.c) 和 [构建说明](../../docs/EFFEKSEER.md)。使用 `-Iruntime -Isdk/runtime-mod` 编译。普通版和旧宿主可以跳过视觉效果，保留其他功能。
 
+**V18（Native ABI 18，2026-12-31，B1.1）**：v18 在冻结的 v17 前缀（992 B）后追加 `capability_query`/`lifecycle_register`/`environment_get`（共 1016 B），并新增能力查询、生命周期阶段/就绪、环境查询与 manifest 能力协商；**未声明 `native_abi_min/max` 的旧模组继续按 v17（必要时 v13）加载、零重编**。用法见 §2.4、§4 与 [V18 RFC](../../docs/RUNTIME-MODS-ABI-V18-RFC.md) / [API §11](../../docs/RUNTIME-MODS-API.md#11-v18-能力生命周期就绪与环境b11)。B1.1 仅 Linux 无头验证；真实游戏/Windows/Android 未实机。
+
 原生内容由 Relink 内置后端登记，不依赖 Forge 或 `mhgu-sdk.nro`。旧 SDK 内容插件也可同时使用；混用时共用游戏表，注意避让 ID 并备份整个存档目录。Lua、Native 和 WASM 都能独立提交，见[功能总览](../../README.md#runtime-modsrm-apilua--wasm--原生模组)、[API §5.3.8](../../docs/RUNTIME-MODS-API.md#538-relink-内置原生内容注册lua--native--wasm) 和[三端示例](examples/README.md#原生内容示例三选一)。Runtime Mods 的清单、依赖、配置、F1 行、冲突与生命周期都由本宿主管理。
 
 > 设计：[`docs/archive/RUNTIME-MOD-API.md`](../../docs/archive/RUNTIME-MOD-API.md)；Phase 1 记录：[`docs/archive/RUNTIME-MODS-PHASE1.md`](../../docs/archive/RUNTIME-MODS-PHASE1.md)；Phase 1.5 变更/差距：[`docs/archive/RUNTIME-MODS-PHASE1.5.md`](../../docs/archive/RUNTIME-MODS-PHASE1.5.md)。
@@ -71,6 +73,7 @@ runtime_mods/
 | `memory_max` / `instruction_limit` / `timeout_ms` | 可选开发者限额；默认 `0` = 不限；非 0 时见 §5 |
 | `author` / `description` / `homepage` / `license` | 可选清单元数据（显示在统一 Runtime Mods 面板与 `rmod_list`/`rmod_pack`）；长度上限 63 / 255 / 127 / 47 字符，超长或含控制字符由 `rmod_check` 报错 |
 | `permissions` | 旧字段，接受但忽略（信任模型） |
+| `requires_capabilities` / `optional_capabilities` | **V18**：能力协商（`ID[@最小版本]`，逗号/空格分隔，每列表最多 16 项；见 §2.4） |
 
 ### 2.1 依赖、版本与加载顺序（MC 风格）
 
@@ -108,6 +111,32 @@ before = some-other-mod
 - **`rmod_list.py`**：离线列出已安装模组、依赖状态、加载顺序与问题；`--json` 输出机器可读清单（launcher/审核），`--check` 有问题时退出 1：
   `python3 sdk/runtime-mod/rmod_list.py runtime_mods --check` / `--json`。测试 `tests/test_rmod_list.py`。
 - **`rmod_new.py --author "..." --description "..."`** 生成的 `mod.ini` 自带清单元数据；`mod.ini.example` 有完整注释。
+
+### 2.4 V18 能力协商、生命周期与就绪（B1.1）
+
+能力回答“宿主是否提供接口/版本/是否实验性”，不回答“资源此刻可用”（资源就绪看就绪查询/子系统接口）。能力 ID 共用于 Native/Lua/WASM（`runtime/mod_capabilities.h`）：
+
+| ID | 含义 | v18 宿主 |
+| --- | --- | --- |
+| `0x0001` lifecycle | 生命周期回调 + 阶段/就绪查询 | 1/1 |
+| `0x0002` environment | 环境查询（当前 client；server/headless 留给 U30） | 1/1（仅接口就绪） |
+| `0x0003` content32 | U28b 占位（>0xffff 内容 ID） | 0/0 |
+| `0x0004` icon16 | U29 占位（u16 图标槽） | 0/0 |
+| `0x0005` render.effects | Effekseer 播放接口（仅导出 `rm_native_effects_v1` 的 build），experimental | 动态：`1/1`+flags bit0，或 `0/0` |
+| `0x0006` content32.catalog | U28a（catalog-only 32-bit ID）能力信号预留；与 `0x0003` 区分 | 0/0（B1.1 不宣告；预留/提案） |
+
+**manifest 能力协商**（`[mod]`）：`requires_capabilities = 0x0001, 0x0005@1`、`optional_capabilities = 0x0005`。
+缺必需能力 → 实例化前失败 `missing required capabilities: ...`；可选缺失 → 日志 `[rm] <id>: optional capabilities unavailable: ...` 并允许降级；旧模组/旧宿主忽略新键。需要 v18 能力且必须硬失败的模组请同时声明 `native_abi_min = 18`（旧宿主不识别能力键）。`rmod_check` 校验语法/重复/超限（error）并对未知 ID、占位、版本过高、同 ID 同现 required/optional 给 warning。
+
+**声明 ABI 范围**：`mod.ini` 的 `native_abi_min`/`native_abi_max`（或导出 `rmod_abi_min/max`，导出优先）；未声明仍是 `v17→v13`，**永远看不到 v18**；`17..18`/`13..18` 取最高共同版本；`18..18` 在旧宿主无交集并明确报错；已注册宿主状态后失败不换 ABI 重试。v17 模组不改代码/不重编。
+
+**三端入口**：
+
+- Lua：`rm.capability(0x0005)`（版本或 0）、`rm.capability_flags(0x0005)`；`rm.stage()`；`rm.mod_ready(id)`、`rm.mod_state(id)`（`"absent"|"registering"|"setup"|"ready"|"failed"|"disabled"`）；`rm.on_stage("setup"|"ready"|"shutdown", fn)` → handle（仅初始化/加载期间；回调 `fn(stage)` 收到阶段名字符串、每阶段一次；错误 pcall 记日志）与 `rm.stage_hook_remove(handle)`。
+- Native：`api->capability_query`（`RmCapabilityQueryV1` 24 B）、`api->lifecycle_register`（`RmLifecycleOpsV1` 32 B；仅 `rmod_init` 期间）、`api->environment_get`（`RmEnvironmentV1` 16 B；当前 client）；按名解析 `rm_mod_ready_v1`/`rm_mod_state_v1`（`RmModStateV1` 144 B，含 `reason[128]`）。
+- WASM：只读导入 `rm_capability_version`/`rm_capability_flags`/`rm_stage`/`rm_mod_ready`/`rm_mod_state`（字符串 `(ptr,len)`；本批无 stage hook；需要新导入的模块要求 v18+ 宿主）。
+
+阶段：`pre_register(0) → register(1) → setup(2) → ready(3) → shutdown(4)`（shutdown 后重置 `pre_register`）。`setup` = 全部 mod 已实例化（内容批次可能 pending）；`ready` = 无待处理内容批次（或 drain 完成）。**模组级 ready** = `active && !failed && !rollback_done && stage==ready && style_hooks_ready && (!controller.version || controller_ready)`；内容批次 pending、控制器未绑定、批次被拒/失败均不 ready（`rm_mod_state_v1` 报 `setup`/`failed` 及原因）。完整契约/失败用例见 [API §11](../../docs/RUNTIME-MODS-API.md#11-v18-能力生命周期就绪与环境b11) 与 [ABI 政策](../../docs/RUNTIME-MODS-NATIVE-ABI-POLICY.md)。
 
 ### 2.3 分层：底层 Hook 框架 vs MHGU 玩法框架
 
@@ -147,10 +176,43 @@ before = some-other-mod
 | `rm.patch_add(addr, bytes [, label]) -> handle` / `rm.patch_remove(handle)` | 托管补丁（1..64 字节；数据区叠加/冲突/恢复；**代码区**允许：须在同一重编译函数内，写入后调 `dispatch_interpret` 切解释器；移除恢复字节但函数保持解释执行；真实游戏代码补丁未 smoke，仅无头桩验证） |
 | `rm.game_base()` | 主模块 text 基址（本版本 `0x200000`；用于 `rm.hook(base+offset,...)`） |
 | `rm.mod_loaded(id)` / `rm.mod_version(id)` | 依赖/互操作查询 |
+| `rm.capability(id)` / `rm.capability_flags(id)` | **V18**：能力版本 / flags（bit0=experimental；不支持/未知/非法 id → `0`） |
+| `rm.stage()` | **V18**：当前全局阶段 `"pre_register"|"register"|"setup"|"ready"|"shutdown"` |
+| `rm.mod_ready(id)` / `rm.mod_state(id)` | **V18**：模组是否就绪（bool）/ 状态字符串（`"absent"|"registering"|"setup"|"ready"|"failed"|"disabled"`；不返回 reason） |
+| `rm.on_stage("setup"|"ready"|"shutdown", fn)` / `rm.stage_hook_remove(handle)` | **V18**：阶段回调（仅初始化/加载期间；`fn(stage)` 收到阶段名字符串、每阶段一次；错误 pcall 记日志）/ 移除未触发 hook（`true`/`false`） |
 
 ## 4. Native（`.so` / `.dll`）
 
 ABI 在 [`runtime/mod_native.h`](../../runtime/mod_native.h)，示例 [`examples/native-hello`](examples/native-hello)。
+
+**V18（B1.1）**：`RM_NATIVE_API_VERSION=18`、`sizeof(RmHostApi)=1016`（v17 前缀 992 B + `capability_query`/`lifecycle_register`/`environment_get`）；v17 视图固定 992 B、v13 固定 944 B。`rmod_init` 中可：
+
+```c
+#include "mod_native.h"
+#include "mod_native_lookup.h"
+
+static void on_stage(const RmHostApi *api, void *user, int stage) { /* stage: RM_STAGE_SETUP/READY/SHUTDOWN */ }
+
+int rmod_init(const RmHostApi *api) {
+    if (api->version >= 18 && api->size >= 1016) {              /* 仅在声明含 18 时才会拿到 v18 表 */
+        RmCapabilityQueryV1 q = {sizeof q, RM_NATIVE_CAPABILITY_V1, RM_CAP_RENDER_EFFECTS_V1, 0, 0, 0};
+        int ok = api->capability_query(api, &q) == 0 && q.supported;   /* q.flags & RM_CAP_FLAG_EXPERIMENTAL */
+        (void)ok;
+        RmEnvironmentV1 env = {sizeof env, RM_NATIVE_ENVIRONMENT_V1, 0, 0};
+        (void)api->environment_get(api, &env);                 /* mode == RM_ENV_CLIENT */
+        RmLifecycleOpsV1 setup = {sizeof setup, RM_NATIVE_LIFECYCLE_V1, RM_STAGE_SETUP, 0, on_stage, NULL};
+        (void)api->lifecycle_register(api, &setup);            /* 仅 rmod_init 期间；每 mod ≤16、全局 ≤256 */
+    }
+    /* 可选就绪查询（按名解析；旧宿主/普通构建缺失时跳过）： */
+    int (*mod_ready)(const RmHostApi *, const char *) = (int (*)(const RmHostApi *, const char *))rm_native_lookup(api, "rm_mod_ready_v1");
+    int (*mod_state)(const RmHostApi *, const char *, RmModStateV1 *) =
+        (int (*)(const RmHostApi *, const char *, RmModStateV1 *))rm_native_lookup(api, "rm_mod_state_v1");
+    (void)mod_ready; (void)mod_state;
+    return 0;
+}
+```
+
+在 `mod.ini` 声明 `native_abi_min = 18`（或含 18 的范围）才会拿到 v18；旧模组/未声明模组保持 v17/v13。**v17/v13 视图缓冲只有 992/944 B**：用新头编译但只接受旧 ABI 的模组不要 `RmHostApi copy = *api;`（会按 1016 B 越界读）或访问 v18 追加字段，应按字段访问/检查 `api->size`；需整表拷贝或 v18 字段请声明含 18 的范围。`RmModStateV1` = 144 B（`state`/`stage`/`reason[128]`）；`rm_mod_ready_v1(api,id)` 返回 1/0，`rm_mod_state_v1(api,id,out)` 返回 0/-1（失败不改 `out`；`api` 仅上下文）。能力/阶段/就绪/失败用例与限制见 [V18 RFC](../../docs/RUNTIME-MODS-ABI-V18-RFC.md)、[ABI 政策](../../docs/RUNTIME-MODS-NATIVE-ABI-POLICY.md)、[API §11](../../docs/RUNTIME-MODS-API.md#11-v18-能力生命周期就绪与环境b11)。
 
 使用 v17 的原生模组可以在初始化时用 [mod_native_lookup.h](../../runtime/mod_native_lookup.h) 探测宿主导出。Android 上 SDL 可能只在局部范围加载宿主。此头文件按传入的 API 定位宿主，旧模组需重新编译。原有 v17 启动器也能使用。glibc 平台如需校验模块归属，先于系统头文件定义 `_GNU_SOURCE`。
 
@@ -218,7 +280,7 @@ python3 sdk/runtime-mod/rmod_check.py sdk/runtime-mod/examples/hello-f1
 python3 sdk/runtime-mod/rmod_check.py build/runtime_mods/my-mod
 ```
 
-检查：清单字段/版本 semver/依赖范围/冲突/顺序/循环、同层依赖版本匹配；`kind=lua` 入口与 `rm.*` 已知 API/事件/页/设置/本地化；`kind=native` 库文件存在；`permissions` 旧字段警告；清单元数据长度。退出码：`0` 无错误（可有警告）、`1` 有错误。
+检查：清单字段/版本 semver/依赖范围/冲突/顺序/循环、同层依赖版本匹配；**V18 能力键** `requires_capabilities`/`optional_capabilities`（语法/重复/超 16 为 error；未知 ID、保留占位、版本过高、同 ID 同现 required/optional 为 warning）；`kind=lua` 入口与 `rm.*` 已知 API/事件/页/设置/本地化（含 `capability`/`capability_flags`/`stage`/`mod_ready`/`mod_state`/`on_stage`/`stage_hook_remove`）；`kind=native` 库文件存在；`permissions` 旧字段警告；清单元数据长度。退出码：`0` 无错误（可有警告）、`1` 有错误。
 
 ## 8. 注册 GU 1.4.0 原生内容
 
@@ -323,3 +385,5 @@ PR #41 引入的内置内容 port（`tonfa`、`magnet-spike`、`accel-axe`、`ta
 完整教程：[`docs/RUNTIME-MODS-GUIDE.md`](../../docs/RUNTIME-MODS-GUIDE.md)；性能/限制对比：[`docs/archive/RUNTIME-MODS-VS-FORGE.md`](../../docs/archive/RUNTIME-MODS-VS-FORGE.md)；审核清单：[`docs/RUNTIME-MODS-API.md`](../../docs/RUNTIME-MODS-API.md)。
 
 `kind = wasm` + `wasm = mod.wasm`；WAMR 2.3.0（Linux 默认 Fast-JIT，Windows/Android 使用解释器或 AOT）（`RM_WASM_INTERP=1` 退回解释器），import 模块 `rm`、导出 `rmod_init`/hook/event/action 回调；ABI 见 [`wasm/rmod_wasm.h`](wasm/rmod_wasm.h)，示例 [`examples/wasm-hello`](examples/wasm-hello)，状态与限制见 [`docs/archive/RUNTIME-MODS-PHASE2.md`](../../docs/archive/RUNTIME-MODS-PHASE2.md)。支持 bool/int/text/float/choice/action F1、locale 键、hooks/events（含 add_addr/remove；`game.update/hit/monster.*/rank/net/equip` 命名点事件）、依赖、config getter、guest bytes/call/scan、patches、game_base/mod_version/point_addr；管理行显示 `kind=lua|native|wasm`；Linux、Windows、Android 默认启用 WASM，OHOS 默认关闭。AOT：用 `sdk/runtime-mod/fetch_wamrc.sh` 取预编译 wamrc 2.3.0，`wamrc -o mod.aot mod.wasm`（Android 用 `--target=aarch64`），manifest 写 `wasm = mod.wasm` + `aot_x86_64`/`aot_aarch64`（或通用 `aot`）；未指定匹配的 AOT 入口时使用 `wasm`。
+
+**V18 查询导入（B1.1）**：`rm_capability_version(int)`、`rm_capability_flags(int)`、`rm_stage()`、`rm_mod_ready(const char *id, int len)`、`rm_mod_state(const char *id, int len)`；数值表见 `rmod_wasm.h` 注释与 [API §11](../../docs/RUNTIME-MODS-API.md#11-v18-能力生命周期就绪与环境b11)。WASM 本批只查询/降级，不提供 stage hook 注册；含新导入的模块需要 v18+ 宿主（旧宿主拒绝加载），旧模块不导入不受影响。

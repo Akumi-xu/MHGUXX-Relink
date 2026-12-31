@@ -26,6 +26,15 @@ jit = auto                  # LuaJIT only: auto/on (fast, default) | off (interp
 # Auto follows the window/screen ratio). Applied before the window/renderer/FSR/HDR are sized; MHGU_ASPECT env overrides it;
 # the last enabled mod with a value wins. Restart to change.
 # startup_aspect = 4:3
+# V18 capability negotiation (optional; comma/space separated ID[@min_version], hex 0x.... or decimal, max 16 each;
+# missing required capability => fails before instantiation; missing optional => logged, load continues; older hosts
+# ignore these keys. See docs/RUNTIME-MODS-ABI-V18-RFC.md and docs/RUNTIME-MODS-API.md §11.6):
+# requires_capabilities = 0x0001, 0x0005@1
+# optional_capabilities = 0x0005
+# Native ABI range (kind=native; exports rmod_abi_min/max take precedence; undeclared = v17 then v13 fallback,
+# never v18. Declare 18 (or a range containing 18) to receive the v18 1016-byte table; see RFC §4.7):
+# native_abi_min = 17
+# native_abi_max = 18
 # Legacy "permissions = ..." fields are accepted and ignored.
 
 # Optional MC-style dependencies (mod IDs or provides aliases + semver ranges). A target name may appear in only

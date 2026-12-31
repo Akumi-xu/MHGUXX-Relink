@@ -1,5 +1,6 @@
 // A real native consumer. Stack data must remain usable after frame() returns.
 #include "mod_native.h"
+#include <string.h>
 #ifdef _WIN32
 #include <windows.h>
 #else
@@ -10,6 +11,15 @@ static RmSceneSubmitFnV1 submit;
 static RmSceneAtlasFnV1 atlas;
 static int loaded;
 
+// Copy only the host view actually passed (v17 = 992 B, v18 = 1016 B); never read past api->size.
+static RmHostApi copy_api_view(const RmHostApi *api) {
+    RmHostApi copy;
+    memset(&copy, 0, sizeof copy);
+    size_t n = api && api->size < sizeof copy ? (size_t)api->size : sizeof copy;
+    if (api && n) memcpy(&copy, api, n);
+    return copy;
+}
+
 static void frame(const RmHostApi *api, void *user, const char *name, double dt) {
     (void)user;
     (void)name;
@@ -19,7 +29,7 @@ static void frame(const RmHostApi *api, void *user, const char *name, double dt)
         {{ .1f, -.1f, .5f, 1}, {1, 0}, 0xffffff00u},
         {{   0,  .1f, .5f, 1}, {0, 1}, 0xffffffffu}};
     RmSceneBatchV1 b = {sizeof b, RM_SCENE_VERSION_V1, RM_SCENE_ADDITIVE_V1, 3, v};
-    RmHostApi impostor = *api;
+    RmHostApi impostor = copy_api_view(api);
     if (submit(&impostor, &b) >= 0 || submit(api, NULL) >= 0) return;
     int rc = submit(api, &b);
     if (!rc) {
@@ -46,7 +56,9 @@ RM_NATIVE_EXPORT int rmod_init(const RmHostApi *api) {
     submit = (RmSceneSubmitFnV1)dlsym(RTLD_DEFAULT, "rm_native_scene_submit_v1");
 #endif
     loaded = 0;
-    if (!atlas || !submit || api->version != 17 || api->size != sizeof *api) return -1;
+    // Declared native_abi_min=17 -> v17 view (992); accept v18 (1016) too (v17 prefix only).
+    if (!atlas || !submit || !((api->version == 17 && api->size == RM_NATIVE_ABI_V17_SIZE) ||
+                               (api->version == 18 && api->size == sizeof(RmHostApi)))) return -1;
     int h;
     return api->event_add(api, "host.frame", 0, frame, NULL, &h);
 }

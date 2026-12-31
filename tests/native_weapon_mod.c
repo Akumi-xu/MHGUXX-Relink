@@ -30,7 +30,8 @@ static void on_hit(RmCallHandle *call, const RmHostApi *api, void *user) {
 }
 
 RM_NATIVE_EXPORT int rmod_init(const RmHostApi *api) {
-    if (!api || api->size < sizeof(RmHostApi) || api->version != RM_NATIVE_API_VERSION) return 1;
+    // Undeclared ABI -> v17 view (992); accept v18 (1016) too: this fixture only uses v17-prefix fields.
+    if (!api || (api->version != 17 && api->version != 18) || api->size < RM_NATIVE_ABI_V17_SIZE) return 1;
     rm_content_init(&g_c, api);
     RmContentPatch ps[2];
     unsigned char *z = (unsigned char *)ps;

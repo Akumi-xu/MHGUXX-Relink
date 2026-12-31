@@ -2,6 +2,7 @@
 #ifndef MHGU_RUNTIME_MOD_H
 #define MHGU_RUNTIME_MOD_H
 
+#include <stddef.h>
 #include <stdint.h>
 
 #ifdef __cplusplus
@@ -96,6 +97,19 @@ int runtime_mods_content_pending(void);
 int runtime_mods_monster_ready(const char *id);
 void runtime_mods_content_drain(struct Cpu *cpu, uint32_t (*send)(struct Cpu *, const char *, uint32_t));
 void runtime_mods_shutdown(void);
+
+// ---- v18 capability / lifecycle / readiness helpers (shared by native, Lua and WASM bindings) ----
+// Query a capability ID (RM_CAP_*): 0 answered (out_supported 0/1, out_version, out_flags), -1 invalid.
+int rm_host_capability_query(uint32_t capability_id, uint32_t *out_supported, uint32_t *out_version, uint32_t *out_flags);
+// Current global lifecycle stage (RM_STAGE_*).
+int rm_host_stage(void);
+// 1 when the mod is active and ready for gameplay; 0 otherwise.
+int rm_host_mod_ready(const char *id);
+// Fill state (RM_MOD_STATE_*), global stage and failure/rejection reason (NUL-terminated). 0 ok, -1 invalid.
+int rm_host_mod_state(const char *id, int *out_state, int *out_stage, char *reason, size_t reason_cap);
+// Lua stage hooks: lua_ref is a Lua registry reference; host stores it and calls rm_lua_stage_hook_invoke/release.
+int rm_host_stage_hook_add_lua(void *owner, int stage, int lua_ref, int *out_handle);
+int rm_host_stage_hook_remove_lua(void *owner, int handle);
 
 // Called on the game thread once per frame (runtime/forge.c frame_update); drains events and emits host.frame.
 void runtime_mods_frame(float dt);
