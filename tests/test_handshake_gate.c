@@ -98,6 +98,7 @@ static uint32_t g_notice_ms;
 
 static uint32_t g_fail_hook;
 static char g_room;
+static uint64_t fake_now, begin_elapsed;
 static bool g_net_up;
 static int g_nplayers;
 static uint32_t g_players[4];
@@ -198,6 +199,7 @@ void overlay_notice_for(const char *title, const char *text, uint32_t ms) {
 }
 
 int handshake_gate_begin(uint8_t mode, const struct RmHsTaskInfo *task, uint32_t target_ip) {
+    fake_now += begin_elapsed;
     gate_fake.begins++;
     gate_fake.mode = mode;
     gate_fake.quest = task ? task->quest_id : 0;
@@ -251,6 +253,7 @@ static void gate_done(uint8_t verdict, const char *summary) {
 
 static void fake_reset(void) {
     memset(&gate_fake, 0, sizeof gate_fake);
+    begin_elapsed = 0;
     gate_fake.begin_ret = RMHS_ERR_OK;
     g_orig_start = g_orig_sel = g_orig_depart = g_orig_other = 0;
     g_guest_start = g_guest_other = 0;
@@ -943,11 +946,14 @@ bool ldn_join_has_peer(uint32_t ip) {
     return g_net_up && g_nplayers && g_players[0] == ip;
 }
 #include "hle/quest_party_identity.h"
-static struct { unsigned phase, owner, newcomer; uint32_t task, map, gate_request; } pj;
+static struct { unsigned phase, owner, newcomer; uint32_t task, map, gate_request; uint64_t until; } pj;
+uint64_t plat_now_ns(void) { return fake_now; }
 static struct { uint32_t ip; struct { uint32_t guid; } hello; } pj_peers[4];
 
 #define T_CTX 0x08060000u
 static void owner_setup(void) {
+    fake_now = 100;
+    pj.until = 1000;
     pj.phase = 1;
     pj.newcomer = 0;
     pj_enabled = 1;
@@ -1167,6 +1173,116 @@ static void test_parked_lifetime(void) {
     }
 }
 
+static void test_ordering_edges(void) {
+    // Cancellation reaches the selector before the input tick does.
+    scenario(QID);
+    gate_script(RMHS_ERR_OK, RMHS_GATE_PENDING, RMHS_GATE_DONE);
+    gate_done(RMHS_OK, "ok");
+    call_start(T_SEL);
+    ST32(T_SEL + SEL_REQUEST, 3);
+    call_depart();
+    handshake_gate_tick();
+    call_sel(T_SEL);
+    CHECK(g_orig_start == 0 && !g_dep.ctx.quest_id, "cancel before fallback: original starts=%d request=%u flags=%x",
+          g_orig_start, LD32(T_SEL + SEL_REQUEST), LD8(T_SEL + SEL_FLAGS));
+
+    scenario(QID);
+    gate_script(RMHS_ERR_OK, RMHS_GATE_DONE, -1);
+    gate_done(RMHS_OK, "ok");
+    call_start(T_SEL);
+    ST32(T_SEL + SEL_REQUEST, 3);
+    call_depart();
+    CHECK(!g_orig_depart && !g_dep.ctx.quest_id, "cancel after sync approval before tick: depart=%d", g_orig_depart);
+
+    CHECK(call_start(T_SEL) == 0 && gate_fake.begins == 1, "do not reopen while cancel is outstanding");
+    call_depart();
+    CHECK(!g_orig_depart && gate_fake.begins == 1 && LD32(T_SEL + SEL_REQUEST) == 3,
+          "repeated fallback preserves the cancel until the game consumes it");
+
+    scenario(QID);
+    ST32(T_SEL + SEL_REQUEST, 3);
+    g_nplayers = 0;
+    call_depart();
+    CHECK(call_start(T_SEL) == 1 && g_orig_depart == 1 && !gate_fake.begins, "unrelated solo path passes through");
+
+    // Same ordered quest, new peer set, explicit confirm before tick invalidates the previous context.
+    scenario(QID);
+    gate_script(RMHS_ERR_OK, RMHS_GATE_PENDING, RMHS_GATE_DONE);
+    gate_done(RMHS_OK, "ok");
+    ST8(T_MAIN + MAIN_DEPLOCK, 1);
+    ST8(T_SEL + SEL_FLAGS, 0x0d);
+    call_depart();
+    g_players[0]++;
+    call_start(T_SEL);
+    CHECK(!LD8(T_MAIN + MAIN_DEPLOCK) && LD8(T_SEL + SEL_FLAGS) == 1 && !LD32(T_SEL + SEL_REQUEST),
+          "replacing the parked attempt releases the lock without posting cancel");
+    CHECK(gate_fake.begins == 2 && g_dep.pending, "reconfirmation starts a fresh request");
+    handshake_gate_tick();
+    call_sel(T_SEL);
+    CHECK(g_orig_start == 1, "new attempt inherits previous cancel: starts=%d request=%u polls=%d",
+          g_orig_start, LD32(T_SEL + SEL_REQUEST), gate_fake.polls);
+
+    // Positive control. Same replacement and confirm, but input tick runs between the two attempts.
+    scenario(QID);
+    gate_script(RMHS_ERR_OK, RMHS_GATE_PENDING, RMHS_GATE_DONE);
+    gate_done(RMHS_OK, "ok");
+    call_depart();
+    g_players[0]++;
+    handshake_gate_tick();
+    ST32(T_SEL + SEL_REQUEST, 0);
+    call_start(T_SEL);
+    handshake_gate_tick();
+    call_sel(T_SEL);
+    CHECK(g_orig_start == 1 && gate_fake.begins == 2, "after cancel consumed, next attempt resumes once");
+}
+
+static void test_midjoin_deadline(void) {
+    // Expiry wins over an approval in the same frame. One nanosecond earlier still succeeds.
+    const uint64_t times[] = {999, 1000, 1001};
+    for (unsigned i = 0; i < 3; ++i) {
+        for (int warn = 0; warn <= 1; ++warn) {
+            scenario(QID);
+            owner_setup();
+            pj.task = QID;
+            entries = 0;
+            stop_reason = NULL;
+            gate_script(RMHS_ERR_OK, RMHS_GATE_PENDING, RMHS_GATE_DONE);
+            gate_done(warn ? RMHS_DEGRADE : RMHS_OK, "deadline");
+            pj_gate_begin(g_players[0]);
+            CHECK(pj.phase == 8 && !entries, "deadline test starts pending");
+            fake_now = times[i];
+            pj_gate_poll();
+            if (i == 0) {
+                CHECK(pj.phase == 3 && entries == 1 && !stop_reason && g_notices == warn,
+                      "approval just before deadline enters once");
+            } else {
+                CHECK(pj.phase == 99 && stop_reason && !strcmp(stop_reason, "timeout") && !entries && !g_notices,
+                      "expired phase 8 must not enqueue entry (time index %u, warning %d)", i, warn);
+            }
+        }
+    }
+    for (int unavailable = 0; unavailable <= 1; ++unavailable) {
+        scenario(QID);
+        owner_setup();
+        pj.task = QID;
+        entries = 0;
+        stop_reason = NULL;
+        fake_now = pj.until;
+        gate_script(unavailable ? RMHS_ERR_ARG : RMHS_ERR_OK, RMHS_GATE_DONE, -1);
+        gate_done(RMHS_OK, "ok");
+        pj_gate_begin(g_players[0]);
+        CHECK(pj.phase == 99 && stop_reason && !strcmp(stop_reason, "timeout") && !entries && !gate_fake.begins,
+              "expired grant cannot start or bypass a handshake");
+
+        owner_setup();
+        stop_reason = NULL;
+        begin_elapsed = pj.until - fake_now;
+        pj_gate_begin(g_players[0]);
+        CHECK(pj.phase == 99 && stop_reason && !strcmp(stop_reason, "timeout") && !entries && gate_fake.begins == 1,
+              "deadline crossed inside begin must win over immediate approval or unavailable host");
+    }
+}
+
 int main(void) {
     // Fake guest window: covers the gate's fixed globals (0x1a38d28..0x1a99458) and the test objects (0x08000000..).
     enum { WIN_LO = 0x01800000, WIN_SIZE = 0x06a00000 };
@@ -1194,6 +1310,8 @@ int main(void) {
     test_midjoin_owner_changes();
     test_parked_depart_cleanup();
     test_parked_lifetime();
+    test_ordering_edges();
+    test_midjoin_deadline();
     test_partial_install();
 
     free(win);
