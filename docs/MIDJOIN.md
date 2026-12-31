@@ -184,10 +184,13 @@ transport GUID before acting. `quest_join_trial.c` keeps XTH's retired pre-admis
   resident modules are used directly; a missing class module is requested asynchronously, and weapon class 5
   and classes above 15 are refused (`ja_resident_class` / `lj_prepare_peer_module`). Cross-class module
   loading is not enabled.
-- **No checkpoint/world snapshot replay:** this is an admission and actor-placement protocol, not a full
-  world-state restore. The joiner loads the host's task locally, reuses the host's initial monster rows to
-  seed living monster HP once, keeps the host's monster AI/positions from being overwritten, and uses the
-  native map/HUD. Quest progress, item usage, part breaks and other events already past are not replayed.
+- **State replay:** this is still an admission and actor-placement protocol, not a checkpoint restore. The
+  joiner loads the host's task locally, reuses the host's initial monster rows to seed living monster HP
+  once, keeps the host's monster AI/positions from being overwritten, and uses the native map/HUD. Through
+  the merged Late Join state exchange it now also applies the host's faints/free faint, objective progress,
+  later monster arrivals, supply/delivery boxes, stage damage and Dragonator state, and the original hunter
+  count. Other past events (for example carved items, per-player equipment state and unrelated world events)
+  are not replayed.
 - **Quarantine:** while the joining player's game loads the host's task locally, its native protocol is
   isolated (send gate in `ldn_send()`, receive gate in `vsock_deliver()`/`do_recv()`) and only the sidecar
   keeps talking. It is released at commit/active; before that, a failure leaves the state for the town
