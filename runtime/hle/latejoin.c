@@ -283,6 +283,7 @@ void latejoin_xth_host_join(uint32_t slot, uint32_t quest, uint32_t started_with
         g_xth_host_started = started_with <= 4 ? started_with : 0;
     }
     g_xth_hosts |= 1u << slot;
+    LOG("[latejoin] XTH fallback host: slot %u, quest %u, started with %u\n", slot, quest, g_xth_host_started);
 }
 void latejoin_xth_guest_join(uint32_t host_slot, uint32_t quest, uint32_t started_with) {
     if (host_slot > 3 || !quest) return;
@@ -301,6 +302,7 @@ void latejoin_xth_guest_join(uint32_t host_slot, uint32_t quest, uint32_t starte
     g_behind = 0;
     g_late = 0;
     g_rebuild = 0;
+    LOG("[latejoin] XTH fallback guest: slot %u, quest %u\n", host_slot, quest);
 }
 void latejoin_xth_reset(void) {
     g_xth_hosts = 0;
