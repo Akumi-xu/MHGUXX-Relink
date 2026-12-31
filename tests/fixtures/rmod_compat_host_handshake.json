@@ -1,0 +1,179 @@
+{
+ "format": "mhguxx-rm-compat",
+ "schema": 2,
+ "launcher": "test-version",
+ "platform": "linux",
+ "game": "1.4.0",
+ "api": 1,
+ "native_abi": 18,
+ "hook_stats": false,
+ "host": {
+  "api": 1,
+  "native_abi": 18,
+  "abi_min": 13,
+  "abi_max": 18,
+  "platform": "linux",
+  "game": "1.4.0",
+  "effects": false,
+  "capabilities": [
+   {
+    "id": 1,
+    "supported": 1,
+    "version": 1,
+    "flags": 0
+   },
+   {
+    "id": 2,
+    "supported": 1,
+    "version": 1,
+    "flags": 0
+   },
+   {
+    "id": 3,
+    "supported": 0,
+    "version": 0,
+    "flags": 0
+   },
+   {
+    "id": 4,
+    "supported": 1,
+    "version": 1,
+    "flags": 0
+   },
+   {
+    "id": 5,
+    "supported": 0,
+    "version": 0,
+    "flags": 0
+   },
+   {
+    "id": 6,
+    "supported": 1,
+    "version": 1,
+    "flags": 0
+   }
+  ]
+ },
+ "modules": [
+  {
+   "id": "hs-gate-mod",
+   "version": "1.0.0",
+   "kind": "lua",
+   "state": "loaded",
+   "batch": "none",
+   "order": 1,
+   "hooks_disabled": false,
+   "declared_abi": null,
+   "actual_abi": null,
+   "capabilities": {
+    "required": [],
+    "optional": [],
+    "missing": []
+   },
+   "registration": {
+    "batch": "none",
+    "accepted": 0,
+    "rejected": 0,
+    "rc": 0
+   },
+   "identity": {
+    "claims": 2
+   }
+  }
+ ],
+ "registrations": [],
+ "claims": [
+  {
+   "owner": "hs-gate-mod",
+   "type": "map",
+   "id": 300
+  },
+  {
+   "owner": "hs-gate-mod",
+   "type": "quest",
+   "id": 9000
+  }
+ ],
+ "conflicts": [],
+ "hook_order": [],
+ "identity": {
+  "mapping_version": 2,
+  "digest": "sha256:1e307ef964d65169add44a2b5f61a82f",
+  "implemented": true,
+  "entries": [
+   {
+    "owner": "hs-gate-mod",
+    "kind": "map",
+    "id": 300,
+    "key": "hs-gate-mod/map/arena",
+    "status": "active",
+    "aliases": [],
+    "legacy_ids": [],
+    "content_hash": "sha256:30b2d7834e340ee776f3ecc2421f5a65"
+   },
+   {
+    "owner": "hs-gate-mod",
+    "kind": "quest",
+    "id": 9000,
+    "key": "hs-gate-mod/quest/trial",
+    "status": "active",
+    "aliases": [],
+    "legacy_ids": [],
+    "content_hash": "sha256:cf7d382e031f86b41b21b2a16a9422ba"
+   }
+  ],
+  "conflicts": [],
+  "unresolved": []
+ },
+ "resources": {
+  "effects_owners": [],
+  "guest_blocks": 0,
+  "ldn_sockets": [],
+  "claims": 2,
+  "instances": 0,
+  "stage_hooks": 0,
+  "content_batches": 0
+ },
+ "formats": {
+  "content": 1,
+  "wid": 2
+ },
+ "handshake": {
+  "enabled": true,
+  "protocol": 1,
+  "instance": "0x1010101010101010",
+  "peers": [
+   {
+    "ip": "10.0.0.2",
+    "instance": "0x2020202020202020",
+    "mapping_version": 0,
+    "mapping_digest": "00000000000000000000000000000000",
+    "abi_actual": 18,
+    "abi_min": 13,
+    "abi_max": 18,
+    "formats": {
+     "content": 1,
+     "wid": 2,
+     "save": 3,
+     "icon": 8
+    },
+    "lag_comp": "on",
+    "age_ms": 0
+   }
+  ],
+  "stats": {
+   "hello_tx": 1,
+   "hello_rx": 1,
+   "drops": 0,
+   "malformed": 0
+  },
+  "last_gate": {
+   "quest": 11401,
+   "mode": "depart",
+   "verdict": "BLOCK",
+   "peers": 1,
+   "timed_out": false,
+   "summary": "verdict=BLOCK peers=1 missing=quest:hs-gate-mod/quest/trial,map:hs-gate-mod/map/arena,behavior:hs-gate-mod/behavior/ai advisory"
+  }
+ }
+}

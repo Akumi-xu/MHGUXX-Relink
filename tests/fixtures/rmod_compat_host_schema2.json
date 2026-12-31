@@ -1,0 +1,242 @@
+{
+ "format": "mhguxx-rm-compat",
+ "schema": 2,
+ "launcher": "test-version",
+ "platform": "linux",
+ "game": "1.4.0",
+ "api": 1,
+ "native_abi": 18,
+ "hook_stats": false,
+ "host": {
+  "api": 1,
+  "native_abi": 18,
+  "abi_min": 13,
+  "abi_max": 18,
+  "platform": "linux",
+  "game": "1.4.0",
+  "effects": false,
+  "capabilities": [
+   {
+    "id": 1,
+    "supported": 1,
+    "version": 1,
+    "flags": 0
+   },
+   {
+    "id": 2,
+    "supported": 1,
+    "version": 1,
+    "flags": 0
+   },
+   {
+    "id": 3,
+    "supported": 0,
+    "version": 0,
+    "flags": 0
+   },
+   {
+    "id": 4,
+    "supported": 1,
+    "version": 1,
+    "flags": 0
+   },
+   {
+    "id": 5,
+    "supported": 0,
+    "version": 0,
+    "flags": 0
+   },
+   {
+    "id": 6,
+    "supported": 1,
+    "version": 1,
+    "flags": 0
+   }
+  ]
+ },
+ "modules": [
+  {
+   "id": "report-good",
+   "version": "1.0.0",
+   "kind": "lua",
+   "state": "loaded",
+   "batch": "none",
+   "order": 1,
+   "hooks_disabled": false,
+   "declared_abi": null,
+   "actual_abi": null,
+   "capabilities": {
+    "required": [],
+    "optional": [],
+    "missing": []
+   },
+   "registration": {
+    "batch": "none",
+    "accepted": 0,
+    "rejected": 0,
+    "rc": 0
+   },
+   "identity": {
+    "claims": 1
+   }
+  },
+  {
+   "id": "report-fail",
+   "version": "1.0.0",
+   "kind": "lua",
+   "state": "failed",
+   "batch": "none",
+   "declared_abi": null,
+   "actual_abi": null,
+   "capabilities": {
+    "required": [],
+    "optional": [],
+    "missing": []
+   },
+   "registration": {
+    "batch": "none",
+    "accepted": 0,
+    "rejected": 0,
+    "rc": 0
+   },
+   "reason": "load_failed",
+   "identity": {
+    "claims": 0
+   }
+  },
+  {
+   "id": "report-insn",
+   "version": "1.0.0",
+   "kind": "lua",
+   "state": "loaded",
+   "batch": "none",
+   "order": 2,
+   "hooks_disabled": false,
+   "declared_abi": null,
+   "actual_abi": null,
+   "capabilities": {
+    "required": [],
+    "optional": [],
+    "missing": []
+   },
+   "registration": {
+    "batch": "none",
+    "accepted": 0,
+    "rejected": 0,
+    "rc": 0
+   },
+   "identity": {
+    "claims": 0
+   }
+  }
+ ],
+ "registrations": [
+  {
+   "owner": "report-good",
+   "kind": "hook",
+   "handle": 1,
+   "seq": 0,
+   "region": "main",
+   "offset": "0x170968",
+   "phase": "before",
+   "priority": -7,
+   "size": 4,
+   "scope": "style:59271:r0"
+  },
+  {
+   "owner": "report-insn",
+   "kind": "insn",
+   "handle": 1,
+   "seq": 5,
+   "region": "main",
+   "offset": "0x67254",
+   "phase": "after",
+   "priority": 0,
+   "size": 4
+  },
+  {
+   "owner": "report-good",
+   "kind": "patch",
+   "handle": 1,
+   "seq": 2,
+   "region": "other",
+   "offset": null,
+   "phase": "exclusive",
+   "priority": 0,
+   "size": 2
+  }
+ ],
+ "claims": [
+  {
+   "owner": "report-good",
+   "type": "custom",
+   "id": 23
+  }
+ ],
+ "conflicts": [],
+ "hook_order": [
+  {
+   "seq": 0,
+   "owner": "report-good",
+   "target": {
+    "region": "main",
+    "offset": "0x170968"
+   },
+   "kind": "hook",
+   "priority": -7,
+   "phase": "before",
+   "size": 4
+  },
+  {
+   "seq": 2,
+   "owner": "report-good",
+   "target": null,
+   "kind": "patch",
+   "priority": 0,
+   "phase": "exclusive",
+   "size": 2
+  },
+  {
+   "seq": 5,
+   "owner": "report-insn",
+   "target": {
+    "region": "main",
+    "offset": "0x67254"
+   },
+   "kind": "insn",
+   "priority": 0,
+   "phase": "after",
+   "size": 4
+  }
+ ],
+ "identity": {
+  "mapping_version": 0,
+  "digest": "sha256:4f53cda18c2baa0c0354bb5f9a3ecbe5",
+  "implemented": true,
+  "entries": [
+   {
+    "owner": "report-good",
+    "kind": "custom",
+    "id": 23,
+    "key": null,
+    "status": "unkeyed"
+   }
+  ],
+  "conflicts": [],
+  "unresolved": []
+ },
+ "resources": {
+  "effects_owners": [],
+  "guest_blocks": 0,
+  "ldn_sockets": [],
+  "claims": 1,
+  "instances": 0,
+  "stage_hooks": 0,
+  "content_batches": 0
+ },
+ "formats": {
+  "content": 1,
+  "wid": 2
+ },
+ "handshake": null
+}

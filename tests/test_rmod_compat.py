@@ -167,6 +167,8 @@ class RmodCompatTest(unittest.TestCase):
         s = rc.summarize(doc)
         self.assertEqual(s["modules"]["loaded"], 3)
         self.assertEqual(s["modules"]["failed"], 1)
+        self.assertEqual(s["registrations"], {"total": 2, "by_kind": {"hook": 1, "patch": 1}})
+        self.assertEqual(s["claims"], {"total": 1, "by_type": {"item": 1}})
         self.assertEqual(s["identity"]["entries"], 3)
         self.assertEqual(s["identity"]["statuses"], {"active": 1, "disabled": 1, "unkeyed": 1})
         self.assertIsNone(s["handshake"])
@@ -320,7 +322,38 @@ class RmodCompatTest(unittest.TestCase):
              "slot": "s0", "occurrences": 2}))
         self.assertEqual(self.errors(d), [])
 
+    def test_registration_scope_stats_last_and_conflict_locations(self):
+        d = self.mutate(lambda x: x["registrations"][0].__setitem__("scope", "style:59271:r0"))
+        f = rc.validate(d)
+        self.assertEqual((f.errors, f.warnings), ([], []))
+        d = self.mutate(lambda x: x["registrations"][0].__setitem__("scope", "weird"))
+        f = rc.validate(d)
+        self.assertEqual(f.errors, [])
+        self.assertTrue(any("unrecognized scope" in w for w in f.warnings))
+        d = self.mutate(lambda x: x["registrations"][0]["stats"].__setitem__(
+            "last", {"owner": "alpha", "handle": 1}))
+        self.assertEqual(self.errors(d), [])
+        d = self.mutate(lambda x: x["registrations"][0]["stats"].__setitem__("last", {"owner": "alpha"}))
+        self.assertTrue(any("stats.last.handle" in e for e in self.errors(d)))
+        d = self.mutate(lambda x: x["conflicts"].append(
+            {"kind": "hook_write", "slot": "s0", "occurrences": 1}))
+        self.assertTrue(any("conflicts[0].region" in e for e in self.errors(d)))
+        d = self.mutate(lambda x: x["conflicts"].append(
+            {"kind": "short_circuit", "handle": 3, "region": "main", "offset": "0x20"}))
+        self.assertEqual(self.errors(d), [])
+        d = self.mutate(lambda x: x["conflicts"].append(
+            {"kind": "short_circuit", "handle": 3}))
+        self.assertTrue(any("conflicts[0].region" in e for e in self.errors(d)))
+
     # --- hook_order ---------------------------------------------------------------------------------------------
+
+    def test_hook_order_matches_registrations(self):
+        d = self.mutate(lambda x: x["hook_order"][0].__setitem__("owner", "beta"))
+        f = rc.validate(d)
+        self.assertEqual(f.errors, [])
+        self.assertTrue(any("do not match registrations" in w for w in f.warnings))
+        # both lists are derived from the same active set: the real shape stays clean
+        self.assertEqual(self.warns(make_report()), [])
 
     def test_hook_order_sorted_and_fields(self):
         d = self.mutate(lambda x: x["hook_order"].reverse())
@@ -384,6 +417,14 @@ class RmodCompatTest(unittest.TestCase):
         d["handshake"]["stats"]["malformed"] = 5
         self.assertTrue(any("must not exceed stats.drops" in e for e in self.errors(d)))
 
+    def test_handshake_protocol_warning(self):
+        d = make_report()
+        d["handshake"] = make_handshake()
+        d["handshake"]["protocol"] = 2
+        f = rc.validate(d)
+        self.assertEqual(f.errors, [])
+        self.assertTrue(any("unexpected protocol" in w for w in f.warnings))
+
     def test_handshake_peer_age_and_sort_warnings(self):
         d = make_report()
         d["handshake"] = make_handshake()
@@ -420,6 +461,8 @@ class RmodCompatTest(unittest.TestCase):
         self.assertEqual(r.returncode, 0, r.stdout + r.stderr)
         self.assertIn("schema 2", r.stdout)
         self.assertIn("[loaded] alpha", r.stdout)
+        self.assertIn("registrations: 2 (hook=1, patch=1)", r.stdout)
+        self.assertIn("claims: 1 (item=1)", r.stdout)
         self.assertIn("handshake: null", r.stdout)
         r2 = self.cli(str(p))
         self.assertEqual(r.stdout, r2.stdout)
@@ -460,6 +503,108 @@ class RmodCompatTest(unittest.TestCase):
         self.assertEqual(self.cli(str(Path(self.tmp.name) / "missing.json")).returncode, 2)
         p3 = self.write("{not json", "broken.json")
         self.assertEqual(self.cli(str(p3)).returncode, 2)
+
+    def test_cli_stdin_and_non_utf8(self):
+        text = json.dumps(make_report())
+        r = subprocess.run([sys.executable, str(SCRIPT), "--json", "-"], input=text, capture_output=True,
+                           text=True, encoding="utf-8")
+        self.assertEqual(r.returncode, 0, r.stderr)
+        doc = json.loads(r.stdout)
+        self.assertEqual(doc["path"], "<stdin>")
+        self.assertTrue(doc["valid"])
+        self.assertEqual(doc["summary"]["modules"]["total"], 4)
+        r2 = subprocess.run([sys.executable, str(SCRIPT), "-"], input=text, capture_output=True,
+                            text=True, encoding="utf-8")
+        self.assertEqual(r2.returncode, 0, r2.stderr)
+        self.assertIn("schema 2", r2.stdout)
+        bad = Path(self.tmp.name) / "not-utf8.json"
+        bad.write_bytes(b"\xff\xfe{}")
+        r3 = self.cli(str(bad))
+        self.assertEqual(r3.returncode, 2)
+        self.assertTrue(r3.stderr.startswith("rmod_compat: cannot read"))
+        self.assertNotIn("Traceback", r3.stderr)
+
+
+FIXTURES = Path(__file__).resolve().parent / "fixtures"
+
+
+class HostGoldenFixtureTest(unittest.TestCase):
+    """Real host output captured from `test-runtime-mod` (runtime_mod_report.inc) on Linux headless.
+
+    Each fixture is a full F1 export after `make CC=clang test-runtime-mod`; the fixture only drops the
+    `disabled` modules rows so it stays readable. Every other value (host, capabilities, registrations,
+    hook_order, identity, resources, formats, handshake) is verbatim host output.
+    """
+
+    def _load(self, name):
+        return json.loads((FIXTURES / name).read_text(encoding="utf-8"))
+
+    def test_schema2_host_report(self):
+        doc = self._load("rmod_compat_host_schema2.json")
+        f = rc.validate(doc)
+        self.assertEqual(f.errors, [])
+        self.assertEqual(f.warnings, [])
+        s = rc.summarize(doc)
+        self.assertEqual(s["schema"], 2)
+        self.assertEqual(s["platform"], "linux")
+        self.assertEqual(s["native_abi"], 18)
+        self.assertEqual(s["modules"]["total"], 3)
+        self.assertEqual((s["modules"]["loaded"], s["modules"]["disabled"], s["modules"]["failed"]), (2, 0, 1))
+        self.assertEqual(s["registrations"], {"total": 3, "by_kind": {"hook": 1, "insn": 1, "patch": 1}})
+        self.assertEqual(s["claims"], {"total": 1, "by_type": {"custom": 1}})
+        self.assertEqual(s["hook_order"], {"total": 3})
+        self.assertEqual(s["identity"]["implemented"], True)
+        self.assertEqual(s["identity"]["mapping_version"], 0)
+        self.assertEqual(s["identity"]["entries"], 1)
+        self.assertEqual(s["identity"]["statuses"], {"unkeyed": 1})
+        self.assertIsNone(s["handshake"])
+        self.assertEqual(doc["registrations"][0]["scope"], "style:59271:r0")
+        loaded = [m for m in doc["modules"] if m["state"] == "loaded"]
+        self.assertEqual([m["id"] for m in loaded], ["report-good", "report-insn"])
+        failed = [m for m in doc["modules"] if m["state"] == "failed"]
+        self.assertEqual((failed[0]["id"], failed[0]["reason"]), ("report-fail", "load_failed"))
+
+    def test_handshake_host_report(self):
+        doc = self._load("rmod_compat_host_handshake.json")
+        f = rc.validate(doc)
+        self.assertEqual(f.errors, [])
+        self.assertEqual(f.warnings, [])
+        s = rc.summarize(doc)
+        self.assertEqual(s["modules"]["total"], 1)
+        self.assertEqual(s["modules"]["loaded"], 1)
+        self.assertEqual(s["claims"], {"total": 2, "by_type": {"map": 1, "quest": 1}})
+        self.assertEqual(s["identity"]["mapping_version"], 2)
+        self.assertEqual(s["identity"]["entries"], 2)
+        self.assertEqual(s["identity"]["statuses"], {"active": 2})
+        hs = s["handshake"]
+        self.assertIsInstance(hs, dict)
+        self.assertTrue(hs["enabled"])
+        self.assertEqual(hs["protocol"], 1)
+        self.assertEqual(hs["instance"], "0x1010101010101010")
+        self.assertEqual(len(hs["peers"]), 1)
+        peer = hs["peers"][0]
+        self.assertEqual((peer["ip"], peer["abi_actual"], peer["lag_comp"]),
+                         ("10.0.0.2", 18, "on"))
+        self.assertEqual(peer["formats"], {"content": 1, "wid": 2, "save": 3, "icon": 8})
+        self.assertEqual(hs["stats"], {"hello_tx": 1, "hello_rx": 1, "drops": 0, "malformed": 0})
+        lg = hs["last_gate"]
+        self.assertEqual((lg["quest"], lg["mode"], lg["verdict"], lg["peers"], lg["timed_out"]),
+                         (11401, "depart", "BLOCK", 1, False))
+        self.assertIn("verdict=BLOCK", lg["summary"])
+
+    def test_host_fixtures_cli_strict(self):
+        for name in ("rmod_compat_host_schema2.json", "rmod_compat_host_handshake.json"):
+            path = FIXTURES / name
+            r = subprocess.run([sys.executable, str(SCRIPT), "--strict", "--quiet", str(path)],
+                               capture_output=True, text=True, encoding="utf-8")
+            self.assertEqual(r.returncode, 0, name + r.stdout + r.stderr)
+            self.assertEqual(r.stdout, "")
+            r2 = subprocess.run([sys.executable, str(SCRIPT), "--strict", "--json", str(path)],
+                                capture_output=True, text=True, encoding="utf-8")
+            self.assertEqual(r2.returncode, 0, r2.stderr)
+            out = json.loads(r2.stdout)
+            self.assertTrue(out["valid"])
+            self.assertEqual((out["errors"], out["warnings"]), ([], []))
 
 
 if __name__ == "__main__":
