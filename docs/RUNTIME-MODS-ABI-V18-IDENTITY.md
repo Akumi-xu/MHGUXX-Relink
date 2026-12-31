@@ -1,8 +1,8 @@
 # Runtime Mods ABI V18：内容身份规则与机器可读诊断（设计）
 
-- 状态：**设计/提案，B1.1 未实现**。B1.1 只交付 v18 表、能力查询、生命周期/就绪、环境查询、manifest 能力协商等（见 [B1 RFC](RUNTIME-MODS-ABI-V18-RFC.md) §3）；本文件是 B1 交付的**身份规则设计**（B1.2 落地逻辑键/归属/映射版本与诊断报告）与 **B2 准备**（格式 v2 的宽度/存档/网络边界）。文中的 API、字段、文件名、JSON 均为**提案**，待评审；不表示已实现、已冻结或已实机验证。
+- 状态：**设计/提案；B1.2 报告 schema 2 已实现（2026-12-31，仅报告部分）**。B1.1 已交付并合入 v18 表、能力查询、生命周期/就绪、环境查询、manifest 能力协商等（见 [B1 RFC](RUNTIME-MODS-ABI-V18-RFC.md) §3）；本文件是 B1 交付的**身份规则设计**与 **B2 准备**（格式 v2 的宽度/存档/网络边界）。**B1.2 报告部分已落地的只是 `compatibility.json` schema 2 的诚实子集**（`host`、`modules` 扩展、`hook_order`、`identity` unkeyed + 数字冲突、`resources` 静态子集、`formats` 静态当前值、`handshake:null`；见 §4、[兼容性报告](RUNTIME-MODS-COMPAT.md) 与 [证据](evidence/2026-12-31-abi-v18-b12-report.md)）；**逻辑键 API/`mapping.json`/`mapping_version`/`content_hash`/预留/孤儿/逻辑键冲突、effects owner 计数与失败回滚仍为设计/未实现（B1.2b/后续）**。除 §4 标注“已实现”的字段外，文中的 API、字段、文件名、JSON 均为**提案**，待评审；不表示已实现、已冻结或已实机验证。
 - 依据：issue [#85](https://github.com/MHRelink/MHGUXX-Relink/issues/85) 评论（Akumi-xu、XiaoWoNiubBo、slamacraft、CDD0321，2026-12-31）与维护者 B1 设计回复；[B1 RFC](RUNTIME-MODS-ABI-V18-RFC.md)、[握手门禁](RUNTIME-MODS-ABI-V18-HANDSHAKE.md)、[注册表上限评估](evidence/2026-12-30-registry-limits.md)、[兼容性报告](RUNTIME-MODS-COMPAT.md)。
-- 基线：`b225ee2e` + `feat/abi-v18`（B1.1）；源码行号以该基线为准。
+- 基线：`b225ee2e` + `feat/abi-v18`（B1.1，已合入 `e419fd0a`）；B1.2 报告部分在 `feat/abi-v18-b12-report`。源码行号以 B1.1 基线为准。
 
 ## 1. 现状与问题（已核对）
 
@@ -98,46 +98,50 @@
 - U29（icon >255）只在定义 JSON 与注册期，不落存档/网络；保留旧 `register_icon(u8)`/WPN9 布局，新增 u16 路径（`mhgu_register_icon_v2` 或 `WPN10`，U29 设计定）；`icon16` 占位 `0x0004` 保持 0/0 直到 U29。图标差异在握手中属可选/表现类（DEGRADE），不 BLOCK。
 - `map` 72 槽是 guest `MapId(u8)` 上限，与 catalog ID 无关；另开 issue、不并入 V18；握手把地图提供者作为依赖项（logical key/ID/内容摘要）核对。
 
-## 4. 机器可读诊断报告提案（Akumi；B1.2 扩展）
+## 4. 机器可读诊断报告（Akumi；B1.2 报告部分已实现，schema 2）
 
-现有 `compatibility.json` v1（`"format":"mhguxx-rm-compat", "schema":1`，见 [兼容性报告](RUNTIME-MODS-COMPAT.md)）已有 `modules`（state/order/native_abi）、`registrations`（owner/kind/handle/seq/phase/priority）、`claims`、`conflicts`、`hook_stats` 与隐私约束。提案 **schema 2**（同一文件、同一“显式导出”动作；只增字段，消费者按 markers 校验并容忍未知字段）：
+现有 `compatibility.json` v1（`"format":"mhguxx-rm-compat", "schema":1`，见 [兼容性报告](RUNTIME-MODS-COMPAT.md)）已有 `modules`（state/order/native_abi）、`registrations`（owner/kind/handle/seq/phase/priority）、`claims`、`conflicts`、`hook_stats` 与隐私约束。**B1.2 报告部分（2026-12-31，`feat/abi-v18-b12-report`，Linux 无头/CI 验证）** 把同一文件升到 **schema 2**（同一“显式导出”动作；只增字段，旧键名/顺序/语义不变；消费者按 markers 校验并容忍未知字段；schema 仅在破坏性变更时递增）。完整字段/消费者约定/限制见 [兼容性报告](RUNTIME-MODS-COMPAT.md)、测试与真实输出见 [B1.2 报告证据](evidence/2026-12-31-abi-v18-b12-report.md)。
 
-| 字段 | 内容 | 首次可用 |
+| 字段 | 内容 | 状态（2026-12-31） |
 | --- | --- | --- |
-| `host` | `api`、`native_abi`、`abi_min/max`、`capabilities[]`（v18 查询结果）、平台/构建特性（如 effects） | B1.2（v18 已可查） |
-| `modules[]` 扩展 | `kind`、`version`、`declared_abi`、`actual_abi`、`capabilities{required,optional,missing}`、`dependencies[{kind,target,range,ok,provider,advisory}]`、`error`/`reason`、`registration.result{accepted,rejected,rolled_back,rc}`、`identity.mapped` | B1.2 |
-| `hook_order`（新） | 有序 `{seq, owner, target, kind, priority, phase, group}`；保留现有 `registrations` 字段；只在可观察范围（不含 VFP/裸写） | B1.2 |
-| `identity`（新） | `mapping_version`、`digest`、`entries[{owner,kind,key,id,legacy_ids,status,content_hash?}]`、`conflicts[{class,kind,id?,key?,owners[],detail}]`、`unresolved[]`；B1.1 无（`absent`/`null`） | B1.2（身份落地后） |
-| `resources`（新） | 各 owner 的资源：`effects_owners`（取得/释放/待回滚）、`guest_blocks`、`ldn_sockets[{port,handle}]`、内容批次/控制器/阶段 hook；只给计数/标识，不含路径/字节 | B1.2（特效 owner 计数随 EFFEKSEER follow-up） |
-| `handshake`（新） | 启用状态、协议版本、mapping、peers 摘要、本任务 verdict/缺失/冲突（见 [握手门禁](RUNTIME-MODS-ABI-V18-HANDSHAKE.md) §5） | B4-min |
-| `formats`（新） | `content`/`wid`/`save`/`icon` 版本、`save_schema`；迁移/回滚记录摘要 | B2 |
+| `host` | `api`（host mod API，当前 1）、`native_abi`（18）、`abi_min/max`（13/18）、`platform`、`game`、`effects: bool`（导出 `rm_native_effects_v1` 可用）、`capabilities[]`（0x0001..0x0006 的 `{id,supported,version,flags}`，与 `capability_lookup` 同源；`0x0006` 不硬编码，本分支 0/0/0，U28a 合入后自动跟随） | **B1.2 已实现** |
+| `modules[]` 扩展 | `kind`/`version`（v1 已有）、`declared_abi {min,max}`（manifest `native_abi_min/max`；未声明或 manifest 未解析为 `null`；库导出覆盖不单列）、`actual_abi`（实际 native 视图，或 null）、`capabilities {required,optional,missing}`（`{id,min}` 对象；`missing` 按 required→optional 去重，可选缺失不失败）、`registration {batch,accepted,rejected,rc}`、`reason`（安全码：`missing_capabilities`/`load_failed`/`content_rejected`/`content_unavailable`，不导出自由文本）、`identity {claims}` | **B1.2 已实现**。**未实现**：`dependencies[{kind,target,range,ok,provider,advisory}]`、`error`、`registration.result.rolled_back`、`identity.mapped`（不伪造） |
+| `hook_order`（新） | 活动 `hook`/`insn`/`patch` 按 `seq` 排序：`{seq, owner, target:{region,offset}|null, kind, priority, phase, size}`；保留现有 `registrations` 字段；不含阶段 hook/事件/裸写/VFP；`target` 仅 main/sdk 文本相对偏移（否则 null） | **B1.2 已实现**（`group` 未实现；`size` 为附加字段） |
+| `identity`（新） | `{mapping_version: 0, digest: "", implemented: false, entries: [{owner,kind,id,key:null,status:"unkeyed"}]（按 kind,id,owner 排序，来自活动 claims）, conflicts: [{class:"numeric",kind,id,owners:[earlier,later]}]（仅数字内容冲突；同见顶层 conflicts）, unresolved: []}` | **B1.2 已实现 unkeyed 子集**。**未实现（B1.2b）**：逻辑键 `key`、`mapping.json`、`mapping_version>0`、`digest`、`content_hash`、`legacy_ids`、`aliases`、`status active/disabled/orphan/conflict`、`unresolved`、逻辑键冲突 class；不伪造 key/摘要 |
+| `resources`（新） | 静态子集：`effects_owners: []`、`guest_blocks: N`（arena span 数）、`ldn_sockets: []`、`claims`、`instances`、`stage_hooks`（仍 active 的一次性阶段 hook）、`content_batches`（未 drain 的 pending 批次数）；只给计数/标识，不含路径/句柄/字节 | **B1.2 已实现静态子集**。`effects_owners` 待 Windows effects owner follow-up；`ldn_sockets` 待 net 层暴露归属 |
+| `formats`（新） | 当前静态格式 `{content: 1, wid: 2}`（content 注册/目录格式代 1、WID2；**不是**格式 v2 能力信号） | **B1.2 仅静态当前值**；`save`/`icon`/迁移/回滚摘要与动态协商属 **B2** |
+| `handshake`（新） | `null` | **B1.2 输出 null**；B4-min 未实现（[握手门禁](RUNTIME-MODS-ABI-V18-HANDSHAKE.md)） |
 
-Schema 2 示例（节选，提案）：
+Schema 2 示例（节选，**当前已实现输出**；`identity` 为 unkeyed 子集，mapping 相关字段为 0/false/空，不表示 B1.2b 已实现）：
 
 ```json
 {
   "format": "mhguxx-rm-compat", "schema": 2,
-  "host": {"api": 18, "native_abi": 18, "capabilities": [{"id": 1, "version": 1, "flags": 0}]},
+  "host": {"api": 1, "native_abi": 18, "abi_min": 13, "abi_max": 18, "platform": "linux", "game": "1.4.0", "effects": false,
+           "capabilities": [{"id": 1, "supported": 1, "version": 1, "flags": 0},
+                            {"id": 5, "supported": 0, "version": 0, "flags": 0},
+                            {"id": 6, "supported": 0, "version": 0, "flags": 0}]},
   "modules": [{
-    "id": "registry-test", "version": "1.0.0", "kind": "lua", "state": "loaded", "order": 1,
-    "declared_abi": null, "actual_abi": null,
-    "capabilities": {"required": [1], "optional": [], "missing": []},
-    "dependencies": [], "registration": {"batch": "registered", "accepted": 1, "rejected": 0},
-    "identity": {"mapped": 2}
+    "id": "registry-test", "version": "1.0.0", "kind": "lua", "state": "loaded", "batch": "none", "order": 1,
+    "hooks_disabled": false, "declared_abi": null, "actual_abi": null,
+    "capabilities": {"required": [{"id": 1, "min": 1}], "optional": [], "missing": []},
+    "registration": {"batch": "none", "accepted": 0, "rejected": 0, "rc": 0},
+    "identity": {"claims": 2}
   }],
-  "hook_order": [{"seq": 12, "owner": "registry-test", "target": "0x4778AC", "kind": "AFTER", "priority": 0, "phase": 0}],
+  "hook_order": [{"seq": 12, "owner": "registry-test", "target": {"region": "main", "offset": "0x170968"}, "kind": "hook", "priority": 0, "phase": "after", "size": 4}],
   "identity": {
-    "mapping_version": 7, "digest": "sha256:…",
-    "entries": [{"owner": "anjanath-lab", "kind": "item", "key": "anjanath-lab/item/scale", "id": 3510, "legacy_ids": [3180], "status": "active"}],
-    "conflicts": [{"class": "numeric", "kind": "item", "id": 3180, "key": "gu-levels/item/…", "owners": ["anjanath-lab", "gu-levels"]}]
+    "mapping_version": 0, "digest": "", "implemented": false,
+    "entries": [{"owner": "registry-test", "kind": "item", "id": 3510, "key": null, "status": "unkeyed"}],
+    "conflicts": [{"class": "numeric", "kind": "item", "id": 3180, "owners": ["anjanath-lab", "gu-levels"]}],
+    "unresolved": []
   },
-  "resources": {"effects_owners": [], "guest_blocks": 0, "ldn_sockets": []},
-  "handshake": {"enabled": true, "protocol": 1, "verdict": null}
+  "resources": {"effects_owners": [], "guest_blocks": 0, "ldn_sockets": [], "claims": 1, "instances": 0, "stage_hooks": 0, "content_batches": 0},
+  "formats": {"content": 1, "wid": 2}, "handshake": null
 }
 ```
 
-- **消费者**：`MHGUXX-Mod-Compatibility` 用 `modules`/`identity`/`conflicts` 做跨版本/双加载顺序/主客端比对，并关联其登记库规则（注意报告里的“同址注册/写冲突/登记库阻断”含义不同，见 COMPAT）；RM-Tools 用 `host/modules/hook_order/resources` 做诊断/展示/校验（`rmtool`/Workbench/Agent），不依赖未导出字段。报告仍为本地显式导出、不上传；`identity` 的逻辑键/ID/摘要可分享，路径/日志/存档/字节不出现；`handshake.peers` 的 IP 默认脱敏或省略（见握手文档开放问题）。
-- **范围**：B1.2 = `host`/`modules` 扩展/`hook_order`/`resources` 静态部分/`identity`（身份落地后）/冲突合并；B2 = `formats`/迁移摘要/内容哈希；B4-min = `handshake`。schema 只在破坏性变更时递增；新增可选字段保持 2。
+- **消费者**：`MHGUXX-Mod-Compatibility` 用 `modules`/`identity`/`hooks` 做跨版本/双加载顺序/主客端比对，并关联其登记库规则（注意报告里的“同址注册/写冲突/登记库阻断”含义不同，见 COMPAT）；RM-Tools 用 `host/modules/hook_order/resources` 做诊断/展示/校验（`rmtool`/Workbench/Agent），不依赖未导出字段。报告仍为本地显式导出、不上传；`identity` 的逻辑键/ID/摘要可分享，路径/日志/存档/字节不出现；`handshake.peers` 的 IP 默认脱敏或省略（见握手文档开放问题）。**当前 `identity` 仅 unkeyed 数字 claim 与数字冲突**，不能当作逻辑身份/跨端映射；那属于 B1.2b。
+- **范围与状态**：**B1.2 报告部分（本次已实现）** = `host` / `modules` 扩展（不含 dependencies/error/rolled_back/mapped）/ `hook_order` / `resources` 静态子集 / `identity` unkeyed 子集 + 数字冲突 / `formats` 静态当前值 / `handshake:null`。**B1.2b（待做）** = 逻辑键/归属/`mapping.json`/`mapping_version`/`digest`/`content_hash`/预留/孤儿/逻辑键冲突/`identity.mapped`/`unresolved` + effects owner 计数/回滚 follow-up。**B2** = `formats` 的 save/icon/迁移摘要；**B4-min** = `handshake`。schema 只在破坏性变更时递增；新增可选字段保持 2。
 
 ## 5. 验证/失败矩阵（设计；均未在 B1.1 实现）
 
@@ -154,11 +158,13 @@ Schema 2 示例（节选，提案）：
 | 混合实机（三种眠鸟地图 78、司银龙两形态、太刀/盾斧/双刀/斩斧、RP5 Android ARM64） | 队列/柜台/出发/结算/回城/清理与内容归属正确；跨平台内容语义一致 | Akumi-xu；B2/B4 实机 |
 | 特效 owner（A 取得 owner 后失败、B 继续播放、最后客户端退出排空） | 按 owner 撤回 A、B 不受影响；未完整回滚不换 ABI；报告 `resources.effects_owners` 可见 | CDD0321（Windows 启用版）；B1.1 follow-up |
 
-**当前状态**：上表全部是**设计/待办**；B1.1 未实现逻辑键/mapping/U28a/U28b/U29/报告 schema 2/握手，也未做 V18 实机/联机。B1.1 可自动化的只有 ABI/能力/生命周期/就绪/回滚（见 [B1 RFC](RUNTIME-MODS-ABI-V18-RFC.md) §9）。
+**当前状态（2026-12-31）**：B1.1 已合入 master；**B1.2 报告部分已实现**（schema 2：`host`/`modules` 扩展/`hook_order`/`identity` unkeyed/`resources` 静态子集/`formats` 静态值/`handshake:null`，见 §4 与 [证据](evidence/2026-12-31-abi-v18-b12-report.md)），但只是**诊断输出**，不改变数字 ID/first-claim-wins/mapping。上表中身份映射/逻辑键冲突/停用预留/孤儿/迁移回滚/宽度边界（`>0xffff`）/握手行仍为**设计/待办**（B1.2b/B4-min/B2/U28a/U28b/U29；U28a 独立 PR 并行）；B1.2 报告已由 `tests/test_runtime_mod.c` 无头覆盖，V18 实机/联机仍未做。
 
-## 6. B1.1 明确不实现
+## 6. B1.1 明确不实现（历史；B1.2 报告部分见 §4）
 
 不做逻辑键 API/`mapping.json`/预留/冲突新类/报告 schema 2；不改 `RmClaim`/`RmInstance`/`content_kind` 宽度（U28a 独立 PR）；不做 U28b/U29/`WID3`/存档新版本/迁移回滚；不实现握手（见 [握手门禁](RUNTIME-MODS-ABI-V18-HANDSHAKE.md)）；不改 `content_meta` 现有格式与 first-claim 行为；不宣称已做身份/联机实机。
+
+**B1.2 更新（2026-12-31）**：报告 schema 2 已实现（§4；仅诊断输出，含 unkeyed identity）；**仍不做**逻辑键 API/`mapping.json`/预留/逻辑键冲突/`content_hash`/effects owner 计数（B1.2b/后续）；`RmClaim`/`RmInstance` 宽度仍由 U28a 独立 PR 处理；握手/格式 v2 仍未实现。
 
 ## 7. 开放问题（待评审/定稿）
 
@@ -170,7 +176,7 @@ Schema 2 示例（节选，提案）：
 6. **U28a 能力信号**：新增 `0x0006 content32.catalog` 还是把 `0x0003` 置 1/1 并限定 catalog-only；工具/`rmod_check` 如何校验 `>0xffff` 仅用于 8 类；native `RmNativeContentClaimV1`/`RmCatalogV1` 是否需要 v2 导出或复用。
 7. **U28b 触发与设计**：何时确有 >0xffff guest 需求；`WID3` 载荷/长度/`mAttr` 新 TAG 编码与旧端安全回退；`style_id`/`weapon_piece` 是否同步；存档迁移/回滚与旧端拒写策略。
 8. **U29**：`mhgu_register_icon_v2` vs `WPN10`；`Weapon.icon`/draw/`mhgu.lua` 全链 u16 的兼容与工具链；`icon16` 能力何时置 1。
-9. **报告**：schema 2 字段/命名/是否保留 v1 兼容开关；Mod-Compatibility/RM-Tools 消费约定；`identity.content_hash` 是否公开；F1 是否直接展示身份/映射；新增 `RM_CONFLICT_IDENTITY` kind 是否影响现有计数/UI 测试。
+9. **报告**：schema 2 的已实现子集（unkeyed `identity`/静态 `resources`/静态 `formats`/`handshake:null`/schema-1 字段与顺序全保留）见 §4 与 COMPAT；待评审：逻辑键 `key`/`content_hash` 是否公开、`RM_CONFLICT_IDENTITY` 新 kind 是否/如何并入 `identity.conflicts` 与顶层计数、F1 是否直接展示身份/映射、B2 的 `formats` 字段形状、`handshake.peers` 脱敏与 `unresolved` 语义。
 10. **旧内容/旧档**：未提供 key 的已发布内容如何补 key 而不改号；已存在 `.v2.bak` 的迁移链；多人共享存档/多台机器 mapping 不同步时的恢复流程。
 
 ## 8. 参考

@@ -52,6 +52,39 @@
 - **未包含在 PR #88**：U28a（独立 PR；host-only u32）、U28b（延后；content32 占位 0/0）、U29（icon16 占位 0/0；WPN9/旧 register_icon 保留）、U30（仅环境查询 client；server/headless 未实现）、U31（仅 B4-min 设计；握手未实现）、U33；B1.2 身份/诊断仅设计未实现；B4-min/完整握手、格式 v2 未实现；热重载未实现。
 - **验收口径**：`仅离线验证`（Linux 无头/CI）；v18 表/B1.1 不宣称“已实机/稳定”；ABI 与格式分别冻结、≥2 preview、v17 稳定后至少再保留一个完整发布周期。
 
+## Native ABI V18 B1.2 报告部分：`compatibility.json` schema 2（2026-12-31，分支 `feat/abi-v18-b12-report`，待合入）
+
+**范围**：issue [#85](https://github.com/MHRelink/MHGUXX-Relink/issues/85) 的**机器可读诊断报告**（Akumi）与 CDD 的 effects owner 可见性/能力分离；本次只落 **B1.2 报告部分**，**仅诊断输出**，不改 ABI 表/导出（仍 v18 1016 B、**69** 项导出）、不改 claim/first-claim-wins/内容注册/加载语义。身份映射（逻辑键/`mapping.json`/`mapping_version`/`content_hash`/预留/孤儿/逻辑键冲突）、effects owner 计数/回滚仍为 **B1.2b/后续**。依据：[IDENTITY](RUNTIME-MODS-ABI-V18-IDENTITY.md) §4、[RFC](RUNTIME-MODS-ABI-V18-RFC.md) B1.2、[COMPAT](RUNTIME-MODS-COMPAT.md)、[证据](evidence/2026-12-31-abi-v18-b12-report.md)。
+
+**交付**：
+
+- **文件/动作不变**：仅 F1 显式 `rm.manage:export-compat` 写 `<runtime_mods>/compatibility.json`（`.tmp` + 原子替换；失败保留旧报告；启动不写）；`format` 仍 `mhguxx-rm-compat`，`schema 1→2`；schema-1 键（`launcher`/`platform`/`game`/`api`/`native_abi`/`hook_stats`/`modules`/`registrations`/`claims`/`conflicts`）**名称/顺序/语义全保留**；新增字段全部追加；schema 只在破坏性变更时递增。
+- **`host`**：`api`(1)、`native_abi`(18)、`abi_min`(13)、`abi_max`(18)、`platform`、`game`、`effects`（`rm_native_effects_v1` 是否可查）、`capabilities`（`0x0001..0x0006` 的 `{id,supported,version,flags}`，与 `capability_lookup` 同源；**`0x0006` 不硬编码**：本分支 0/0/0，U28a 合入后若宿主返回 1/1/0 自动跟随；`effects` 与 `0x0005` 一致）。
+- **`modules[]` 扩展**（追加在 v1 字段/`content` 之后）：`declared_abi {min,max}`（manifest `native_abi_min/max`，单边归一化；未声明或 manifest 未解析 `null`）、`actual_abi`（已加载 native 实际视图；Lua/WASM/失败/禁用 `null`）、`capabilities {required,optional,missing}`（`{id,min}` 对象；`missing` = required→optional 中未满足项，按 `(id,min)` 去重；可选缺失不失败）、`registration {batch,accepted,rejected,rc}`、`reason`（仅失败/内容结果的固定安全码：`missing_capabilities`/`load_failed`/`content_rejected`/`content_unavailable`；不导出自由文本/路径/日志）、`identity {claims}`。`kind`/`version` 原已有。
+- **`hook_order`**：活动 `hook`/`insn`/`patch` 按 `seq` 升序：`{seq,owner,target:{region,offset}|null,kind,priority,phase,size}`；`target` 仅 `main`/`sdk` 文本相对偏移，否则 `null`；不含阶段 hook/事件/裸写；`registrations` 不变。
+- **`identity`（unkeyed 子集）**：`mapping_version:0`、`digest:""`、`implemented:false`；`entries` 来自活动 claims，按 `kind,id,owner` 排序（`key:null`,`status:"unkeyed"`）；`conflicts` 仅数字 `content_claim` 冲突（`class:"numeric"`,`kind`,`id`,`owners:[earlier,later]`；顶层 `conflicts` 原行保留）；`unresolved:[]`。**不伪造逻辑键/摘要**。
+- **`resources`（静态子集）**：`effects_owners:[]`、`guest_blocks`（arena span 数）、`ldn_sockets:[]`、`claims`、`instances`、`stage_hooks`（仍 active 的一次性阶段 hook）、`content_batches`（未 drain 的 pending 批次数）；只给计数/标识。
+- **`formats`/`handshake`**：`formats:{"content":1,"wid":2}`（静态当前格式，**不是**格式 v2 能力信号；save/icon/迁移摘要待 B2）；`handshake:null`（B4-min 未实现）。
+- **运行时代码**：`runtime/runtime_mod_report.inc` 承担全部报告构建（`report_host`/`report_modules`/`report_hook_order`/`report_identity`/`report_resources`/`report_json_string`/快照排序/OOM 失败不发布）；`runtime/runtime_mod.c` 仅 5 处小改（`RmCapabilityReq` 类型上移、`RmKnown` 增加声明字段、`RmManifest.manifest_ok`、`parse_mod`/`known_manifest` 复制声明），与 claim/内容路径不相交。
+
+**本机验证（Linux 无头，`O=obj`，`TMPDIR=$PWD/.work/tmp`；精确输出见 [`evidence/2026-12-31-abi-v18-b12-report.md`](evidence/2026-12-31-abi-v18-b12-report.md)）**：
+
+| 检查 | 结果 |
+| --- | --- |
+| `make O=obj test-runtime-mod`（LuaJIT / Lua54） | 通过：各 **2942 checks, 0 failures**（B1.1 基线 2865，**+77**；新增严格 JSON 校验器 + `test_compat_report` 扩展 + `test_compat_report_schema2`）；`0x0006 content32.catalog: supported=0 version=0 flags=0` |
+| `make O=obj ci` | 通过（`CI_EXIT=0`）：native-abi OK（v18 1016/v17 992/v13 944…）、layering OK、license-bundle OK、**docs-links 120/0**、audio-pack 57/0 + native audio 2 tests OK、`rmod_check` 15 示例 0/0、`test_rmod_check` 42、`test_rmod_pack` 7、`test_rmod_new` 4、`test_rmod_audit` 3、`test_rmod_list` 18、`hit-settle-csv` 12、effects PASS、xianjue-fx PASS×2、sdk-helpers OK×2、test-runtime-mod 2942/0×2、test-runtime-pcm OK、mod-shaders PASS、touch-buttons OK、settings-locale 2 + bundled fonts 6、roomkind PASS |
+| `make O=obj leak-runtime-mod`（valgrind） | 通过：正常 **2942/0**；skip-WASM **2498 checks, 0 failures**（基线 2421，+77）；`ERROR SUMMARY: 0 errors from 0 contexts`、0 definitely/indirectly/possibly lost、still reachable 3,845 B/8 blocks（与 B1 基线相同） |
+| 严格 JSON / 确定性 / 原子替换 | 测试内 `json_valid()` 对每次导出生效；6 份实际导出样本外部 `python3 -m json.tool` 通过（52,500–71,631 B；测试目录约 455 个已知 ID，多为禁用夹具）；同状态重复导出逐字节一致；`.tmp` 占用时导出失败且旧报告/`.tmp` 不被破坏 |
+| `python3 tools/check_docs_links.py` / `git diff --check` | 通过：`120 files, 0 broken`；无空白错误 |
+
+**诚实边界/未验证**：
+
+- **未实机**：真实游戏、Windows x64、Android/ARM64、OHOS、联机双实例、旧外部插件、`EFFEKSEER=1` 启用版对照——仅 Linux 无头/CI；GitHub Actions 当前禁用，非远端 CI。
+- **未实现**：B1.2b 身份映射/逻辑键/`mapping_version`/`content_hash`/预留/孤儿/逻辑键冲突/`identity.mapped`/`unresolved`、`modules[].dependencies`/`error`/`rolled_back`、effects owner 计数/回滚 (`resources.effects_owners` 恒 `[]`)、`ldn_sockets`（恒 `[]`）、`formats` 的 save/icon/迁移摘要（B2）、`handshake`（B4-min，`null`）。
+- **schema 兼容**：旧消费者若写死 `schema == 1` 需改为接受 2（或按 `format` + `schema >= 1` 并忽略未知字段）；schema-1 键本身未变。`mapping_version:0`/`implemented:false`/`digest:""`/`handshake:null` 是未实现标记，不代表已实现。
+- **U28a 并行**：报告对 `0x0006` 只调用 `capability_lookup`；本分支 0/0/0；U28a 合入后自动反映 1/1/0，无需改报告/测试（测试按查询结果动态断言）。
+- **报告大小**：随已知 mod 数线性增长（测试环境约 455 个已知 ID 时 52–72 KB）；F1 显式导出、无固定截断（测试读取缓冲 256 KiB）。
+
 ## 联机任务队员快照
 
 游戏线程可通过 Lua `rm.quest_party()`、WASM `rm_quest_party_v1` 和 Native 可选导出 `rm_native_quest_party_v1` 查询本机席位及四位成员。区分已连接与角色就绪，未取得稳定结果时保留原生行为。详见 [Runtime Mods API](RUNTIME-MODS-API.md) 的「查询当前联机任务的猎人」。合并 #76/#77 后宿主导出检查为 63 项（本 PR 的 `rm_native_quest_party_v1` + #77 的 `rm_native_style_query_v1`/`rm_native_style_filter_v1`），v17 表和原有 LDN 表布局不变。
