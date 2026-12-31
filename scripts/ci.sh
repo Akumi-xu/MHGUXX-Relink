@@ -4,6 +4,7 @@
 set -eu
 cd "$(CDPATH= cd -- "$(dirname -- "$0")/.." && pwd)"
 make test-rmod-sdk
+make test-effects
 make test-runtime-mod
 make RM_LUA=lua54 test-runtime-mod
 make test-mod-shaders

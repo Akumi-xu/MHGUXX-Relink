@@ -22,10 +22,10 @@ SDK and a fresh directory for its static libraries.
 sdk=../EffekseerForCpp1.80.8
 libs=../efk-vulkan-1808
 cmake -G Ninja -S "$sdk" -B "$libs" -DCMAKE_BUILD_TYPE=Release \
-  -DCMAKE_C_COMPILER=gcc -DCMAKE_CXX_COMPILER=g++ -DCMAKE_CXX_FLAGS="-include algorithm" \
-  -DBUILD_VULKAN=ON -DBUILD_VULKAN_COMPILER=OFF -DBUILD_EXAMPLES=OFF \
-  -DBUILD_DX11=OFF -DBUILD_DX12=OFF -DBUILD_GL=OFF -DBUILD_SHARED_LIBS=OFF
-cmake --build "$libs" --target Effekseer EffekseerRendererCommon EffekseerRendererLLGI EffekseerRendererVulkan LLGI
+  -DCMAKE_C_COMPILER=gcc -DCMAKE_CXX_COMPILER=g++ -DCMAKE_CXX_FLAGS="-include algorithm -Wno-error=unknown-pragmas" \
+  -DBUILD_VULKAN=ON -DBUILD_VULKAN_COMPILER=OFF -DBUILD_EXAMPLES=OFF -DUSE_OPENAL=OFF -DUSE_DSOUND=OFF -DUSE_XAUDIO2=OFF \
+  -DBUILD_DX9=OFF -DBUILD_DX11=OFF -DBUILD_DX12=OFF -DBUILD_GL=OFF -DBUILD_SHARED_LIBS=OFF
+cmake --build "$libs" --parallel 4 --target Effekseer EffekseerRendererCommon EffekseerRendererLLGI EffekseerRendererVulkan LLGI
 make -j4 EFFEKSEER=1 EFK_SDK="$sdk" EFK_BUILD="$libs" effects-objects
 make -j4 EFFEKSEER=1 EFK_SDK="$sdk" EFK_BUILD="$libs" build-efk/mhguxx-relink.exe
 ```
@@ -39,21 +39,33 @@ Omit `EFFEKSEER=1` to return to the regular build.
 ## Review and test
 
 Run `make test-effects test-license-bundle` in the default configuration. `test-effects`
-runs two host-only suites without any game files, SDK or graphics device:
+runs three host-only suites without any game files, SDK or graphics device:
 
 - `tests/test_effects.cpp` tests the playback state machine. It uses a synthetic container,
   a test material validator and a simulated ready transition, and checks bank ownership,
   camera time, pause, resume, tail, stop, client isolation and drain requests.
+- `tests/test_effects_client.c` runs the Native probe against test hosts with and without
+  the getter, including rejection of incompatible table sizes and versions.
 - `tests/test_effects_sdk.py` is a portable Python `unittest` suite for the helper and
   pins: canonical tree digest, changed/missing/unexpected diagnostics, manifest schema,
   archive/lib verification, `--print-pins` and synthetic staging. It runs without an SDK;
   the real-source check runs only when `EFK_SDK` (and optionally `EFK_ARCHIVE`) is set.
 
-`test-effects` is part of `make ci` and of both public workflows (Linux `ci.yml`,
-Windows UCRT64 `windows-runtime.yml`), always with `EFFEKSEER=0`. The optional
-`EFFEKSEER=1` build itself is not exercised in CI; it needs the SDK and a Windows
-toolchain. `test-license-bundle` checks that the OHOS license mirror matches the
-repository notices.
+`make ci`, `scripts/ci.sh` and Linux CI include the offline tests. The Windows
+[workflow](../.github/workflows/windows-runtime.yml) runs on manual dispatch and
+on pull requests touching the listed paths. Its two jobs independently build and
+check the stock and enabled hosts. Only the latter runs
+[`scripts/ci-effects.sh`](../scripts/ci-effects.sh). The script verifies the pinned ZIP
+before extracting it, checks the raw tree, builds five static libraries, and records
+the resulting hashes in `effekseer-pins.json` in the enabled artifact. For offline
+use, set `EFK_ARCHIVE` to a trusted local copy and `PY` to a Windows Python executable.
+Run `bash scripts/ci-effects.sh <fresh-directory>` from the repository root.
+The MinGW flags disable unused audio backends and allow MSVC pragmas in LLGI.
+
+The stock artifact remains `windows-runtime-no-gamedll`. The enabled variant adds
+`-effekseer` to that name. Each includes its own import library and gamelib ID.
+Neither contains game code. The checks verify exports and build inputs, without
+running a game or GPU. `test-license-bundle` separately checks the OHOS license mirror.
 
 The paired [SDK patch](../runtime/effects/sdk.patch) contains **local modifications** to
 Effekseer and its bundled LLGI backend for MSAA coverage, GPU particle pool accounting and
@@ -129,10 +141,35 @@ runtime notices and LLGI attribution.
 - The render owner also polls retirement after submission, including in menus with no 3D
   scene. A bank remains live until its last GPU use completes. The final teardown hook runs
   only after a successful device idle wait.
-- The native [playback declarations](../runtime/effects/api.h) are experimental. Look up
-  the required `fxlab*` functions on the executable and disable the feature when they are
-  absent. Owner handles distinguish cooperating clients inside one process. Use only trusted
+- The native [playback declarations](../runtime/effects/api.h) are experimental.
+  Owner handles distinguish cooperating clients inside one process. Use only trusted
   assets validated before import. SDK parsing and custom shaders are not sandboxed.
+
+## Native Runtime Mods SDK
+
+On Windows x64, compile with `-Iruntime -Isdk/runtime-mod` and include
+[`rmod_effects.h`](../sdk/runtime-mod/rmod_effects.h). The
+[example](../sdk/runtime-mod/examples/effects-probe/main.c) only probes capabilities.
+It needs no effect assets, engine headers or import library.
+
+```c
+const RmNativeEffectsV1 *fx = rmod_effects_v1(host);
+if (fx && fx->status() == F8_READY) {
+    F21Api clients = {0};
+    clients.bytes = sizeof clients;
+    clients.abi = 1;
+    if (fx->clients(&clients) == 0) {
+        /* Use clients.open(), check the owner ID and close it when finished. */
+    }
+}
+```
+
+The helper resolves `rm_native_effects_v1` in the supplying module and checks
+`size` and `abi`. A null result means skip visuals, including on older hosts.
+Availability is independent of bank readiness. The host owns the read-only
+[table](../runtime/mod_native_effects.h). Do not free it or use it after unload.
+The existing 17 `fxlab*` exports remain available on the enabled build.
+The v17 host layout, Lua and WASM APIs are unchanged.
 
 ## Playback outline
 

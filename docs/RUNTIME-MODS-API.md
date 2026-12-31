@@ -1938,6 +1938,10 @@ See `RUNTIME-MODS-NATIVE-ABI-POLICY.md` for limits, lifetime, fallback and a min
   stay by visible index after another panel (for example a HUD) closes. Handles passed to the focused export are
   mod-facing handles (1-based), not visible indices.
 
+### `rm_native_effects_v1` (optional Windows x64 effects)
+
+启用 `EFFEKSEER=1` 的 Windows 宿主提供可选的 [Native 播放表](../runtime/mod_native_effects.h)。在插件里包含 [rmod_effects.h](../sdk/runtime-mod/rmod_effects.h)，调用 `rmod_effects_v1(api)`。缺失、版本不符或表过短时返回空指针，插件应跳过视觉效果。拿到表后还需检查资源状态。共享资源库和相机由提供者维护，普通客户端按 owner 使用，不能替别的插件释放资源。保留 Native v17 布局。见 [接入与回收说明](EFFEKSEER.md) 和 [无素材示例](../sdk/runtime-mod/examples/effects-probe/main.c)。
+
 ### `rm_native_ui_font_v1` (custom UI fonts, 2026-12-27)
 
 `typedef const RmNativeUiFontV1 *(*RmNativeUiFontV1Fn)(void);`

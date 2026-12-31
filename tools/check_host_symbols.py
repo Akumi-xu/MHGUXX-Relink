@@ -5,7 +5,7 @@ Eden Browser (external tester mod by another author, based on the Runtime Mods n
 symbol table instead of hard-coding offsets, so it keeps working when the host is relinked. It does require these
 symbol names, their section kinds, and some structure sizes to stay stable. Run this on the Windows artifact:
 
-    python tools/check_host_symbols.py build/mhguxx-relink.exe
+    python tools/check_host_symbols.py build/mhguxx-relink.exe [--effects=0|--effects=1]
 
 It reproduces the checks in EdenBrowser-0.6.0 `source/symbols.h` for the documented symbol list and also checks that
 the exported functions it resolves via GetProcAddress are present. Exit code 0 = compatible, 1 = a symbol changed.
@@ -158,8 +158,19 @@ class PE:
         return names
 
 
+# Optional symbols are deliberately separate from Eden's required EXPORTS.
+EFFECTS_EXPORTS = {
+    "fxlab8_bank", "fxlab8_status", "fxlab8_tick",
+    "fxlab8_play", "fxlab8_edit", "fxlab8_poll",
+    "fxlab8_release", "fxlab19_dependency", "fxlab19_cue",
+    "fxlab20_play", "fxlab20_inputs", "fxlab20_trigger",
+    "fxlab21_get", "fxlab22_get", "fxlab25_play",
+    "fxlab30_transform", "fxlab67_bank", "rm_native_effects_v1",
+}
+
+
 def main(argv):
-    if len(argv) != 2:
+    if len(argv) not in (2, 3) or (len(argv) == 3 and argv[2] not in ("--effects=0", "--effects=1")):
         print(__doc__.strip(), file=sys.stderr)
         return 2
     data = open(argv[1], "rb").read()
@@ -191,6 +202,14 @@ def main(argv):
         else:
             resolved[name] = matches[0]
     exports = pe.exports()
+    if len(argv) == 3:
+        expected = argv[2] == "--effects=1"
+        for name in sorted(EFFECTS_EXPORTS):
+            if (name in exports) != expected:
+                errors.append(("missing effects export: " if expected else "unexpected effects export: ") + name)
+        if not errors:
+            print("host-symbols: %d effects exports %s" %
+                  (len(EFFECTS_EXPORTS), "present" if expected else "absent"))
     for nm in EXPORTS:
         if nm not in exports:
             errors.append("missing export: %s" % nm)

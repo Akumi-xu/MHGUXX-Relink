@@ -1,5 +1,7 @@
 # Relink Runtime Mods SDK（Lua / Native / WASM）
 
+Windows x64 Native 可选特效接口见 [rmod_effects.h](rmod_effects.h)、[能力检测示例](examples/effects-probe/main.c) 和 [构建说明](../../docs/EFFEKSEER.md)。使用 `-Iruntime -Isdk/runtime-mod` 编译。普通版和旧宿主可以跳过视觉效果，保留其他功能。
+
 原生内容由 Relink 内置后端登记，不依赖 Forge 或 `mhgu-sdk.nro`。旧 SDK 内容插件也可同时使用；混用时共用游戏表，注意避让 ID 并备份整个存档目录。Lua、Native 和 WASM 都能独立提交，见[功能总览](../../README.md#runtime-modsrm-apilua--wasm--原生模组)、[API §5.3.8](../../docs/RUNTIME-MODS-API.md#538-relink-内置原生内容注册lua--native--wasm) 和[三端示例](examples/README.md#原生内容示例三选一)。Runtime Mods 的清单、依赖、配置、F1 行、冲突与生命周期都由本宿主管理。
 
 > 设计：[`docs/archive/RUNTIME-MOD-API.md`](../../docs/archive/RUNTIME-MOD-API.md)；Phase 1 记录：[`docs/archive/RUNTIME-MODS-PHASE1.md`](../../docs/archive/RUNTIME-MODS-PHASE1.md)；Phase 1.5 变更/差距：[`docs/archive/RUNTIME-MODS-PHASE1.5.md`](../../docs/archive/RUNTIME-MODS-PHASE1.5.md)。

@@ -20,7 +20,7 @@ EFK_LIBS := $(addprefix $(EFK_BUILD)/src/,EffekseerRendererVulkan/libEffekseerRe
     EffekseerRendererLLGI/libEffekseerRendererLLGI.a EffekseerRendererCommon/libEffekseerRendererCommon.a \
     Effekseer/libEffekseer.a 3rdParty/LLGI/src/libLLGI.a)
 EFK_INCLUDES := EffekseerRendererVulkan EffekseerRendererLLGI EffekseerRendererCommon Effekseer 3rdParty/LLGI/src
-EFK_HDRS := $(wildcard $(EFK_DIR)/*.inc $(EFK_DIR)/*.h)
+EFK_HDRS := runtime/mod_native_effects.h $(wildcard $(EFK_DIR)/*.inc $(EFK_DIR)/*.h)
 EFK_GENERATED := $(addprefix $(EFK_OBJ)/,$(addsuffix .cpp,$(EFK_FIX)))
 
 # Check the unmodified sources, then stage patched translation units under O.
@@ -52,7 +52,7 @@ $(EFK_RENDER): $(EFK_DIR)/scene_effects.h $(EFK_MAKE)
 # callbacks and C++ implementation names, leaving only the playback surface.
 $(EFK_OBJ)/private.rsp: $(EFK_UNITS) $(EFK_MAKE)
 	nm -g --defined-only -j $(EFK_UNITS) $(EFK_LIBS) > $@.symbols
-	LC_ALL=C awk '/^[A-Za-z_][A-Za-z0-9_.]*$$/ && !/^fxlab[0-9]+_/ && !seen[$$0]++ {print "--exclude-symbols=" $$0}' $@.symbols > $@
+	LC_ALL=C awk '/^[A-Za-z_][A-Za-z0-9_.]*$$/ && !/^fxlab[0-9]+_/ && $$0 != "rm_native_effects_v1" && !seen[$$0]++ {print "--exclude-symbols=" $$0}' $@.symbols > $@
 .PHONY: effects-objects
 effects-objects: $(EFK_OBJ)/private.rsp
 # Keep the five replacement objects ahead of the matching static archives.

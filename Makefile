@@ -211,7 +211,11 @@ LIB_INC    := $(if $(SDL_DEPS),-I$(SDL3_DIR)/include $(if $(filter linux,$(PLATF
 LIB_STAMPS := $(if $(SDL_DEPS),$(SDL3_DIR)/.built) $(if $(SHADERC_DEPS),$(SHADERC_DIR)/.built) $(if $(ZSTD_DEPS),$(ZSTD_DIR)/.built)
 
 ifeq ($(PLATFORM),windows)
-OPUS_LIBS := $(if $(shell pkg-config --exists opus 2>/dev/null && echo y),-Wl,-Bstatic -lopus -Wl,-Bdynamic,)
+# Keep linker commas out of make's $(if ...) argument list.
+OPUS_LIBS :=
+ifneq ($(shell pkg-config --exists opus 2>/dev/null && echo y),)
+OPUS_LIBS := -Wl,-Bstatic -lopus -Wl,-Bdynamic
+endif
 EXE      := $(B)/mhguxx-relink.exe
 OSFLAGS  := -D_FILE_OFFSET_BITS=64 -DWIN32_LEAN_AND_MEAN -DNOMINMAX -D_CRT_RAND_S -D_POSIX_THREAD_SAFE_FUNCTIONS
 GENFLAGS += -D_FILE_OFFSET_BITS=64
@@ -386,11 +390,21 @@ test-settings: $(LIB_STAMPS)
 	$(O)/settings-test/test-settings$(if $(filter windows,$(PLATFORM)),.exe) $(O)/settings-test/settings.ini
 
 # Playback and client isolation without game files, a graphics device or an SDK.
+EFFECTS_TEST_CC = $(CC) -std=c11 -O2 -Wall -Wextra -Iruntime -Isdk/runtime-mod
+EFFECTS_TEST_MOD = $(O)/effects/effects-probe$(if $(filter windows,$(PLATFORM)),.dll,.so)
+EFFECTS_CLIENT_TEST = $(EFFECTS_TEST_CC) tests/test_effects_client.c \
+    $(if $(filter windows,$(PLATFORM)),-fuse-ld=lld,-rdynamic -ldl)
 .PHONY: test-effects
 test-effects:
 	@mkdir -p $(O)/effects
 	$(CXX) -std=c++17 -Wall -Wextra -O2 $(if $(filter windows,$(PLATFORM)),-fuse-ld=lld) -Iruntime tests/test_effects.cpp -o $(O)/effects/test-effects$(if $(filter windows,$(PLATFORM)),.exe)
 	$(O)/effects/test-effects$(if $(filter windows,$(PLATFORM)),.exe)
+	$(EFFECTS_TEST_CC) -shared $(if $(filter windows,$(PLATFORM)),-fuse-ld=lld,-fPIC) \
+	    sdk/runtime-mod/examples/effects-probe/main.c -o $(EFFECTS_TEST_MOD)
+	$(EFFECTS_CLIENT_TEST) -o $(O)/effects/client-off$(if $(filter windows,$(PLATFORM)),.exe)
+	$(O)/effects/client-off$(if $(filter windows,$(PLATFORM)),.exe) $(EFFECTS_TEST_MOD)
+	$(EFFECTS_CLIENT_TEST) -DWITH_TEST_EFFECTS -o $(O)/effects/client-on$(if $(filter windows,$(PLATFORM)),.exe)
+	$(O)/effects/client-on$(if $(filter windows,$(PLATFORM)),.exe) $(EFFECTS_TEST_MOD)
 	$(PY) -B tests/test_effects_sdk.py
 
 # Host-only tests for the PR #82 body-attached effects example (no Zig, Vulkan or Windows).
