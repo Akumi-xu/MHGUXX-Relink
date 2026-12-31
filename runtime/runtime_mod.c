@@ -5712,6 +5712,9 @@ RM_NATIVE_EXPORT int rm_native_town_request_v1(const RmHostApi *api, uint32_t sl
     if (!m || !m->active || m->failed || H->shutting_down) return -1;
     return gu_town_call(guest_current(), slot, retail, NULL);
 }
+
+#include "stage/native.inc"
+
 RM_NATIVE_EXPORT int rm_native_register_style_module_v1(const RmHostApi *api, const char *json, uint32_t len,
                                                         const void *image, uint32_t bytes) {
     RmMod *m = g_native_running;

@@ -18,6 +18,7 @@
 | `mod-weapon` | L1 Gameplay | `mhgu.weapon` 自定义武器/数值/图标 |
 | `regdemo` | L1 Gameplay | `mhgu` 声明式注册（武器/风格/设置/命令/图标） |
 | `p2-panel` | L1 Gameplay | P2 内容目录/实例/风格列表自定义页面 |
+| [stage-native](stage-native/) | L1 MHGU | 原生地图与碰撞平移、ARC 依赖顺序、场景动画关键帧和自定义村庄入场镜头 |
 | [xianjue-fx](xianjue-fx/) | L1 Gameplay | 原生 V2 怪物挂点、动态身体段与场景特效，含可选深度描边 |
 | `model-shift` | L1 Gameplay | 模型/骨骼/顶点缓冲钩子 |
 | `hit-settle-log` | L1 Gameplay | `on_damage`/`on_hit`/`on_settle` 真实结算日志 |
