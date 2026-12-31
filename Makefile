@@ -636,6 +636,8 @@ ci:
 	$(MAKE) test-mod-shaders
 	$(MAKE) test-touch-buttons
 	$(MAKE) test-settings-locale
+	$(MAKE) test-settings
+	$(MAKE) test-midjoin
 	$(MAKE) test-roomkind
 
 .PHONY: test-layering
