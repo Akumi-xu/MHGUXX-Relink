@@ -1440,7 +1440,8 @@ static const char *LUA_REG_EXTRAS_READER =
 
 // U28a: 8 catalog-only kinds use host-side u32 IDs (0x100..0xffffffff; custom 1..0xffffffff). Every claim keeps the
 // full value through content_meta / content_meta_get / content_list / instance_*; guest-bound kinds keep their
-// u16/u8 ranges and still reject >0xffff (or >255 for icon_slot) with a range error. mhgu.lua explicit metadata
+// u16 ranges and still reject >0xffff with a range error. U29 raises icon_slot to u16 128..65535 (capability
+// 0x0004 = 1/1): 256..65535 are valid claims/instances and 0x10000 is still rejected. mhgu.lua explicit metadata
 // content_id is aligned to 0x100..0xffffffff while its auto range stays the legacy 0x7000..0xffff.
 static const char *LUA_U28A_CATALOG =
     "local mhgu = assert(load(rm.asset_read('lib/mhgu.lua')))()\n"
@@ -1507,10 +1508,13 @@ static const char *LUA_U28A_CATALOG =
     "local cl = rm.instance_list('custom'); assert(#cl == 1 and cl[1].id == i2 and cl[1].content_id == 0xffffffff)\n"
     "local il = rm.instance_list('item'); assert(#il == 1 and il[1].id == i1 and il[1].content_id == 0xfffffffe)\n"
     "local tl = rm.instance_list('trait'); assert(#tl == 1 and tl[1].id == i3 and tl[1].content_id == 0x10000002)\n"
-    "-- Guest-bound kinds: valid u16/u8 limits and the 0xffff sentinel still work; >0xffff / >255 is rejected.\n"
+    "-- Guest-bound kinds: valid u16 limits and the 0xffff sentinel still work; >0xffff is rejected. U29: icon_slot\n"
+    "-- accepts 128..65535 (256 and 0xffff included), so only 0x10000 is out of range.\n"
     "assert(rm.content_claim('weapon_piece', 0x7f80) and rm.content_claim('weapon_piece', 0xffff))\n"
     "assert(rm.content_meta('weapon_piece', 0xffff, '{\"id\":\"u28a:wp:ffff\"}'))\n"
-    "assert(rm.content_claim('style_id', 0xffff) and rm.content_claim('model_id', 0xffff) and rm.content_claim('weapon_type', 0xffff) and rm.content_claim('icon_slot', 255))\n"
+    "assert(rm.content_claim('style_id', 0xffff) and rm.content_claim('model_id', 0xffff) and rm.content_claim('weapon_type', 0x10000 - 1))\n"
+    "assert(rm.content_claim('icon_slot', 255) and rm.content_claim('icon_slot', 256) and rm.content_claim('icon_slot', 0xffff))\n"
+    "assert(rm.content_meta('icon_slot', 0xffff, '{\"id\":\"u29:icon16\"}'))\n"
     "local function claim_err(kind, id)\n"
     "  local ok, err = rm.content_claim(kind, id)\n"
     "  assert(ok == nil and type(err) == 'string' and err:find('outside', 1, true), kind .. ' accepted 0x' .. string.format('%x', id) .. ': ' .. tostring(err))\n"
@@ -1518,7 +1522,7 @@ static const char *LUA_U28A_CATALOG =
     "end\n"
     "local e1 = claim_err('weapon_piece', 0x10000); assert(e1:find('65535', 1, true), e1)\n"
     "claim_err('weapon', 0x10000); claim_err('style_id', 0x10000); claim_err('style', 0x10000)\n"
-    "claim_err('model_id', 0x10000); claim_err('weapon_type', 0x10000); claim_err('icon_slot', 256); claim_err('icon_slot', 0x10000)\n"
+    "claim_err('model_id', 0x10000); claim_err('weapon_type', 0x10000); claim_err('icon_slot', 0x10000)\n"
     "for _, k in ipairs({ 'weapon_piece', 'style_id', 'model_id', 'weapon_type', 'icon_slot' }) do\n"
     "  local id, err = rm.content_alloc(k, 0x10000, 0x10001)\n"
     "  assert(id == nil and type(err) == 'string' and err:find('empty range', 1, true), k .. ' alloc: ' .. tostring(err))\n"
@@ -1530,8 +1534,12 @@ static const char *LUA_U28A_CATALOG =
     "assert(ic1 == nil and ie1:find('invalid kind/content', 1, true), tostring(ie1))\n"
     "local ic2, ie2 = rm.instance_create('style_id', 0x10000, 0)\n"
     "assert(ic2 == nil and ie2:find('invalid kind/content', 1, true), tostring(ie2))\n"
-    "local ic3, ie3 = rm.instance_create('icon_slot', 256, 0)\n"
+    "local ic3, ie3 = rm.instance_create('icon_slot', 0x10000, 0)\n"
     "assert(ic3 == nil and ie3:find('invalid kind/content', 1, true), tostring(ie3))\n"
+    "-- U29: an icon_slot instance above 255 carries the full u16 slot (0xffff) and a u16 slot (256).\n"
+    "local i5 = assert(rm.instance_create('icon_slot', 0xffff, 0, '{\"u29\":\"icon\"}'))\n"
+    "local g5 = assert(rm.instance_get(i5)); assert(g5.kind == 'icon_slot' and g5.content_id == 0xffff)\n"
+    "local i6 = assert(rm.instance_create('icon_slot', 256, 0)); assert(rm.instance_get(i6).content_id == 256)\n"
     "-- Catalog IDs still work for instances; values outside u32 / unclaimed catalog IDs are rejected.\n"
     "local i4 = assert(rm.instance_create('map', 0x10001, 0)); assert(rm.instance_get(i4).content_id == 0x10001)\n"
     "local a1, ae1 = rm.content_claim('item', -1); assert(a1 == nil and ae1:find('0..0xffffffff', 1, true), tostring(ae1))\n"
@@ -3389,7 +3397,7 @@ static void test_v18_capabilities_env(void) {
     CHECK(rm_host_capability_query(RM_CAP_LIFECYCLE_V1, &sup, &ver, &flags) == 0 && sup == 1 && ver == 1 && flags == 0);
     CHECK(rm_host_capability_query(RM_CAP_ENVIRONMENT_V1, &sup, &ver, &flags) == 0 && sup == 1 && ver == 1 && flags == 0);
     CHECK(rm_host_capability_query(RM_CAP_CONTENT32_V1, &sup, &ver, &flags) == 0 && sup == 0 && ver == 0 && flags == 0);
-    CHECK(rm_host_capability_query(RM_CAP_ICON16_V1, &sup, &ver, &flags) == 0 && sup == 0 && ver == 0 && flags == 0);
+    CHECK(rm_host_capability_query(RM_CAP_ICON16_V1, &sup, &ver, &flags) == 0 && sup == 1 && ver == 1 && flags == 0);
     CHECK(rm_host_capability_query(RM_CAP_CONTENT32_CATALOG_V1, &sup, &ver, &flags) == 0 && sup == 1 && ver == 1 && flags == 0);
     // default build (no EFFEKSEER export): render.effects unsupported; a host exporting rm_native_effects_v1 answers 1/1/flags=1.
     CHECK(rm_host_capability_query(RM_CAP_RENDER_EFFECTS_V1, &sup, &ver, &flags) == 0 && sup == 0 && ver == 0 && flags == 0);
@@ -3409,13 +3417,13 @@ static void test_v18_capabilities_env(void) {
         CHECK(rm_host_stage() == RM_STAGE_READY);
         stop();
     }
-    // Lua rm.capability / rm.capability_flags: 1/1 + 1/1 + 1/1 (0x0006 U28a) + 0/0 placeholders (0x0003/0x0004),
-    // unknown and invalid args answer 0 (no error).
+    // Lua rm.capability / rm.capability_flags: 1/1 + 1/1 + 1/1 (0x0006 U28a) + 1/1 (0x0004 U29 icon16) + 0/0
+    // placeholder (0x0003 content32), unknown and invalid args answer 0 (no error).
     mod("cap-lua", "",
         "assert(rm.capability(0x0001) == 1 and rm.capability_flags(0x0001) == 0, 'lifecycle')\n"
         "assert(rm.capability(0x0002) == 1 and rm.capability_flags(0x0002) == 0, 'environment')\n"
         "assert(rm.capability(0x0003) == 0 and rm.capability_flags(0x0003) == 0, 'content32')\n"
-        "assert(rm.capability(0x0004) == 0 and rm.capability_flags(0x0004) == 0, 'icon16')\n"
+        "assert(rm.capability(0x0004) == 1 and rm.capability_flags(0x0004) == 0, 'icon16')\n"
         "assert(rm.capability(0x0005) == 0 and rm.capability_flags(0x0005) == 0, 'effects')\n"
         "assert(rm.capability(0x0006) == 1 and rm.capability_flags(0x0006) == 0, 'content32.catalog')\n"
         "assert(rm.capability(0x9999) == 0 and rm.capability_flags(0x9999) == 0, 'unknown')\n"
@@ -3521,7 +3529,7 @@ static void test_v18_lifecycle_lua(void) {
         "assert(rm.mod_ready('lua-life') == false)\n"
         "assert(rm.capability(0x0001) == 1 and rm.capability_flags(0x0001) == 0)\n"
         "assert(rm.capability(0x0002) == 1 and rm.capability_flags(0x0002) == 0)\n"
-        "assert(rm.capability(0x0003) == 0 and rm.capability(0x0004) == 0 and rm.capability(0x9999) == 0)\n"
+        "assert(rm.capability(0x0003) == 0 and rm.capability(0x0004) == 1 and rm.capability(0x9999) == 0)\n"
         "local hs, err = rm.on_stage('setup', function(st)\n"
         "  assert(st == 'setup' and rm.stage() == 'setup', 'setup stage')\n"
         "  assert(rm.mod_state('lua-life') == 'setup')\n"
@@ -4011,7 +4019,7 @@ static void test_compat_report_schema2(void) {
         CHECK(strstr(report_json, expect_cap) != NULL);
         CHECK(strstr(report_json, "\"id\":\"r2-claims\",\"version\":\"1.0.0\",\"kind\":\"lua\",\"state\":\"loaded\",\"batch\":\"none\",\"order\":1,\"hooks_disabled\":false,\"declared_abi\":null,\"actual_abi\":null,\"capabilities\":{\"required\":[],\"optional\":[],\"missing\":[]},\"registration\":{\"batch\":\"none\",\"accepted\":0,\"rejected\":0,\"rc\":0},\"identity\":{\"claims\":2}}") != NULL);
         // Failed manifest-capability module: declarations retained; missing = required then optional.
-        CHECK(strstr(report_json, "\"id\":\"r2-cap-fail\",\"version\":\"1.0.0\",\"kind\":\"lua\",\"state\":\"failed\",\"batch\":\"none\",\"declared_abi\":null,\"actual_abi\":null,\"capabilities\":{\"required\":[{\"id\":3,\"min\":1},{\"id\":1,\"min\":2}],\"optional\":[{\"id\":4,\"min\":1}],\"missing\":[{\"id\":3,\"min\":1},{\"id\":1,\"min\":2},{\"id\":4,\"min\":1}]},\"registration\":{\"batch\":\"none\",\"accepted\":0,\"rejected\":0,\"rc\":0},\"reason\":\"missing_capabilities\",\"identity\":{\"claims\":0}}") != NULL);
+        CHECK(strstr(report_json, "\"id\":\"r2-cap-fail\",\"version\":\"1.0.0\",\"kind\":\"lua\",\"state\":\"failed\",\"batch\":\"none\",\"declared_abi\":null,\"actual_abi\":null,\"capabilities\":{\"required\":[{\"id\":3,\"min\":1},{\"id\":1,\"min\":2}],\"optional\":[{\"id\":4,\"min\":1}],\"missing\":[{\"id\":3,\"min\":1},{\"id\":1,\"min\":2}]},\"registration\":{\"batch\":\"none\",\"accepted\":0,\"rejected\":0,\"rc\":0},\"reason\":\"missing_capabilities\",\"identity\":{\"claims\":0}}") != NULL);
         // Failed init mods: rolled-back claim/hook absent, safe reason code only (no free-form text).
         CHECK(strstr(report_json, "\"id\":\"r2-fail\",\"version\":\"1.0.0\",\"kind\":\"lua\",\"state\":\"failed\",\"batch\":\"none\",\"declared_abi\":null,\"actual_abi\":null,\"capabilities\":{\"required\":[],\"optional\":[],\"missing\":[]},\"registration\":{\"batch\":\"none\",\"accepted\":0,\"rejected\":0,\"rc\":0},\"reason\":\"load_failed\",\"identity\":{\"claims\":0}}") != NULL);
         CHECK(!strstr(report_json, "\"owner\":\"r2-fail\""));
@@ -4048,13 +4056,13 @@ static void test_compat_report_schema2(void) {
         start(ids, 1);
         CHECK(runtime_mods_loaded_count() == 1 && runtime_mods_content_pending() && rm_host_stage() == RM_STAGE_SETUP);
         save_report();
-        CHECK(strstr(report_json, "\"id\":\"v18\",\"version\":\"1.0.0\",\"kind\":\"native\",\"state\":\"loaded\",\"batch\":\"pending\",\"order\":1,\"hooks_disabled\":false,\"native_abi\":18,\"declared_abi\":{\"min\":17,\"max\":18},\"actual_abi\":18,\"capabilities\":{\"required\":[],\"optional\":[{\"id\":4,\"min\":1}],\"missing\":[{\"id\":4,\"min\":1}]},\"registration\":{\"batch\":\"pending\",\"accepted\":0,\"rejected\":0,\"rc\":0},\"identity\":{\"claims\":0}}") != NULL);
+        CHECK(strstr(report_json, "\"id\":\"v18\",\"version\":\"1.0.0\",\"kind\":\"native\",\"state\":\"loaded\",\"batch\":\"pending\",\"order\":1,\"hooks_disabled\":false,\"native_abi\":18,\"declared_abi\":{\"min\":17,\"max\":18},\"actual_abi\":18,\"capabilities\":{\"required\":[],\"optional\":[{\"id\":4,\"min\":1}],\"missing\":[]},\"registration\":{\"batch\":\"pending\",\"accepted\":0,\"rejected\":0,\"rc\":0},\"identity\":{\"claims\":0}}") != NULL);
         // SETUP + pending batch: setup fired, ready + shutdown stage hooks still active (2), one pending batch.
         CHECK(strstr(report_json, "\"resources\":{\"effects_owners\":[],\"guest_blocks\":0,\"ldn_sockets\":[],\"claims\":0,\"instances\":0,\"stage_hooks\":2,\"content_batches\":1}") != NULL);
         runtime_mods_content_drain(NULL, v18_accept_batch);
         save_report();
         CHECK(rm_host_stage() == RM_STAGE_READY && !runtime_mods_content_pending());
-        CHECK(strstr(report_json, "\"id\":\"v18\",\"version\":\"1.0.0\",\"kind\":\"native\",\"state\":\"loaded\",\"batch\":\"registered\",\"order\":1,\"hooks_disabled\":false,\"native_abi\":18,\"accepted_batches\":1,\"batch_rc\":0,\"notes_incomplete\":false,\"content\":[],\"declared_abi\":{\"min\":17,\"max\":18},\"actual_abi\":18,\"capabilities\":{\"required\":[],\"optional\":[{\"id\":4,\"min\":1}],\"missing\":[{\"id\":4,\"min\":1}]},\"registration\":{\"batch\":\"registered\",\"accepted\":1,\"rejected\":0,\"rc\":0},\"identity\":{\"claims\":0}}") != NULL);
+        CHECK(strstr(report_json, "\"id\":\"v18\",\"version\":\"1.0.0\",\"kind\":\"native\",\"state\":\"loaded\",\"batch\":\"registered\",\"order\":1,\"hooks_disabled\":false,\"native_abi\":18,\"accepted_batches\":1,\"batch_rc\":0,\"notes_incomplete\":false,\"content\":[],\"declared_abi\":{\"min\":17,\"max\":18},\"actual_abi\":18,\"capabilities\":{\"required\":[],\"optional\":[{\"id\":4,\"min\":1}],\"missing\":[]},\"registration\":{\"batch\":\"registered\",\"accepted\":1,\"rejected\":0,\"rc\":0},\"identity\":{\"claims\":0}}") != NULL);
         CHECK(strstr(report_json, "\"resources\":{\"effects_owners\":[],\"guest_blocks\":0,\"ldn_sockets\":[],\"claims\":0,\"instances\":0,\"stage_hooks\":1,\"content_batches\":0}") != NULL);
         stop();
     }
@@ -4082,7 +4090,7 @@ static void test_compat_report_schema2(void) {
         const char *ids[] = {"v18"};
         start(ids, 1);
         save_report();
-        CHECK(strstr(report_json, "\"id\":\"v18\",\"version\":\"1.0.0\",\"kind\":\"native\",\"state\":\"loaded\",\"batch\":\"none\",\"order\":1,\"hooks_disabled\":false,\"native_abi\":18,\"declared_abi\":{\"min\":17,\"max\":18},\"actual_abi\":18,\"capabilities\":{\"required\":[{\"id\":1,\"min\":1}],\"optional\":[{\"id\":4,\"min\":1}],\"missing\":[{\"id\":4,\"min\":1}]},\"registration\":{\"batch\":\"none\",\"accepted\":0,\"rejected\":0,\"rc\":0},\"identity\":{\"claims\":0}}") != NULL);
+        CHECK(strstr(report_json, "\"id\":\"v18\",\"version\":\"1.0.0\",\"kind\":\"native\",\"state\":\"loaded\",\"batch\":\"none\",\"order\":1,\"hooks_disabled\":false,\"native_abi\":18,\"declared_abi\":{\"min\":17,\"max\":18},\"actual_abi\":18,\"capabilities\":{\"required\":[{\"id\":1,\"min\":1}],\"optional\":[{\"id\":4,\"min\":1}],\"missing\":[]},\"registration\":{\"batch\":\"none\",\"accepted\":0,\"rejected\":0,\"rc\":0},\"identity\":{\"claims\":0}}") != NULL);
         stop();
     }
     // Failed native init after registering host state: claim/hooks rolled back; declared ABI kept, actual_abi null.
@@ -6303,7 +6311,7 @@ static void test_mhgu_range_limits(void) {
     CHECK(strstr(g_notice_text, "explicit=true/true") != NULL);
     CHECK(strstr(g_notice_text, "item=0x8000") != NULL);
     CHECK(strstr(g_notice_text, "w=0x8000") != NULL);
-    CHECK(strstr(g_notice_text, "hi=true icon256=false style9=false") != NULL);
+    CHECK(strstr(g_notice_text, "hi=true icon256=true style9=false") != NULL);
     stop();
     /* claims released: existing auto tests start again at 0x7f00 / 0x7000 */
     g_notify_count = 0; g_notice_text[0] = 0;
@@ -6363,12 +6371,15 @@ static void test_u28a_catalog_content32(void) {
     CHECK(rm_host_content_meta_at("custom", 3, &atid, &owner, &json) == 1 && atid == 0xffffffffu && json &&
           strstr(json, "u28a:custom:max"));
     CHECK(rm_host_content_meta_at("trait", 3, &atid, &owner, &json) == 1 && atid == 0x10000002u);
-    // Guest-bound kinds still reject >0xffff / >255 at the host helper; 0xffff stays a valid explicit ID.
+    // Guest-bound kinds still reject >0xffff at the host helper; 0xffff stays a valid explicit ID (icon_slot is u16
+    // 128..65535 since U29: 256..65535 are valid and only 0x10000 is out of range).
     CHECK(rm_host_content_meta_get("weapon_piece", 0x10000u, &owner) == NULL);
     CHECK(rm_host_content_meta_get("style_id", 0x10000u, &owner) == NULL);
     CHECK(rm_host_content_meta_get("model_id", 0x10000u, &owner) == NULL);
     CHECK(rm_host_content_meta_get("weapon_type", 0x10000u, &owner) == NULL);
-    CHECK(rm_host_content_meta_get("icon_slot", 256u, &owner) == NULL);
+    CHECK(rm_host_content_meta_get("icon_slot", 0x10000u, &owner) == NULL);
+    json = rm_host_content_meta_get("icon_slot", 0xffffu, &owner);
+    CHECK(json && strstr(json, "u29:icon16") && owner && !strcmp(owner, "registry-u28a"));
     json = rm_host_content_meta_get("weapon_piece", 0xffffu, &owner);
     CHECK(json && strstr(json, "u28a:wp:ffff") && owner && !strcmp(owner, "registry-u28a"));
     stop();

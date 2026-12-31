@@ -164,7 +164,7 @@ typedef struct RmHsDepV1 {             /* 依赖项（QUERY/ANSWER 共用；提�
 | 35 | 1 | content_fmt | 内容格式能力上界：1=v1、2=内容格式 v2（B2 前运行值=1） |
 | 36 | 1 | wid_ver | WID 编码能力上界：1、2=WID2、3=WID3（B2 前=2） |
 | 37 | 1 | save_ver | 内容存档能力上界：当前 2/3（V3 已占用）、4=B2 提案（B2 前=3） |
-| 38 | 1 | icon_bits | 图标槽位宽：8 或 16（u16 图标槽，B2/U29；B2 前=8） |
+| 38 | 1 | icon_bits | 图标槽位宽：8 或 16（B2 格式 v2；当前恒 8 —— U29 的 u16 图标槽只在定义 JSON/注册期，不改握手格式） |
 | 39 | 1 | reserved | 0 |
 | 40 | .. | TLVs | 仅 `LAG_COMP` 已知；其余跳过 |
 

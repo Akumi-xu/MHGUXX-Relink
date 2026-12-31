@@ -340,7 +340,8 @@ int rm_host_guest_call_fp(RmMod *mod, uint32_t addr, const uint32_t *ints, int n
 uint32_t rm_host_guest_alloc(RmMod *mod, uint32_t size);
 // Cross-mod content ID claims; released on mod rollback/shutdown. U28a: host-side IDs are u32 for the 8 catalog-only
 // kinds (item/equipment/trait/monster/quest/map/recipe 0x100..0xffffffff, custom 1..0xffffffff); guest-bound kinds
-// (weapon_piece/icon_slot/style_id/model_id/weapon_type) keep their u16/u8 ranges and reject >0xffff (>255 for icon).
+// (weapon_piece/style_id/model_id/weapon_type) keep their u16 ranges and reject >0xffff. U29: icon_slot is u16
+// 128..65535 (capability 0x0004; the GU icon chain is u16; native slots 0..127 and WPN9 register_icon(u8) unchanged).
 int rm_host_content_claim(RmMod *mod, const char *kind, uint32_t id);
 int rm_host_content_alloc(RmMod *mod, const char *kind, uint32_t first, uint32_t last, uint32_t *out);
 void rm_host_claims_release(RmMod *mod);

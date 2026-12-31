@@ -6,12 +6,15 @@ use gu_bindings::sync::Shared;
 
 mod overhead;
 
-const FIRST_PRIVATE: u8 = 128;
+// U29 icon16: private slots are u16 128..=65535 (native atlas slots stay 0..=127). The WPN9 service keeps its
+// frozen register_icon(u8) entry (register_u8 shim, slots 128..=255); the independent mhgu_register_icon_v2
+// endpoint published below accepts the full u16 range.
+const FIRST_PRIVATE: u16 = 128;
 const BLANK: u32 = 46;
 const PRIVATE_DESCRIPTOR: u32 = u32::MAX;
 const SIZE: u32 = 64;
 
-static ICONS: Shared<BTreeMap<u8, &'static CStr>> = Shared::new(BTreeMap::new());
+static ICONS: Shared<BTreeMap<u16, &'static CStr>> = Shared::new(BTreeMap::new());
 static DESCRIPTORS: Shared<BTreeMap<&'static CStr, u32>> = Shared::new(BTreeMap::new());
 
 pub(crate) unsafe fn equipment(
@@ -30,15 +33,15 @@ pub(crate) unsafe fn equipment_color(entry: RegisteredEquipment) -> u32 {
     unsafe { gu!(0x560ef0, 0, u32::from(entry.equipment.rarity) - 1, 1) }
 }
 
-pub(crate) fn registered(slot: u8) -> bool {
+pub(crate) fn registered(slot: u16) -> bool {
     slot < FIRST_PRIVATE || ICONS.with(|icons| icons.contains_key(&slot))
 }
 
-pub(crate) fn available(slot: u8, path: &CStr) -> bool {
+pub(crate) fn available(slot: u16, path: &CStr) -> bool {
     ICONS.with(|icons| icons.get(&slot).is_none_or(|&old| old == path))
 }
 
-pub(crate) unsafe extern "C" fn register(slot: u8, path: *const c_char) -> u32 {
+pub(crate) unsafe extern "C" fn register(slot: u16, path: *const c_char) -> u32 {
     if slot < FIRST_PRIVATE || path.is_null() {
         return 1;
     }
@@ -55,6 +58,14 @@ pub(crate) unsafe extern "C" fn register(slot: u8, path: *const c_char) -> u32 {
         _ => 2,
     })
 }
+
+// WPN9 `register_icon(u8, path)`: frozen layout, legacy 128..=255 slots only (delegates to the u16 registry).
+pub(crate) unsafe extern "C" fn register_u8(slot: u8, path: *const c_char) -> u32 {
+    unsafe { register(u16::from(slot), path) }
+}
+
+// U29 independent single-function export `mhgu_register_icon_v2(slot: u16, path) -> u32` (0 ok, 1 invalid, 2 conflict).
+static ICON_V2: gu_bindings::weapon::icon::Service = gu_bindings::weapon::icon::Service { register };
 
 unsafe fn read(addr: u32) -> u32 {
     unsafe { (addr as *const u32).read_unaligned() }
@@ -181,7 +192,7 @@ pub(crate) fn with_quest_board_draw(panel: u32, quest: u32, body: impl FnOnce() 
     during_room_draw(RoomPanel::Board { panel, quest }, body)
 }
 
-unsafe fn room_icon(panel: u32, group: u32, part: u32) -> Option<u8> {
+unsafe fn room_icon(panel: u32, group: u32, part: u32) -> Option<u16> {
     let base = gu_bindings::memory::text() as u32;
     unsafe {
         let slot = match ROOM_PANEL.with(|p| *p)? {
@@ -210,7 +221,7 @@ unsafe fn room_icon(panel: u32, group: u32, part: u32) -> Option<u8> {
 gu_hook! { 0x56e6a8,
 unsafe fn draw(panel: u32, group: u32, part: u32, atlas: u32, icon: u32) -> u32 {
     let slot = match atlas {
-        0 | 1 => u8::try_from(icon).ok(),
+        0 | 1 => u16::try_from(icon).ok(),
         4 => unsafe { room_icon(panel, group, part) },
         _ => None,
     };
@@ -232,7 +243,7 @@ unsafe fn draw(panel: u32, group: u32, part: u32, atlas: u32, icon: u32) -> u32 
 }}
 
 // The quest member panel draws hunters from atlas 4 and companions from atlas 5.
-unsafe fn member_weapon(panel: u32) -> Option<u8> {
+unsafe fn member_weapon(panel: u32) -> Option<u16> {
     unsafe {
         let slot = read(panel + 76);
         let manager = read(gu_bindings::memory::text() + 0x1885b58);
@@ -287,6 +298,9 @@ unsafe fn update_member_icon(panel: u32) -> u32 {
 }}
 
 pub(super) fn install(base: u32) {
+    unsafe {
+        let _ = gu_bindings::weapon::icon::publish(&ICON_V2);
+    }
     overhead::install(base);
     install!(base, player_info);
     install!(base, member_icon);

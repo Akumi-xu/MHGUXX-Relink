@@ -2704,11 +2704,13 @@ static int l_register_content(lua_State *L) {
 }
 
 // Cross-mod content ID claims: rm.content_claim(kind, id) -> true | nil, err;
-// rm.content_alloc(kind, first, last) -> id | nil, err. Guest-bound kinds keep their u16/u8 ranges:
-// weapon_piece/weapon (0x100..0xffff), icon_slot/icon (128..255), style_id/style (10..65535),
-// model_id/model (0..65535), weapon_type (16..65535). U28a catalog-only kinds accept the full u32 space:
-// item/equipment/trait/monster/quest/map/recipe (0x100..0xffffffff), custom (1..0xffffffff); the host range
-// check is authoritative, so guest-bound kinds still reject >0xffff (or >255 for icon_slot) with a range error.
+// rm.content_alloc(kind, first, last) -> id | nil, err. Guest-bound kinds keep their u16 ranges:
+// weapon_piece/weapon (0x100..0xffff), style_id/style (10..65535), model_id/model (0..65535),
+// weapon_type (16..65535). U29 raises icon_slot/icon to 128..65535 (u16; capability 0x0004 = 1/1;
+// mhgu.lua gates its own validation/auto range on that capability so old SDKs keep 128..255).
+// U28a catalog-only kinds accept the full u32 space: item/equipment/trait/monster/quest/map/recipe
+// (0x100..0xffffffff), custom (1..0xffffffff); the host range check is authoritative, so guest-bound kinds
+// still reject >0xffff (and icon_slot >0xffff) with a range error.
 static int l_content_claim(lua_State *L) {
     RmMod *m = lua_mod(L);
     const char *kind = luaL_checkstring(L, 1);

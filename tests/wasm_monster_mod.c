@@ -80,6 +80,8 @@ int rmod_init(void) {
     __builtin_strcpy(row.kind, "style_id"); row.id = 0x10000u;
     REQUIRE(catalog(RM_CONTENT_CLAIM) == -1);
     __builtin_strcpy(row.kind, "icon_slot"); row.id = 256u;
+    REQUIRE(!catalog(RM_CONTENT_CLAIM)); // U29 icon16: u16 slot 128..65535
+    row.id = 0x10000u;
     REQUIRE(catalog(RM_CONTENT_CLAIM) == -1);
     __builtin_strcpy(row.kind, "model_id"); row.id = 0x10000u;
     REQUIRE(catalog(RM_CONTENT_CLAIM) == -1);

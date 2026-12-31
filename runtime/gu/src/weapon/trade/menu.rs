@@ -88,7 +88,7 @@ fn active_category(owner: u32, place: Place) -> Option<(u16, bool)> {
 struct WeaponCategory {
     id: u16,
     name: &'static CStr,
-    icon: u8,
+    icon: u16,
 }
 
 fn weapon_categories(place: Place) -> Vec<WeaponCategory> {
@@ -99,7 +99,7 @@ fn weapon_categories(place: Place) -> Vec<WeaponCategory> {
             has_offers(place == Place::Smith, id).then_some(WeaponCategory {
                 id,
                 name: entry.weapon_name?,
-                icon: weapon.icon,
+                icon: entry.icon,
             })
         })
         .collect();

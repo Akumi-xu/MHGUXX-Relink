@@ -431,7 +431,7 @@ unsafe fn box_details(
                 unlocked && CHARACTER.with(|data| offer.check(&data.equipment_box).is_ok());
             let branch = owner + 11952 + written as u32 * 24;
             put(branch, icon::equipment_color(target_entry));
-            put(branch + 4, u16::from(target_entry.kind.icon));
+            put(branch + 4, target_entry.kind.icon);
             put(branch + 6, if unlocked { 2u16 } else { 0x82u16 });
             put(branch + 8, if craftable { 1u16 } else { 2u16 });
             put(branch + 10, d.min_upgrade + 1);
@@ -601,7 +601,7 @@ unsafe fn recipes(owner: u32, page: u32, init: u32) -> u32 {
             put(row + 6, 2u8);
             if let Some(entry) = inventory::definition(item.equipment.get()) {
                 put(row, icon::equipment_color(entry));
-                put(row + 4, u16::from(entry.kind.icon));
+                put(row + 4, entry.kind.icon);
                 put(
                     row + 20,
                     entry.at_upgrade(item.upgrade).name.as_ptr() as u32,
@@ -648,7 +648,7 @@ unsafe fn recipes(owner: u32, page: u32, init: u32) -> u32 {
                         }
                         if let Some(entry) = inventory::definition(item.equipment.get()) {
                             put(rw, icon::equipment_color(entry));
-                            put(rw + 4, u16::from(entry.kind.icon));
+                            put(rw + 4, entry.kind.icon);
                         }
                         put(rw + 6, if status == 0 { 1u8 } else { 2u8 });
                         put(rw + 8, part.zenny);
@@ -685,7 +685,7 @@ unsafe fn recipes(owner: u32, page: u32, init: u32) -> u32 {
                         }
                         if let Some(entry) = inventory::definition(offer.equipment) {
                             put(rw, icon::equipment_color(entry));
-                            put(rw + 4, u16::from(entry.kind.icon));
+                            put(rw + 4, entry.kind.icon);
                             put(
                                 rw + 20,
                                 entry.at_upgrade(item.upgrade + 1).name.as_ptr() as u32,
@@ -722,7 +722,7 @@ unsafe fn recipes(owner: u32, page: u32, init: u32) -> u32 {
                         }
                         if let Some(entry) = inventory::definition(derivation.target) {
                             put(rw, icon::equipment_color(entry));
-                            put(rw + 4, u16::from(entry.kind.icon));
+                            put(rw + 4, entry.kind.icon);
                             let name_ptr =
                                 entry.at_upgrade(derivation.target_upgrade).name.as_ptr() as u32;
                             put(rw + 16, name_ptr);
@@ -743,7 +743,7 @@ unsafe fn recipes(owner: u32, page: u32, init: u32) -> u32 {
                         put(rec + 16, locked_zenny);
                         if let Some(entry) = inventory::definition(derivation.target) {
                             put(rw, icon::equipment_color(entry));
-                            put(rw + 4, u16::from(entry.kind.icon));
+                            put(rw + 4, entry.kind.icon);
                         }
                         let label =
                             write_locked_label(owner, locked_slot, derivation.min_upgrade + 1);

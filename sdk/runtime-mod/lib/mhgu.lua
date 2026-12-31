@@ -33,6 +33,18 @@ local M = {
     WEAPON_ID_RANGE = { 0x7f00, 0xfffe },
 }
 
+-- U29 icon16: a host answering capability 0x0004 with version >= 1 accepts private 64x64 TEX slots 128..65535 (u16
+-- icon chain). Older hosts keep the legacy 128..255 budget; declaration checks, auto-allocation and the native batch
+-- encoder follow the host capability so a bundle sent to an old host fails with the same range error instead of
+-- claiming ids it cannot render. Native atlas slots 0..127 and the legacy WPN9 register_icon(u8) path are unchanged.
+local ICON_SLOT_MAX = 255
+if type(rm.capability) == "function" then
+    local icon16_version = rm.capability(0x0004)
+    if type(icon16_version) == "number" and icon16_version >= 1 then ICON_SLOT_MAX = 65535 end
+end
+M.ICON_SLOT_RANGE = { 128, ICON_SLOT_MAX }
+local ICON_SLOT_RANGE = M.ICON_SLOT_RANGE
+
 local KINDS = {
     weapon = { required = { "name" } },
     weapon_type = { required = { "name" } },
@@ -289,8 +301,8 @@ local function validate_type(entry)
         if not p then perr("%s: invalid icon path %s", entry.id, tostring(def.icon)) else entry.values.icon = p end
     end
     if def.icon_slot ~= nil then
-        if not is_num(def.icon_slot) or def.icon_slot < 128 or def.icon_slot > 255 then
-            perr("%s: icon_slot must be 128..255 (private 64x64 TEX slots)", entry.id)
+        if not is_num(def.icon_slot) or def.icon_slot < ICON_SLOT_RANGE[1] or def.icon_slot > ICON_SLOT_RANGE[2] then
+            perr("%s: icon_slot must be %d..%d (private 64x64 TEX slots)", entry.id, ICON_SLOT_RANGE[1], ICON_SLOT_RANGE[2])
         else entry.values.want_icon_slot = math.floor(def.icon_slot) end
     end
     if def.type_id ~= nil then
@@ -503,8 +515,8 @@ local function validate_weapon(entry)
         entry.values.icon_from_type = true
     end
     if raw.icon_slot ~= nil then
-        if not is_num(raw.icon_slot) or raw.icon_slot < 128 or raw.icon_slot > 255 then
-            perr("%s: icon_slot must be 128..255 (private 64x64 TEX slots)", entry.id)
+        if not is_num(raw.icon_slot) or raw.icon_slot < ICON_SLOT_RANGE[1] or raw.icon_slot > ICON_SLOT_RANGE[2] then
+            perr("%s: icon_slot must be %d..%d (private 64x64 TEX slots)", entry.id, ICON_SLOT_RANGE[1], ICON_SLOT_RANGE[2])
         else entry.values.want_icon_slot = math.floor(raw.icon_slot) end
     elseif te and te.values.icon_slot ~= nil and raw.icon == nil then
         entry.values.icon_slot = te.values.icon_slot
@@ -737,9 +749,9 @@ local function apply_types()
                     local ok, cerr = claim_id("icon_slot", v.want_icon_slot)
                     if not ok then error(string.format("%s: icon_slot %d: %s", entry.id, v.want_icon_slot, tostring(cerr)), 0) end
                     v.icon_slot = v.want_icon_slot
-                else v.icon_slot = registry:alloc_numeric("icon_slot", 128, 255, v.want_icon_slot) end
+                else v.icon_slot = registry:alloc_numeric("icon_slot", ICON_SLOT_RANGE[1], ICON_SLOT_RANGE[2], v.want_icon_slot) end
             else
-                local slot, err = alloc_id("icon_slot", 128, 255)
+                local slot, err = alloc_id("icon_slot", ICON_SLOT_RANGE[1], ICON_SLOT_RANGE[2])
                 if not slot then error(string.format("%s: cannot allocate icon slot: %s", entry.id, tostring(err)), 0) end
                 v.icon_slot = slot
             end
@@ -830,9 +842,9 @@ local function apply_weapons()
                     local ok, cerr = claim_id("icon_slot", v.want_icon_slot)
                     if not ok then error(string.format("%s: icon_slot %d: %s", entry.id, v.want_icon_slot, tostring(cerr)), 0) end
                     slot = v.want_icon_slot
-                else slot = registry:alloc_numeric("icon_slot", 128, 255, v.want_icon_slot) end
+                else slot = registry:alloc_numeric("icon_slot", ICON_SLOT_RANGE[1], ICON_SLOT_RANGE[2], v.want_icon_slot) end
             else
-                slot, err = alloc_id("icon_slot", 128, 255)
+                slot, err = alloc_id("icon_slot", ICON_SLOT_RANGE[1], ICON_SLOT_RANGE[2])
                 if not slot then error(string.format("%s: cannot allocate icon slot: %s", entry.id, tostring(err)), 0) end
             end
             v.icon_slot = slot
@@ -1096,7 +1108,7 @@ local function native_batch()
             assert(d.native == true and v.kind ~= 12 and not (d.type or d.base_id or d.base_kind or d.style or d.hooks or d.patches
                 or d.layout or d.slot_size or d.size or (d.obtain and d.obtain.box)), e.id .. ": cannot mix native and temporary equipment")
             local id = integer(d.data_id or d.piece_id,256,65535,"weapon id")
-            assert((not d.icon and not d.icon_slot) or (v.icon and integer(d.icon_slot,128,255,"icon_slot")), "native icon needs an explicit slot")
+            assert((not d.icon and not d.icon_slot) or (v.icon and integer(d.icon_slot,ICON_SLOT_RANGE[1],ICON_SLOT_RANGE[2],"icon_slot")), "native icon needs an explicit slot")
             local class = v.kind-7
             local group = by_kind[class]
             if not group then group = {weapon=class,equipments={}}; by_kind[class]=group; push("weapons",group) end

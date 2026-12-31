@@ -48,7 +48,7 @@ static int check_v18(const RmHostApi *api) {
     if (!cap_expect(api, RM_CAP_LIFECYCLE_V1, 1, 1, 0)) return 0;
     if (!cap_expect(api, RM_CAP_ENVIRONMENT_V1, 1, 1, 0)) return 0;
     if (!cap_expect(api, RM_CAP_CONTENT32_V1, 0, 0, 0)) return 0;
-    if (!cap_expect(api, RM_CAP_ICON16_V1, 0, 0, 0)) return 0;
+    if (!cap_expect(api, RM_CAP_ICON16_V1, 1, 1, 0)) return 0;  // U29: u16 icon slots 128..65535
     if (!cap_expect(api, RM_CAP_CONTENT32_CATALOG_V1, 1, 1, 0)) return 0;  // U28a: 8 catalog-only kinds, host-side u32
     // render.effects is dynamic: 1/1/experimental only when the host exports rm_native_effects_v1 (normal builds: 0/0/0).
     int have_fx = rm_native_lookup(api, "rm_native_effects_v1") != NULL;

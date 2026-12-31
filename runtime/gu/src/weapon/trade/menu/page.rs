@@ -156,7 +156,7 @@ impl Catalogue {
                 };
                 let weapon = weapon.at_upgrade(0);
                 put(widget, icon::equipment_color(weapon));
-                put(widget + 4, u16::from(weapon.kind.icon));
+                put(widget + 4, weapon.kind.icon);
                 let enabled = (!locked || selected == index) && read::<u16>(self.record(row)) == 0;
                 put(widget + 6, if enabled { 1u8 } else { 2u8 });
                 put(widget + 8, offer.zenny);

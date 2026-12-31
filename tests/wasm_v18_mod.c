@@ -21,12 +21,12 @@ RM_EXPORT("on_frame") void on_frame(int kind) {
 }
 
 RM_EXPORT("rmod_init") int rmod_init(void) {
-    // Capability answers: lifecycle/environment = 1/1, content32.catalog = 1/1 (U28a), content32/icon16 = 0/0,
-    // effects dynamic (0/0 here).
+    // Capability answers: lifecycle/environment = 1/1, content32.catalog = 1/1 (U28a), icon16 = 1/1 (U29),
+    // content32 = 0/0, effects dynamic (0/0 here).
     if (rm_capability_version(0x0001) != 1 || rm_capability_flags(0x0001) != 0) return 11;
     if (rm_capability_version(0x0002) != 1 || rm_capability_flags(0x0002) != 0) return 12;
     if (rm_capability_version(0x0003) != 0 || rm_capability_flags(0x0003) != 0) return 13;
-    if (rm_capability_version(0x0004) != 0 || rm_capability_flags(0x0004) != 0) return 14;
+    if (rm_capability_version(0x0004) != 1 || rm_capability_flags(0x0004) != 0) return 14;
     int fx = rm_capability_version(0x0005);
     if ((fx != 0 && fx != 1) || rm_capability_flags(0x0005) != (fx ? 1 : 0)) return 15;
     if (rm_capability_version(0x0006) != 1 || rm_capability_flags(0x0006) != 0) return 24;

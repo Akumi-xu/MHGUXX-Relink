@@ -137,13 +137,14 @@ MAX_ORDER = 16
 MAX_CAPABILITIES = 16
 # v18 capability table (runtime/mod_capabilities.h): id -> (name, capability_version provided by this host;
 # 0 = reserved/proposed placeholder, not supported). 0x0006 content32.catalog is provided since U28a (8
-# catalog-only kinds, host-side u32 IDs; v1). Only render.effects is dynamic at runtime (v1/experimental on
-# hosts that export rm_native_effects_v1; 0/0 otherwise).
+# catalog-only kinds, host-side u32 IDs; v1); 0x0004 icon16 is provided since U29 (u16 icon slots 128..65535;
+# v1). Only render.effects is dynamic at runtime (v1/experimental on hosts that export rm_native_effects_v1;
+# 0/0 otherwise).
 CAPABILITIES = {
     0x0001: ("lifecycle", 1),
     0x0002: ("environment", 1),
     0x0003: ("content32", 0),
-    0x0004: ("icon16", 0),
+    0x0004: ("icon16", 1),
     0x0005: ("render.effects", 1),
     0x0006: ("content32.catalog", 1),
 }
@@ -364,7 +365,7 @@ def _check_capability_list(mf: dict[str, str], key: str, errors: list[str], warn
     """Validate one `[mod] requires_capabilities` / `optional_capabilities` list (loader-aligned).
 
     Structure problems are errors (empty list, >16 entries, bad token/version, duplicate ID); unknown IDs,
-    reserved placeholders (0x0003/0x0004) and @min_version above this host's capability version are warnings.
+    reserved placeholders (0x0003) and @min_version above this host's capability version are warnings.
     """
     if key not in mf:
         return []

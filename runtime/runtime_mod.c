@@ -4078,9 +4078,10 @@ int rm_host_guest_free(RmMod *mod, uint32_t addr) {
 }
 
 // ---- content ID claims (P1 registry): cross-mod numeric ID allocation / collision checks --------------------------
-// Guest-bound kinds keep their u16/u8 ranges: weapon_piece 0x100..0xffff (0..255 are GU native rows), icon_slot
-// 128..255 (private 64x64 TEX slots in the spirit of super-wzk register_icon), style_id 10..65535 (native style
-// engine reserved), model_id 0..65535, weapon_type 16..65535.
+// Guest-bound kinds keep their u16 ranges: weapon_piece 0x100..0xffff (0..255 are GU native rows), style_id
+// 10..65535 (native style engine reserved), model_id 0..65535, weapon_type 16..65535. U29 raises icon_slot to
+// 128..65535 (private 64x64 TEX slots; the GU icon registry/draw/weapon-type/native-weapon chain is u16, capability
+// 0x0004 = 1/1; native atlas slots 0..127 and WPN9 register_icon(u8) are unchanged; icons are not saved/sent).
 // U28a (catalog-only 32-bit, host-internal only; not guest table/save/network IDs): item/equipment/trait/monster/
 // quest/map/recipe use 0x100..0xffffffff and custom uses 1..0xffffffff. 0xffff stays a valid legacy/explicit ID
 // (no remap, no truncation); catalog IDs above 0xffff must be explicit (mhgu auto ranges stay 0x7000..0xffff and
@@ -4091,7 +4092,7 @@ int rm_host_guest_free(RmMod *mod, uint32_t addr) {
 static int content_kind(const char *kind, uint32_t *lo, uint32_t *hi) {
     if (!kind) return 0;
     if (!strcmp(kind, "weapon_piece") || !strcmp(kind, "weapon")) { *lo = 0x100; *hi = 0xffff; return 1; }
-    if (!strcmp(kind, "icon_slot") || !strcmp(kind, "icon")) { *lo = 128; *hi = 255; return 2; }
+    if (!strcmp(kind, "icon_slot") || !strcmp(kind, "icon")) { *lo = 128; *hi = 65535; return 2; }
     if (!strcmp(kind, "style_id") || !strcmp(kind, "style")) { *lo = 10; *hi = 65535; return 3; }
     if (!strcmp(kind, "model_id") || !strcmp(kind, "model")) { *lo = 0; *hi = 65535; return 4; }
     // P2.3 content catalog IDs: separate namespaces per content class. U28a raises the 8 catalog-only kinds to the
@@ -7162,7 +7163,7 @@ static void capability_lookup(uint32_t capability_id, uint32_t *out_supported, u
         case RM_CAP_LIFECYCLE_V1: supported = 1; version = 1; break;
         case RM_CAP_ENVIRONMENT_V1: supported = 1; version = 1; break;
         case RM_CAP_CONTENT32_V1: break;  // reserved placeholder for U28b
-        case RM_CAP_ICON16_V1: break;     // reserved placeholder for U29
+        case RM_CAP_ICON16_V1: supported = 1; version = 1; break;  // U29: u16 icon slots (claim 128..65535; GU side u16)
         case RM_CAP_CONTENT32_CATALOG_V1: supported = 1; version = 1; break;  // U28a: 8 catalog-only kinds, host-side u32
         case RM_CAP_RENDER_EFFECTS_V1:
             if (host_effects_export_available()) { supported = 1; version = 1; flags = RM_CAP_FLAG_EXPERIMENTAL; }

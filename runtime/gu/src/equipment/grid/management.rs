@@ -227,7 +227,7 @@ unsafe fn smith_sockets(owner: u32) -> u32 {
             |w| w.level().slots,
         );
         set(owner, 12480, u16::from(entry.equipment.rarity) - 1);
-        set(owner, 12482, u16::from(entry.kind.icon));
+        set(owner, 12482, entry.kind.icon);
         set(owner, 12484, icon::equipment_color(entry));
         set(owner, 12488, entry.name.as_ptr() as u32);
         set(owner, 12477, 0u8);
@@ -376,7 +376,7 @@ unsafe fn socket_panel(owner: u32, record: u32, page: u32) -> u32 {
         unsafe {
             set(owner, 890, w.level().slots);
             set(owner, 892, u16::from(w.definition.equipment.rarity) - 1);
-            set(owner, 894, u16::from(w.definition.kind.icon));
+            set(owner, 894, w.definition.kind.icon);
             set(
                 owner,
                 896,

@@ -131,7 +131,7 @@ typedef struct RmCapabilityQueryV1 {
 | `0x0001` | `RM_CAP_LIFECYCLE_V1` | `1 / 1 / 0` | 生命周期回调 + 阶段/就绪查询 |
 | `0x0002` | `RM_CAP_ENVIRONMENT_V1` | `1 / 1 / 0` | 环境查询（当前 client；server/headless 留给 U30） |
 | `0x0003` | `RM_CAP_CONTENT32_V1` | `0 / 0 / 0` | U28b 占位（>0xffff 内容 ID；未实现） |
-| `0x0004` | `RM_CAP_ICON16_V1` | `0 / 0 / 0` | U29 占位（u16 图标槽/WPN9 v2；未实现） |
+| `0x0004` | `RM_CAP_ICON16_V1` | `1 / 1 / 0` | U29 已实现（u16 图标槽 128..65535；WPN9 `register_icon(u8)` 与原生槽 0..127 保留；独立端点 `mhgu_register_icon_v2`） |
 | `0x0005` | `RM_CAP_RENDER_EFFECTS_V1` | 动态：宿主导出 `rm_native_effects_v1` 时 `1 / 1 / 0x1`（experimental）；否则 `0 / 0 / 0` | 区分普通版与启用 Effekseer 的 build；**不表示资源库此刻可用** |
 | `0x0006` | `RM_CAP_CONTENT32_CATALOG_V1` | `1 / 1 / 0`（U28a 起宣告） | U28a：8 个 catalog-only kind（item/equipment/trait/monster/quest/map/recipe/custom）的 host 侧 u32 内容 ID；guest 绑定类仍 u16/u8 并拒绝 >0xffff；与 `0x0003 content32`（U28b 格式 v2，0/0）区分；详见 [U28a 证据](evidence/2026-12-31-u28a-content32.md) |
 | 其它/未知/0 | — | `0 / 0 / 0`（返回 0 已应答） | 未知能力按不可用处理；不报错、不拒绝宿主 |
@@ -232,7 +232,7 @@ optional 时运行时允许（按 required 判定），`rmod_check` 仅 warning�
 降级。旧模组/旧宿主忽略未知键；需硬依赖 v18 能力的模组仍应声明 `native_abi_min = 18`（旧宿主不识别能力键，会按
 旧协商加载）。
 `rmod_check.py`：结构性问题（空/非法 token/非法版本/重复/超 16）报 **error**；未知能力 ID、保留/预留占位
-`0x0003`/`0x0004`、`@min_version` 高于本宿主能力版本、同 ID 同现 required/optional 报 **warning only**
+`0x0003`（content32；`0x0004` icon16 自 U29 起为 v1，仅 `@2` 以上告警）、`@min_version` 高于本宿主能力版本、同 ID 同现 required/optional 报 **warning only**
 （不报 error）；warning 文本如 `needs reserved capability 0x0003 (content32) @1, this host provides v0 (...)` 或
 `needs capability 0x0006 (content32.catalog) @2, this host provides v1 (...)`（`0x0006` 自 U28a 起为 v1，`@1`/无版本不告警）。
 

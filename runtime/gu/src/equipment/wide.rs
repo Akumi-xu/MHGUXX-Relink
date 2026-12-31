@@ -195,7 +195,8 @@ pub(super) fn register(w: ParsedNativeWeapon) -> Result<u16, i32> {
     };
 
     let class = FIRST_WEAPON_CLASS + u32::from(kind);
-    let mut icon = unsafe { read(gu_bindings::memory::text(), EQUIPMENT_ICONS + class) };
+    // The atlas-0 class table stores u8 rows; U29 icon slots (128..=65535) replace it with a u16 slot below.
+    let mut icon: u16 = u16::from(unsafe { read::<u8>(gu_bindings::memory::text(), EQUIPMENT_ICONS + class) });
     if let Some((slot, path)) = w.icon {
         if unsafe { crate::weapon::icon::register(slot, keep(path).as_ptr()) } != 0 {
             return Err(1);

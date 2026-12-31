@@ -121,12 +121,14 @@ before = some-other-mod
 | `0x0001` lifecycle | 生命周期回调 + 阶段/就绪查询 | 1/1 |
 | `0x0002` environment | 环境查询（当前 client；server/headless 留给 U30） | 1/1（仅接口就绪） |
 | `0x0003` content32 | U28b 占位（>0xffff 内容 ID） | 0/0 |
-| `0x0004` icon16 | U29 占位（u16 图标槽） | 0/0 |
+| `0x0004` icon16 | U29：u16 图标槽 128..65535（host claim 范围 + GU 图标链 u16；WPN9 `register_icon(u8)` 与原生槽 0..127 不变） | 1/1（U29 起） |
 | `0x0005` render.effects | Effekseer 播放接口（仅导出 `rm_native_effects_v1` 的 build），experimental | 动态：`1/1`+flags bit0，或 `0/0` |
-| `0x0006` content32.catalog | U28a：8 个 catalog-only kind（item/equipment/trait/monster/quest/map/recipe/custom）host 侧 u32 ID；guest 绑定类仍 u16/u8 并拒绝 >0xffff | 1/1（U28a 起） |
+| `0x0006` content32.catalog | U28a：8 个 catalog-only kind（item/equipment/trait/monster/quest/map/recipe/custom）host 侧 u32 ID；guest 绑定类仍 u16 并拒绝 >0xffff（`icon_slot` 自 U29 起为 u16 128..65535） | 1/1（U28a 起） |
 
 **manifest 能力协商**（`[mod]`）：`requires_capabilities = 0x0001, 0x0005@1`、`optional_capabilities = 0x0005`。
 缺必需能力 → 实例化前失败 `missing required capabilities: ...`；可选缺失 → 日志 `[rm] <id>: optional capabilities unavailable: ...` 并允许降级；旧模组/旧宿主忽略新键。需要 v18 能力且必须硬失败的模组请同时声明 `native_abi_min = 18`（旧宿主不识别能力键）。`rmod_check` 校验语法/重复/超限（error）并对未知 ID、占位、版本过高、同 ID 同现 required/optional 给 warning。
+
+**U29 `icon16`（`0x0004`，v1）**：宿主回答 `1/1` 时私有图标槽为 u16 `128..65535`（`content_kind("icon_slot")`、`icons[].slot`、`styles[].weapon_type.icon`、native `icon_slot` 全链 u16；不落存档/网络）。`mhgu.lua` 的校验/自动分配按 `rm.capability(0x0004) >= 1` 取上限（旧宿主仍 `128..255`）；原生图集槽 `0..127` 与 WPN9 `register_icon(u8)`/`Weapon.icon: u8` 不变。外部 guest 模块的 u16 注册走独立单函数端点 `mhgu_register_icon_v2`（magic `ICN2`，`register(slot: u16, path)`；不是 WPN10）。
 
 **声明 ABI 范围**：`mod.ini` 的 `native_abi_min`/`native_abi_max`（或导出 `rmod_abi_min/max`，导出优先）；未声明仍是 `v17→v13`，**永远看不到 v18**；`17..18`/`13..18` 取最高共同版本；`18..18` 在旧宿主无交集并明确报错；已注册宿主状态后失败不换 ABI 重试。v17 模组不改代码/不重编。
 

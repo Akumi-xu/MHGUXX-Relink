@@ -73,13 +73,16 @@ RM_NATIVE_EXPORT int rmod_init(const RmHostApi *api) {
         ok = ok && g2 > 0 && at2c > 0 && atid == 0xffffffffu && !strcmp(owner4, "native-content") &&
              strstr(json4, "native:max") != NULL;
         if (!ok) why = "u28a-get-custom";
-        // Guest-bound kinds still reject >0xffff over the native write path (and 256+ for icon_slot).
+        // Guest-bound kinds still reject >0xffff over the native write path. U29: icon_slot is u16 128..65535
+        // (capability 0x0004 = 1/1), so 0xffff is a valid slot claim and only 0x10000 is out of range.
         RmNativeContentClaimV1 gb = {sizeof gb, 1, "weapon_piece", 0x10000u, NULL, &u2id};
         ok = ok && claim(api, &gb) != 0 && setmeta(api, "weapon_piece", 0x10000u, "{}") != 0;
         ok = ok && q->meta_get("weapon_piece", 0x10000u, owner4, sizeof owner4, json4, sizeof json4) == 0;
         gb.kind = "style_id";
         ok = ok && claim(api, &gb) != 0 && setmeta(api, "style_id", 0x10000u, "{}") != 0;
-        gb.kind = "icon_slot"; gb.id = 256u;
+        gb.kind = "icon_slot"; gb.id = 0xffffu;
+        ok = ok && claim(api, &gb) == 0;
+        gb.kind = "icon_slot"; gb.id = 0x10000u;
         ok = ok && claim(api, &gb) != 0;
         gb.kind = "model_id"; gb.id = 0x10000u;
         ok = ok && claim(api, &gb) != 0;

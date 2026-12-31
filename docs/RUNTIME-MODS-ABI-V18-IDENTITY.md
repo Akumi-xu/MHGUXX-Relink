@@ -137,9 +137,9 @@
 | `model_id` | 0..65535 | `Option<u16>`；不进存档/网络 | **不需格式 v2**（65,536 槽） | — |
 | `weapon_piece` | 0x100..0xffff | guest `EquipmentId(u16)` / `FIRST_CUSTOM=256`（`bindings/src/weapon/mod.rs:81-87`）、wide 256..=65535（`equipment/wide/view.rs:173`）；存档 `OwnedWeapon.equipment/upgrade: u16`（`save/mod.rs:19-20`）、GuildCard/装备箱；WID2 `p+10` u16；`mAttr` bits 1..16 | **U28b 格式 v2** | 新 `mAttr` 编码/`WID3` + 存档新版本 + 双端同版本 + 握手门禁 |
 | `style_id` | 10..65535 | guest `styles[].id: u16`；存档 `WeaponStyle.selected: Option<u16>`、arts/custom_arts/custom_sp/sp 键 u16（`save/styles.rs:19-31`）；`mAttr` TAG bits 4..19 u16（`weapon/profile.rs:17-18,55`） | **U28b 格式 v2** | 新 `mAttr`/`WID3` + 存档新版本 + 双端同版本 + 握手门禁 |
-| `icon_slot` | 128..255（128 槽） | `FIRST_PRIVATE: u8=128`（`weapon/icon.rs:9`）、`ICONS: BTreeMap<u8,_>`（`:14`）；`register_icon(u8)`（`bindings/src/weapon/registry.rs:39`）；`Weapon.icon: u8`（`bindings/src/weapon/mod.rs:73`）；不进存档/网络 | **U29 独立** | 全链 u16（16+ 代码面 + `mhgu.lua` 7 处 128..255 校验）+ 新导出 `mhgu_register_icon_v2`（维护者倾向）或 `WPN10`；WPN9 旧布局冻结 |
+| `icon_slot` | 128..65535（65,408 槽；U29 起；旧宿主仍 128..255） | `FIRST_PRIVATE: u16=128`、`ICONS: BTreeMap<u16,_>`（`weapon/icon.rs`）；`Presentation.icon`/`Entry.icon` u16；`icons[].slot`/`weapon_type.icon`/native `icon_slot` u16；WPN9 `register_icon(u8)` 与 `Weapon.icon: u8` 保留（旧路径 128..255）；独立端点 `mhgu_register_icon_v2`（u16）；不进存档/网络 | **U29 已实现（2026-12-31，仅离线验证）** | 已全链 u16（host `content_kind` + `0x0004=1/1` + Lua `mhgu.lua` 按能力门控 + GU 注册/绘制/展示）；不新增 WPN10；无 ABI/导出/格式变化 |
 
-**U28a vs U28b**：U28a（8 个 catalog-only 的 host 侧 u32）**已实现（PR #90；仅离线验证）**，不需要格式 v2/握手；U28b 只对 `weapon_piece`/`style_id` 有实际必要，等具体 >0xffff 案例再立项（**未实现**）。**能力信号**：`0x0006 content32.catalog` = `supported=1/version=1/flags=0`；`0x0003 content32` 继续 0/0 留给 U28b/格式 v2；`0x0004 icon16` 0/0；`0x0005 render.effects` 动态。
+**U28a vs U28b**：U28a（8 个 catalog-only 的 host 侧 u32）**已实现（PR #90；仅离线验证）**，不需要格式 v2/握手；U28b 只对 `weapon_piece`/`style_id` 有实际必要，等具体 >0xffff 案例再立项（**未实现**）。**能力信号**：`0x0006 content32.catalog` = `supported=1/version=1/flags=0`；`0x0003 content32` 继续 0/0 留给 U28b/格式 v2；`0x0004 icon16` = `1/1/0`（U29 起）；`0x0005 render.effects` 动态。
 
 ### 3.2 WID2 / `mAttr` / 存档：为什么 >0xffff 是格式 v2
 
@@ -150,7 +150,7 @@
 
 ### 3.3 U29 与 map 72 槽
 
-- U29（icon >255）只在定义 JSON 与注册期，不落存档/网络；保留旧 `register_icon(u8)`/WPN9 布局，新增 u16 路径（`mhgu_register_icon_v2` 或 `WPN10`，U29 设计定）；`icon16` 占位 `0x0004` 保持 0/0 直到 U29。图标差异在握手中属可选/表现类（DEGRADE），不 BLOCK。
+- **U29 已实现（2026-12-31，仅离线验证）**：u16 图标槽 128..65535 只在定义 JSON 与注册期，**不落存档/网络**；保留旧 `register_icon(u8)`/WPN9 布局（`Weapon.icon` 仍 u8，`WeaponRegistryV9` 字节布局不变）。新增 u16 路径：host `content_kind("icon_slot")` → 128..65535 且 `0x0004 icon16` = 1/1/0；Lua `mhgu.lua` 按 `rm.capability(0x0004) >= 1` 决定上限（旧宿主仍 128..255）；GU Rust `icons[].slot`/`styles[].weapon_type.icon`/native `icon_slot`/`ICONS`/`draw`/`room_icon`/`member_weapon`/`equipment`/trade/guild/manual 展示全 u16（`Entry.icon`/`Presentation.icon` u16）；外部 guest 模块用独立单函数端点 **`mhgu_register_icon_v2`**（magic `ICN2`，`register(slot: u16, path)`；不新增 WPN10）。图标差异在握手中仍属可选/表现类（DEGRADE），不 BLOCK（握手 `icon_min` u8 未改）。
 - `map` 72 槽是 guest `MapId(u8)` 上限，与 catalog ID 无关；另开 issue、不并入 V18；握手把地图提供者作为依赖项（logical key/ID/内容摘要）核对。
 
 ## 4. 机器可读诊断报告（B1.2 报告 + B1.2b `identity`，schema 2）
@@ -159,7 +159,7 @@
 
 | 字段 | 内容 | 状态（2026-12-31） |
 | --- | --- | --- |
-| `host` | `api`（1）、`native_abi`（18）、`abi_min/max`（13/18）、`platform`、`game`（1.4.0）、`effects`（导出 `rm_native_effects_v1` 可用）、`capabilities[]`（0x0001..0x0006 同源查询；`0x0006` 现为 1/1/0，`0x0003`/`0x0004` 0/0） | **B1.2 已实现** |
+| `host` | `api`（1）、`native_abi`（18）、`abi_min/max`（13/18）、`platform`、`game`（1.4.0）、`effects`（导出 `rm_native_effects_v1` 可用）、`capabilities[]`（0x0001..0x0006 同源查询；`0x0004` icon16 与 `0x0006` 现为 1/1/0，`0x0003` 仍 0/0） | **B1.2 已实现** |
 | `modules[]` 扩展 | `declared_abi {min,max}`、`actual_abi`、`capabilities {required,optional,missing}`、`registration {batch,accepted,rejected,rc}`、`reason`（安全码）、`identity {claims}` | **B1.2 已实现**。未实现：`dependencies`、`error`、`registration.result.rolled_back`、`identity.mapped` |
 | `hook_order` | 活动 `hook`/`insn`/`patch` 按 `seq` 排序 | **B1.2 已实现** |
 | `identity` | `mapping_version`、`digest`、`implemented`、`entries`（映射 entries + 未被映射覆盖的活动 unkeyed claims）、`conflicts`（numeric + identity）、`unresolved: []` | **B1.2b 已实现**（见下） |
@@ -237,7 +237,7 @@ Schema 2 示例（节选，当前已实现输出；示意包含映射 entry、un
 | 停用 → 重启用 / 停用期间他模组申请同号 | 停用/禁用期间预留仍生效（任意 status）；显式抢占报 reserved 冲突（数字）；自动分配跳过；重启用后同 owner 可显式 claim 并绑定；报告有效状态显示 `disabled`（已知禁用）或 `orphan`；不自动改文件 | **B1.2b 无头覆盖**（G：disabled-mod、ghost-mod、stored disabled/orphan 预留与报告；F：reserved/auto skip）；F1 停用/重启用流程与工具未实现（B1.2b 无 F1 入口） |
 | 卸载 → 孤儿 → 引用/清理 | 条目保留并继续预留；owner 未加载的存 `active` entry 报告为 `orphan`；无自动清理；`unresolved` 恒 `[]`；清理工具/引用解析未实现 | **B1.2b 无头覆盖**（F1/F2/G 的 orphan 状态与预留）；**未实现**：孤儿清理、引用检查、`unresolved` 语义（B2） |
 | 迁移/回滚（mapping + 存档） | 映射保存失败时原子回滚（旧文件保留、内存/版本恢复）；跨版本备份/迁移/存档回滚未实现 | **B1.2b 无头覆盖**（J1 创建失败、J2 更新失败回滚）；迁移/备份/回滚工具与 B2 存档未实现 |
-| 宽度边界（0x10000、0xffff 哨兵、>0xffff catalog-only、guest 类 >0xffff） | U28a 已实现：catalog-only 8 类可接收 `0x10000..0xffffffff` 且不截断（`0xffff` 仍是合法显式/旧号）；guest 类仍拒绝 >0xffff / icon >255；映射 entry 的 id/legacy 也按 kind 范围严格校验 | U28a 已由 Linux 无头验证；B1.2b 映射加载范围校验；U28b 待办 |
+| 宽度边界（0x10000、0xffff 哨兵、>0xffff catalog-only、guest 类 >0xffff） | U28a 已实现：catalog-only 8 类可接收 `0x10000..0xffffffff` 且不截断（`0xffff` 仍是合法显式/旧号）；guest 类仍拒绝 >0xffff（`icon_slot` 自 U29 起为 u16 128..65535，>0xffff 仍拒绝）；映射 entry 的 id/legacy 也按 kind 范围严格校验 | U28a 已由 Linux 无头验证；B1.2b 映射加载范围校验；U29 已由 Linux 无头验证（`icon_slot` 256/0xffff 合法、0x10000 拒绝）；U28b 待办 |
 | 映射文件损坏/摘要不符/重复/越界/非法别名/越界 kind 等 | 映射 unavailable（文件不改写、日志 `[rm] identity: ...`）；unkeyed claim/meta 照常；keyed meta 失败 `identity: mapping unavailable: ...`；报告 `implemented:false`/`mapping_version:0`/`digest:""`/entries 仅 unkeyed/numeric 冲突 | **B1.2b 无头覆盖**（I1 损坏 JSON、I2 digest 不符、I3 重复 (kind,id)、I4 重复 key；非法声明 E）；其它校验项代码覆盖，未逐项单测 |
 | 同号异物/单端缺地图/仅表现不同/旧端混房 | 握手给出 BLOCK/DEGRADE/OK；旧端不收到 v2 | **未实现**（B4-min 核心离线判定、Slice 1 HELLO 传输/开关/报告、Slice 2a `online` 依赖/answer-derived 纯模块已实现；门禁/UX 与 T14 待做；[握手门禁](RUNTIME-MODS-ABI-V18-HANDSHAKE.md) §4.4） |
 | 混合实机（三种眠鸟地图 78、司银龙两形态、太刀/盾斧/双刀/斩斧、RP5 Android ARM64） | 队列/柜台/出发/结算/回城/清理与内容归属正确 | 未实机（Akumi-xu；B2/B4 实机） |
@@ -263,7 +263,7 @@ Schema 2 示例（节选，当前已实现输出；示意包含映射 entry、un
 5. **存档引用形式**：未定：只靠“存档 + mapping 成对备份”还是侧档/存档同时写逻辑键；B2 新内容存档版本号（提案 v4）与备份命名（避免覆盖 `.v2.bak`）；`PARAMETERS_VERSION=3` 组合规则。B1.2b 未触碰存档。
 6. **U28a 能力信号（已定/已实现）**：`0x0006 content32.catalog` = 1/1/0；`0x0003` 保留 U28b；`rmod_check` 已把 `0x0006` 记为 v1；`rmod_check` 仍不静态校验 `content_id` 数值范围，也不静态校验 `logical_key`（运行时校验）。
 7. **U28b 触发与设计**：未定/延后；`WID3`、`mAttr` 新编码、`style_id`/`weapon_piece` 同步、存档迁移/回滚与旧端拒写策略待 B2 设计。
-8. **U29**：未定；`mhgu_register_icon_v2` vs `WPN10`；`icon16` 能力何时置 1。
+8. **U29（已定/已实现，2026-12-31）**：独立单函数端点 `mhgu_register_icon_v2`（不新增 WPN10）；`0x0004 icon16` 自本次交付起为 1/1/0；WPN9 与旧 `register_icon(u8)` 不变。
 9. **报告**：已定并实现：`identity` 逻辑键/映射版本/digest/content_hash/status/conflicts、顶层 identity 行与预留冲突行；`identity.mapped`（模块级映射摘要）仍未实现；`unresolved` 恒 `[]`；F1 是否直接展示身份/映射未做；`handshake` 已由 Slice 1 输出 HELLO/peer 映射快照（未初始化/关闭后 `null`），Slice 2b/2c 追加 `last_gate` 聚合摘要；`formats` 的 save/icon/迁移摘要仍待 B2；本地 `mapping` 摘要、逐项 `missing[]/conflicts[]` 与 peer IP 脱敏仍待后续。
 10. **旧内容/旧档**：未定：未提供 key 的已发布内容如何补 key 而不改号（B1.2b 不自动派生 key）；`legacy_ids` 手工/工具预置；已存在 `.v2.bak` 的迁移链；多人共享存档/多机映射不同步的恢复流程（无跨端合并）。
 
