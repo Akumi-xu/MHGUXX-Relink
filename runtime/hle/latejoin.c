@@ -679,6 +679,11 @@ static void left(uint32_t i) {  // that player is out of the quest: out of every
     }
     g_own_places &= ~(0x00010100u << i);
     g_late &= ~(1u << i);
+    g_xth_hosts &= ~(1u << i);
+    if (!g_xth_hosts) {
+        g_xth_host_quest = 0;
+        g_xth_host_started = 0;
+    }
 }
 
 // Signed up for a quest that has departed and is open (not at the gate yet): its start was sent again for somebody else.
