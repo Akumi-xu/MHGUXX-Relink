@@ -38,7 +38,7 @@ typedef struct RmUiRow {
     int enabled, cold, menu, header, action;
     int nchoices, selected;
     char choices[8][96];
-    double fmin, fmax, fstep;  // RM_UI_FLOAT bounds/step
+    double fmin, fmax, fstep, fdefault;  // RM_UI_FLOAT bounds, step and registered default
 } RmUiRow;
 
 typedef void (*RmUiEmit)(void *ctx, const RmUiRow *row);

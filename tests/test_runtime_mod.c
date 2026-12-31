@@ -4726,6 +4726,7 @@ static void test_setting_types(void) {
            fl ? fl->fmin : 0, fl ? fl->fmax : 0, fl ? fl->fstep : 0, ac ? ac->title : "?", ac ? ac->kind : 0, ac ? ac->action : 0);
     CHECK(tx && tx->kind == RM_UI_TEXT && !strcmp(tx->value, "Hunter"));
     CHECK(fl && fl->kind == RM_UI_FLOAT && !strcmp(fl->value, "1.50") && fl->fmin == 0 && fl->fmax == 10 && fl->fstep == 0.5);
+    CHECK(fl && fl->fdefault == 1.5);
     CHECK(ac && ac->kind == RM_UI_ACTION && ac->action && !strcmp(ac->title, "Ping"));
     CHECK(!strcmp(rm_ui_get_text("rm.types.label"), "Hunter"));
     CHECK(rm_ui_get_float("rm.types.rate") == 1.5);
