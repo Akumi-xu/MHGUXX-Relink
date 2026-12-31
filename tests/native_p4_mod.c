@@ -306,7 +306,8 @@ static void on_frame(const RmHostApi *api, void *user, const char *name, double 
 }
 
 RM_NATIVE_EXPORT int rmod_init(const RmHostApi *api) {
-    if (!api || api->size < sizeof(RmHostApi) || api->version != RM_NATIVE_API_VERSION) return 1;
+    // Undeclared ABI -> v17 view (992); accept v18 (1016) too: this fixture only uses v17-prefix fields.
+    if (!api || (api->version != 17 && api->version != 18) || api->size < RM_NATIVE_ABI_V17_SIZE) return 1;
     const RmNativeCallFrameV1 *(*get_cf)(void) = (const RmNativeCallFrameV1 *(*)(void))RESOLVE(RM_NATIVE_CALL_FRAME_V1_NAME);
     g_cf = get_cf ? get_cf() : NULL;
     if (!g_cf || g_cf->abi != RM_CALL_FRAME_API_VERSION || g_cf->size != sizeof *g_cf) return 66;

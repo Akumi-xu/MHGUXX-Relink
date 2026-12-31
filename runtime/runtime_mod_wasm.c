@@ -248,6 +248,42 @@ static void n_mod_loaded(wasm_exec_env_t env, uint64_t *args) {
     free(id);
     native_raw_set_return(rc);
 }
+// v18 query imports: capabilities, lifecycle stage, readiness/state. Unknown/invalid ids answer 0.
+static void n_capability_version(wasm_exec_env_t env, uint64_t *args) {
+    (void)env; native_raw_return_type(uint32_t, args);
+    native_raw_get_arg(uint32_t, cap, args);
+    uint32_t supported = 0, version = 0, flags = 0;
+    rm_host_capability_query(cap, &supported, &version, &flags);
+    native_raw_set_return(supported ? version : 0);
+}
+static void n_capability_flags(wasm_exec_env_t env, uint64_t *args) {
+    (void)env; native_raw_return_type(uint32_t, args);
+    native_raw_get_arg(uint32_t, cap, args);
+    uint32_t supported = 0, version = 0, flags = 0;
+    rm_host_capability_query(cap, &supported, &version, &flags);
+    native_raw_set_return(supported ? flags : 0);
+}
+static void n_stage(wasm_exec_env_t env, uint64_t *args) {
+    (void)env; native_raw_return_type(uint32_t, args);
+    native_raw_set_return((uint32_t)rm_host_stage());
+}
+static void n_mod_ready(wasm_exec_env_t env, uint64_t *args) {
+    (void)env; native_raw_return_type(uint32_t, args);
+    native_raw_get_arg(uint32_t, ip, args); native_raw_get_arg(uint32_t, il, args);
+    char *id = wasm_str(g_wasm, ip, il);
+    uint32_t rc = id && rm_host_mod_ready(id) ? 1 : 0;
+    free(id);
+    native_raw_set_return(rc);
+}
+static void n_mod_state(wasm_exec_env_t env, uint64_t *args) {
+    (void)env; native_raw_return_type(uint32_t, args);
+    native_raw_get_arg(uint32_t, ip, args); native_raw_get_arg(uint32_t, il, args);
+    char *id = wasm_str(g_wasm, ip, il);
+    int state = RM_MOD_STATE_ABSENT, stage = 0;
+    if (id && rm_host_mod_state(id, &state, &stage, NULL, 0) != 0) state = RM_MOD_STATE_ABSENT;
+    free(id);
+    native_raw_set_return((uint32_t)state);
+}
 static void n_point_addr(wasm_exec_env_t env, uint64_t *args) {
     (void)env; native_raw_return_type(uint32_t, args);
     native_raw_get_arg(uint32_t, np, args); native_raw_get_arg(uint32_t, nl, args);
@@ -2358,6 +2394,11 @@ static NativeSymbol g_rm_natives[] = {
     {"rm_game_base", (void *)n_game_base, NULL, NULL},
     {"rm_mod_version", (void *)n_mod_version, NULL, NULL},
     {"rm_mod_loaded", (void *)n_mod_loaded, NULL, NULL},
+    {"rm_capability_version", (void *)n_capability_version, "(i)i", NULL},
+    {"rm_capability_flags", (void *)n_capability_flags, "(i)i", NULL},
+    {"rm_stage", (void *)n_stage, "()i", NULL},
+    {"rm_mod_ready", (void *)n_mod_ready, "(ii)i", NULL},
+    {"rm_mod_state", (void *)n_mod_state, "(ii)i", NULL},
     {"rm_point_addr", (void *)n_point_addr, NULL, NULL},
 };
 

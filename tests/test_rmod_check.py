@@ -151,6 +151,118 @@ class RmodCheckTest(unittest.TestCase):
         errors, warnings = self.errors(self.make(lua=GOOD_LUA + "local s, e = rm.net_ldn_status()\n"))
         self.assertEqual((errors, warnings), ([], []))
 
+    def test_lifecycle_capability_api(self):
+        lua = GOOD_LUA + """
+local v = rm.capability(0x0001)
+local f = rm.capability_flags(0x0005)
+local st = rm.stage()
+local ready = rm.mod_ready('dep-lib')
+local ms = rm.mod_state('dep-lib')
+local h, err = rm.on_stage('ready', function() rm.log('info', 'ready') end)
+if h then rm.stage_hook_remove(h) end
+local hs = rm.on_stage('setup', function() end)
+local hd = rm.on_stage('shutdown', function() end)
+"""
+        errors, warnings = self.errors(self.make(lua=lua))
+        self.assertEqual((errors, warnings), ([], []))
+
+    def test_capability_ids_match_header(self):
+        header = (ROOT / "runtime/mod_capabilities.h").read_text(encoding="utf-8")
+        ids = {int(value, 16): name.lower().replace("_", ".")
+               for name, value in re.findall(r"RM_CAP_([A-Z0-9_]+)_V1\s+(0x[0-9a-fA-F]+)u?", header)}
+        self.assertEqual(ids, {cid: info[0] for cid, info in rc.CAPABILITIES.items()})
+        self.assertEqual(int(re.search(r"RM_CAP_FLAG_EXPERIMENTAL\s+(0x[0-9a-fA-F]+)u?", header).group(1), 16), 1)
+
+    def test_capability_token_parser(self):
+        # Matches the C loader's strtoul(token, &end, 0): hex, leading-zero octal, decimal; @min_version decimal.
+        self.assertEqual(rc.parse_capability_token("0x0005@1"), (5, 1, None))
+        self.assertEqual(rc.parse_capability_token("5"), (5, 1, None))
+        self.assertEqual(rc.parse_capability_token("0X0002"), (2, 1, None))
+        self.assertEqual(rc.parse_capability_token("010"), (8, 1, None))
+        self.assertEqual(rc.parse_capability_token("0x0005@4294967295"), (5, 0xFFFFFFFF, None))
+        for tok, needle in (("0x0005@", "bad capability version in '0x0005@'"),
+                            ("0x0005@0", "bad capability version in '0x0005@0'"),
+                            ("0x0005@1@2", "bad capability version in '0x0005@1@2'"),
+                            ("0x0005@x", "bad capability version in '0x0005@x'"),
+                            ("0", "bad capability id '0'"),
+                            ("0x0", "bad capability id '0x0'"),
+                            ("08", "bad capability id '08'"),
+                            ("0x100000000", "bad capability id '0x100000000'"),
+                            ("notacap", "bad capability id 'notacap'"),
+                            ("0x0001x", "bad capability token '0x0001x'"),
+                            ("123abc", "bad capability token '123abc'")):
+            cid, minver, why = rc.parse_capability_token(tok)
+            self.assertEqual((cid, minver), (0, 0), tok)
+            self.assertIn(needle, why or "", tok)
+
+    def test_capability_requirements_valid(self):
+        cases = [
+            {"requires_capabilities": "0x0001, 0x0005@1"},
+            {"requires_capabilities": "0x0001 0x0002", "optional_capabilities": "0x0005"},
+            {"requires_capabilities": "1, 2", "optional_capabilities": "5@1"},
+            {"requires_capabilities": "0x0001,0x0002\t0x0005@1"},
+            {"optional_capabilities": "0x0001, 0x0005@1"},
+            {"requires_capabilities": "0x0001, "},
+        ]
+        for i, fields in enumerate(cases):
+            e, w = self.errors(self.make(mod=f"cap{i}", fields=fields))
+            self.assertEqual((e, w), ([], []), fields)
+
+    def test_capability_requirements_errors(self):
+        cases = [
+            ("", "requires_capabilities is empty"),
+            ("0x0001, 0x0001", "duplicate capability id 0x0001"),
+            ("5, 0x0005", "duplicate capability id 0x0005"),
+            ("notacap", "bad capability id 'notacap'"),
+            ("0x0001x", "bad capability token '0x0001x'"),
+            ("0x0001@0", "bad capability version in '0x0001@0'"),
+            ("0x0001@1@2", "bad capability version in '0x0001@1@2'"),
+            ("0", "bad capability id '0'"),
+            ("08", "bad capability id '08'"),
+            (", ".join(f"0x{i:04x}" for i in range(1, 18)), "too many [mod] requires_capabilities entries (17; max 16)"),
+        ]
+        for i, (value, needle) in enumerate(cases):
+            e, _w = self.errors(self.make(mod=f"badcap{i}", fields={"requires_capabilities": value}))
+            self.assertTrue(any(needle in x for x in e), f"{value!r}: {e}")
+        e, _w = self.errors(self.make(mod="badcapopt", fields={"optional_capabilities": "0x0001, 0x0001"}))
+        self.assertTrue(any("optional_capabilities has duplicate capability id 0x0001" in x for x in e), e)
+        e, _w = self.errors(self.make(mod="badcapemptyopt", fields={"optional_capabilities": ""}))
+        self.assertTrue(any("optional_capabilities is empty" in x for x in e), e)
+
+    def test_capability_requirements_warnings(self):
+        # Unknown capability IDs warn only (the runtime fails required or logs optional ones; a newer host may provide them).
+        for fields, needle in (
+            ({"requires_capabilities": "0x0099"}, "requires_capabilities references unknown capability id 0x0099"),
+            ({"optional_capabilities": "0x0099"}, "optional_capabilities references unknown capability id 0x0099"),
+            ({"requires_capabilities": "0x0003"},
+             "requires_capabilities needs reserved capability 0x0003 (content32) @1, this host provides v0"),
+            ({"optional_capabilities": "0x0004"},
+             "optional_capabilities needs reserved capability 0x0004 (icon16) @1, this host provides v0"),
+            # 0x0006 content32.catalog is reserved/proposed for U28a: not advertised in B1.1 (0/0), warning not unknown.
+            ({"optional_capabilities": "0x0006"},
+             "optional_capabilities needs reserved capability 0x0006 (content32.catalog) @1, this host provides v0"),
+            ({"optional_capabilities": "0x0006@1"},
+             "optional_capabilities needs reserved capability 0x0006 (content32.catalog) @1, this host provides v0"),
+            ({"optional_capabilities": "0x0006@2"},
+             "optional_capabilities needs reserved capability 0x0006 (content32.catalog) @2, this host provides v0"),
+            ({"requires_capabilities": "0x0001@2"},
+             "requires_capabilities needs capability 0x0001 (lifecycle) @2, this host provides v1"),
+            ({"optional_capabilities": "0x0005@2"},
+             "optional_capabilities needs capability 0x0005 (render.effects) @2, this host provides v1"),
+            ({"requires_capabilities": "0x0001", "optional_capabilities": "0x0001"},
+             "capability 0x0001 is listed in both requires_capabilities and optional_capabilities"),
+        ):
+            e, w = self.errors(self.make(mod="warncap", fields=fields))
+            self.assertEqual(e, [], fields)
+            self.assertTrue(any(needle in x for x in w), f"{fields}: {w}")
+        # 0x0006 must be a known (reserved) ID, never reported as unknown.
+        _e, w = self.errors(self.make(mod="warncap6", fields={"optional_capabilities": "0x0006"}))
+        self.assertFalse(any("unknown capability" in x for x in w), w)
+
+    def test_unknown_mod_keys_still_ignored(self):
+        e, w = self.errors(self.make(fields={"some_future_key": "whatever"}))
+        self.assertEqual((e, w), ([], []))
+
     def test_monster_action_api(self):
         lua = GOOD_LUA + """
 local w = rm.monster_world_v1()

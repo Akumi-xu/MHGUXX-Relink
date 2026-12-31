@@ -37,13 +37,16 @@
 | [RUNTIME-MODS-ROADMAP.md](RUNTIME-MODS-ROADMAP.md) | **当前路线图**：未完成项（按 `未实现`/`已实现未实机`/`已实机待外部平台` 分档）、剩余里程碑与已落地速查（状态以 STATUS 为准）；旧 P2/P5 计划正文已归档到 [`archive/RUNTIME-MODS-ROADMAP-HISTORY.md`](archive/RUNTIME-MODS-ROADMAP-HISTORY.md) |
 | [RUNTIME-MODS-STATUS.md](RUNTIME-MODS-STATUS.md) | **当前状态快照 + P2 逐轮记录**（含测试/证据/限制）；P1–P4 历史记录在 [`archive/RUNTIME-MODS-STATUS-HISTORY.md`](archive/RUNTIME-MODS-STATUS-HISTORY.md) |
 | [RUNTIME-MODS-MONSTERS.md](RUNTIME-MODS-MONSTERS.md) | **大型怪物控制器**：动作图、三端回调、异常规则、采集和站立平台、独立音效与场景特效 |
-| [RUNTIME-MODS-NATIVE-ABI-POLICY.md](RUNTIME-MODS-NATIVE-ABI-POLICY.md) | **Native ABI 政策**：v17 冻结、v13 兼容视图、协商/回退安全、独立导出、各版本新增能力、外部 Forge/原生模组共存边界 |
+| [RUNTIME-MODS-NATIVE-ABI-POLICY.md](RUNTIME-MODS-NATIVE-ABI-POLICY.md) | **Native ABI 政策**：v17 冻结、v13 兼容视图、v18 表（1016 B/能力/生命周期/环境/就绪）与协商矩阵、独立导出、外部 Forge/原生模组共存边界 |
+| [RUNTIME-MODS-ABI-V18-RFC.md](RUNTIME-MODS-ABI-V18-RFC.md) | **V18 RFC（已接受，方案 B 分阶段）**：issue #85 决策记录、B1–B4/B4-min 范围、v18 契约、身份/握手摘要、兼容红线、验证矩阵/owner、时间线、开放问题 |
+| [RUNTIME-MODS-ABI-V18-IDENTITY.md](RUNTIME-MODS-ABI-V18-IDENTITY.md) | **V18 身份规则（B1 设计，B1.2 实现）**：逻辑键/owner/`mapping_version`、两类冲突、宽度分级与 U28/U29 边界、`compatibility.json` schema 2 诊断提案 |
+| [RUNTIME-MODS-ABI-V18-HANDSHAKE.md](RUNTIME-MODS-ABI-V18-HANDSHAKE.md) | **V18 B4-min 握手门禁（设计，未实现）**：B2 新格式前置、按任务实际依赖 `OK/DEGRADE/BLOCK`、LDN/vsock UDP 报文提案、T1–T16 测试矩阵 |
 | [RUNTIME-MODS-ARCHITECTURE.md](RUNTIME-MODS-ARCHITECTURE.md) | **分层架构与跨 MOD 冲突**：底层 Hook/宿主框架（L0，游戏无关/ABI 冻结）vs MHGU 玩法框架（L1，mhgu.*/地址/内容/结算）职责、Phase 2 抽取清单与守卫；§6（run218）多 MOD 共存：所有权矩阵、排序/冲突处理、诊断参考与作者检查清单 |
 | [evidence/README.md](evidence/README.md) | 实机证据索引（`evidence/registry/`、`evidence/m4-3/`、`evidence/p2/`，截图/日志/报告） |
 | [`sdk/runtime-mod/examples/`](../sdk/runtime-mod/examples/) | 可运行示例：`regdemo`（武器+风格+图标+commands+gauge+setting）、`p2-panel`（自定义风格列表/获取目录页面）、`mod-weapon`、`model-shift`、`hud-panel`、`wasm-hello`、`wasm-rust`、`f1-page` 等 |
 
 **权威顺序**：行为/API/规范以 `RUNTIME-MODS-API.md` 与 `RUNTIME-MODS-GUIDE.md` 为准；Native ABI/导出以
-`RUNTIME-MODS-NATIVE-ABI-POLICY.md` 为准；测试数字与实机证据以 `RUNTIME-MODS-STATUS.md` 顶部快照、`evidence/README.md` 与 CI 为准；
+`RUNTIME-MODS-NATIVE-ABI-POLICY.md` 与 `RUNTIME-MODS-ABI-V18-RFC.md` 为准；测试数字与实机证据以 `RUNTIME-MODS-STATUS.md` 顶部快照、`evidence/README.md` 与 CI 为准；
 `archive/` 下的旧版本文档（原 REGISTRY/TUTORIAL/MOD-SPEC/AUTHORING/REVIEW/SHARED-STATE/NATIVE-RESOURCES/SAVE-OBTAINABLE/
 WEAPON-TABLES/WEAPON-ICONS/MODEL-HOOKS/M4-M5-REAL-PLAN/RUNTIME-MODS-ROADMAP.md/P5-ROADMAP）只作历史参考。
 
@@ -71,6 +74,8 @@ SAVE-OBTAINABLE/WEAPON-TABLES/WEAPON-ICONS/MODEL-HOOKS/M4-M5-REAL-PLAN/RUNTIME-M
 归档文件保留历史内容与当时数字，不再维护。
 
 ## 6. 当前快照（2026-12-30，详见 `RUNTIME-MODS-STATUS.md`）
+
+> **2026-12-31 V18 B1.1（`feat/abi-v18`，待合入，不改变下面 master 快照的时点）**：Native ABI v18（`RmHostApi` 1016 B = v17 992 B + 3 指针）、能力查询、生命周期阶段/就绪、环境查询、manifest 能力协商、三端查询；导出 67→69；新增 `RUNTIME-MODS-ABI-V18-RFC.md`/`IDENTITY`/`HANDSHAKE` 与 `evidence/2026-12-31-abi-v18-b1.md`；仅 Linux 无头/CI 验证，真实游戏/Windows/Android/特效 owner 未实机；状态/计数以 [`RUNTIME-MODS-STATUS.md`](RUNTIME-MODS-STATUS.md) 顶部 V18 节与证据为准。
 
 - **当前 master 测试/CI（`master = 2284d82b`，2026-12-31 03:40 校对；`1.0-preview` 已发布，其后合并 PR #68–#84 + 上游同步（13 提交 + Android/late-join + 最新 4 提交）+ 加载器依赖分级/诊断 + guest-call-raw + 内容注册扩容 + 自定义村庄/兼容性报告 + 联邦 v3.5 + 可选 Effekseer 渲染（默认关闭）+ 其 CI/SDK pin 后续 + xianjue-fx 示例 + PR #83/#84 怪物攻击追踪/精准翻滚帮助头示例，尚未发布下一版；Forge 上限保留 fork **1024/1022/4096**）**：`make ci` = native-abi v17（992B）+ `test-layering` + `test-license-bundle` + `test-docs-links`（**110 文件 0 断链**）+ SDK/rmod_check（**rmod_check 35 / rmod_list 18 / rmod_pack 7 / rmod_new 4 / rmod_audit 3**；15 示例 0/0，默认列表不变；examples 顶层 22 / 递归 23 个 `mod.ini`）+ `hit-settle-csv` 12 + audio-pack **57 checks** + `test-effects`（C++ 状态机 + `tests/test_effects_sdk.py` 31 tests；已纳入 `make ci`/CI workflows）+ `test-xianjue-fx`（PR #82 core/Relink C 测试；已纳入 `make ci`/Linux CI）+ `test-sdk-helpers`（PR #83/#84 假宿主 C 测试 + 示例 `.so` 编译；已纳入 `make ci`/Linux CI）+ `test-runtime-mod` 双后端（LuaJIT + Lua54，**2650 checks**）+ `test-runtime-pcm` + `test-mod-shaders` + `test-touch-buttons` + `test-settings-locale`（2+6）；宿主导出 **67**（含 town query/request；`EFFEKSEER=1` Windows 启用构建另加 17 个实验入口）；`test-gu-content` 通过（466 hooks / 439 originals、478/451；含 towns/motion_banks/style；PR #82 后未重跑，未改 GU）；`make leak-runtime-mod` 上次正常 **2538/0** / skip-WASM **2120/0**（valgrind 0/0；PR #78 前；#78 后未重跑 leak）；`test-actions` 2,983,536 checks/0；`test-settings-panel`/`test-touch`(7011)/`test-midjoin`(75)/`test-cheats` 等通过；`sdk/runtime-mod/examples/xianjue-fx`（PR #82，原生怪物贴身特效/斩龙示例；源码仅 MulanPSL-2.0；Linux clang core/relink 测试通过；Windows 构建/实机为作者验证；模板源目录非 drop-in）见 `evidence/2026-12-31-pr82-xianjue-fx.md`；PR #83/#84 只读 C11 帮助头（`monster_attack.h`/`precise_roll.h`）与示例见 `evidence/2026-12-31-pr83-pr84-monster-helpers.md`（`make test-sdk-helpers` 已接入 `make ci`/Linux CI；examples 顶层 22 / 递归 23 个 `mod.ini`）；详见 `evidence/2026-12-30-post-merge-verify.md`、`evidence/2026-12-30-pr81-effekseer-merge.md`、`evidence/2026-12-30-effects-ci-sdk-pin.md`。
 - **宿主 API**：`rm.*`（钩子/事件/客机调用/guest 内存/补丁/UI 面板/HUD/整页/输入/键位/网络/ROMFS/存档/数据/共享状态/内容/实例/音频/setting）；

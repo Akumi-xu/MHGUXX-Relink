@@ -7029,6 +7029,304 @@ static const char *n_last_error(const RmHostApi *api) {
     return rm_host_last_error();
 }
 
+
+// ----------------------------------------------------------------------------- v18 capabilities / lifecycle / readiness
+
+// Stage hooks are one-shot callbacks bound to an owner mod. Native hooks use RmLifecycleFn; Lua hooks keep a
+// registry reference and are invoked/released through runtime_mod_lua.c. All are cleared on rollback/shutdown.
+typedef struct RmStageHook {
+    RmMod *mod;
+    int stage;
+    int native;
+    RmLifecycleFn fn;
+    void *user;
+    int lua_ref;
+    int active;
+    int handle;
+} RmStageHook;
+
+static RmStageHook *g_stage_hooks;
+static int g_nstage_hooks, g_cap_stage_hooks;
+static int g_next_stage_handle = 1;
+static int g_stage = RM_STAGE_PRE_REGISTER;
+
+static const char *stage_name(int stage) {
+    switch (stage) {
+        case RM_STAGE_PRE_REGISTER: return "pre_register";
+        case RM_STAGE_REGISTER: return "register";
+        case RM_STAGE_SETUP: return "setup";
+        case RM_STAGE_READY: return "ready";
+        case RM_STAGE_SHUTDOWN: return "shutdown";
+        default: return "?";
+    }
+}
+
+// Optional Effekseer export (Windows x64 enabled build); normal builds and Linux do not export it.
+static int host_effects_export_available(void) {
+#ifdef _WIN32
+    HMODULE self = GetModuleHandleA(NULL);
+    return self && GetProcAddress(self, "rm_native_effects_v1") != NULL;
+#else
+    return dlsym(RTLD_DEFAULT, "rm_native_effects_v1") != NULL;
+#endif
+}
+
+static void capability_lookup(uint32_t capability_id, uint32_t *out_supported, uint32_t *out_version, uint32_t *out_flags) {
+    uint32_t supported = 0, version = 0, flags = 0;
+    switch (capability_id) {
+        case RM_CAP_LIFECYCLE_V1: supported = 1; version = 1; break;
+        case RM_CAP_ENVIRONMENT_V1: supported = 1; version = 1; break;
+        case RM_CAP_CONTENT32_V1: break;  // reserved placeholder for U28b
+        case RM_CAP_ICON16_V1: break;     // reserved placeholder for U29
+        case RM_CAP_RENDER_EFFECTS_V1:
+            if (host_effects_export_available()) { supported = 1; version = 1; flags = RM_CAP_FLAG_EXPERIMENTAL; }
+            break;
+        default: break;
+    }
+    if (out_supported) *out_supported = supported;
+    if (out_version) *out_version = version;
+    if (out_flags) *out_flags = flags;
+}
+
+int rm_host_capability_query(uint32_t capability_id, uint32_t *out_supported, uint32_t *out_version, uint32_t *out_flags) {
+    capability_lookup(capability_id, out_supported, out_version, out_flags);
+    return 0;
+}
+
+static int stage_hook_count(void) {
+    int n = 0;
+    for (int i = 0; i < g_nstage_hooks; i++)
+        if (g_stage_hooks[i].active) n++;
+    return n;
+}
+
+static int stage_allowed(int stage) {
+    return stage == RM_STAGE_SETUP || stage == RM_STAGE_READY || stage == RM_STAGE_SHUTDOWN;
+}
+
+static int stage_hook_add(RmMod *m, int stage, int native, RmLifecycleFn fn, void *user, int lua_ref, int *out_handle) {
+    if (!m || !stage_allowed(stage) || (native ? !fn : lua_ref < 0)) { set_error("lifecycle register: invalid owner/stage/callback"); return -1; }
+    int owned = 0;
+    for (int i = 0; i < g_nstage_hooks; i++)
+        if (g_stage_hooks[i].active && g_stage_hooks[i].mod == m) owned++;
+    if (owned >= 16) { set_error("lifecycle register: too many stage hooks for this mod (max 16)"); return -1; }
+    if (g_nstage_hooks >= 256) { set_error("lifecycle register: too many stage hooks (max 256)"); return -1; }
+    if (g_nstage_hooks >= g_cap_stage_hooks) {
+        int cap = g_cap_stage_hooks ? g_cap_stage_hooks * 2 : 16;
+        RmStageHook *na = realloc(g_stage_hooks, (size_t)cap * sizeof *na);
+        if (!na) { set_error("out of memory"); return -1; }
+        g_stage_hooks = na; g_cap_stage_hooks = cap;
+    }
+    RmStageHook *h = &g_stage_hooks[g_nstage_hooks++];
+    memset(h, 0, sizeof *h);
+    h->mod = m; h->stage = stage; h->native = native; h->fn = fn; h->user = user; h->lua_ref = lua_ref; h->active = 1;
+    h->handle = g_next_stage_handle++;
+    if (out_handle) *out_handle = h->handle;
+    return 0;
+}
+
+static void stage_hooks_fire(int stage) {
+    for (int i = 0; i < g_nstage_hooks; i++) {
+        RmStageHook *h = &g_stage_hooks[i];
+        if (!h->active || h->stage != stage || !h->mod) continue;
+        RmMod *m = h->mod;
+        h->active = 0;
+        if (!m->active || m->failed || m->rollback_done) {
+            if (!h->native && h->lua_ref >= 0 && m->lua_priv) { rm_lua_stage_hook_release(m, h->lua_ref); h->lua_ref = -1; }
+            continue;
+        }
+        if (h->native) {
+            RmLifecycleFn fn = h->fn;
+            void *user = h->user;
+            const RmHostApi *api = (const RmHostApi *)m->native_api;
+            if (fn) fn(api ? api : &g_native_api, user, stage);
+        } else if (h->lua_ref >= 0) {
+            rm_lua_stage_hook_invoke(m, h->lua_ref, stage);
+            if (m->lua_priv) rm_lua_stage_hook_release(m, h->lua_ref);
+            h->lua_ref = -1;
+        }
+    }
+}
+
+static void stage_hooks_drop_owner(RmMod *m) {
+    for (int i = 0; i < g_nstage_hooks; i++) {
+        RmStageHook *h = &g_stage_hooks[i];
+        if (!h->active || h->mod != m) continue;
+        h->active = 0;
+        if (!h->native && h->lua_ref >= 0 && m && m->lua_priv) { rm_lua_stage_hook_release(m, h->lua_ref); h->lua_ref = -1; }
+    }
+}
+
+static void stage_hooks_clear_all(void) {
+    for (int i = 0; i < g_nstage_hooks; i++) {
+        RmStageHook *h = &g_stage_hooks[i];
+        if (!h->native && h->lua_ref >= 0 && h->mod && h->mod->lua_priv) rm_lua_stage_hook_release(h->mod, h->lua_ref);
+        h->lua_ref = -1; h->active = 0;
+    }
+    free(g_stage_hooks);
+    g_stage_hooks = NULL; g_nstage_hooks = g_cap_stage_hooks = 0;
+}
+
+static void set_stage(int stage) {
+    if (g_stage == stage) return;
+    g_stage = stage;
+    LOG("[rm] lifecycle stage: %s\n", stage_name(stage));
+    stage_hooks_fire(stage);
+}
+
+int rm_host_stage(void) { return g_stage; }
+
+static int host_mod_ready_internal(const RmMod *m) {
+    if (!m || !m->active || m->failed || m->rollback_done) return 0;
+    if (g_stage != RM_STAGE_READY) return 0;
+    if (!m->style_hooks_ready) return 0;
+    if (m->controller.version && !m->controller_ready) return 0;
+    return 1;
+}
+
+int rm_host_mod_ready(const char *id) {
+    if (!id || !*id) return 0;
+    for (int i = 0; i < H->nmods; i++)
+        if (H->mods[i] && !strcmp(H->mods[i]->id, id)) return host_mod_ready_internal(H->mods[i]);
+    return 0;
+}
+
+static void copy_reason(char *dst, size_t cap, const char *src) {
+    if (!dst || !cap) return;
+    if (!src) { dst[0] = 0; return; }
+    size_t n = strlen(src);
+    if (n >= cap) {
+        n = cap - 1;
+        while (n && ((unsigned char)src[n] & 0xc0) == 0x80) n--;
+    }
+    memcpy(dst, src, n);
+    dst[n] = 0;
+}
+
+static int mod_state_lookup(const char *id, int *out_state, int *out_stage, char *reason, size_t reason_cap) {
+    if (!id || !*id) return -1;
+    int state = RM_MOD_STATE_ABSENT;
+    RmMod *m = NULL;
+    for (int i = 0; i < H->nmods; i++)
+        if (H->mods[i] && !strcmp(H->mods[i]->id, id)) { m = H->mods[i]; break; }
+    RmKnown *k = known_find(id);
+    int batch = k ? atomic_load(&k->batch) : BATCH_NONE;
+    int content_failed = k && (batch == BATCH_REJECTED || batch == BATCH_UNAVAILABLE);
+    if (m) {
+        if (m->failed || m->rollback_done || content_failed) state = RM_MOD_STATE_FAILED;
+        else if (host_mod_ready_internal(m)) state = RM_MOD_STATE_READY;
+        else if (g_stage == RM_STAGE_REGISTER || !m->active) state = RM_MOD_STATE_REGISTERING;
+        else state = RM_MOD_STATE_SETUP;
+    } else if (k) {
+        if (k->failed || content_failed) state = RM_MOD_STATE_FAILED;
+        else if (!k->enabled && !k->boot_enabled) state = RM_MOD_STATE_DISABLED;
+        else state = (g_stage == RM_STAGE_REGISTER) ? RM_MOD_STATE_REGISTERING : RM_MOD_STATE_SETUP;
+    }
+    const char *why = "";
+    if (state == RM_MOD_STATE_FAILED) {
+        if (k && k->diagnostic[0]) why = k->diagnostic;
+        else if (H->last_init_error[0]) {
+            size_t n = strlen(id);
+            if (!strncmp(H->last_init_error, id, n) && H->last_init_error[n] == ':') {
+                why = H->last_init_error + n;
+                while (*why == ':' || *why == ' ') why++;
+            }
+        }
+    }
+    if (out_state) *out_state = state;
+    if (out_stage) *out_stage = g_stage;
+    copy_reason(reason, reason_cap, why);
+    return 0;
+}
+
+int rm_host_mod_state(const char *id, int *out_state, int *out_stage, char *reason, size_t reason_cap) {
+    return mod_state_lookup(id, out_state, out_stage, reason, reason_cap);
+}
+
+int rm_host_stage_hook_add_lua(void *owner, int stage, int lua_ref, int *out_handle) {
+    RmMod *m = (RmMod *)owner;
+    if (!m || !out_handle || lua_ref < 0) { set_error("on_stage: invalid arguments"); return -1; }
+    if (m->active || m->failed || m->rollback_done || H->shutting_down || g_stage != RM_STAGE_REGISTER) {
+        set_error("on_stage: only during mod init");
+        return -1;
+    }
+    return stage_hook_add(m, stage, 0, NULL, NULL, lua_ref, out_handle);
+}
+
+int rm_host_stage_hook_remove_lua(void *owner, int handle) {
+    RmMod *m = (RmMod *)owner;
+    if (!m || handle <= 0) return -1;
+    for (int i = 0; i < g_nstage_hooks; i++) {
+        RmStageHook *h = &g_stage_hooks[i];
+        if (h->handle != handle || h->mod != m || !h->active) continue;
+        h->active = 0;
+        if (!h->native && h->lua_ref >= 0 && m->lua_priv) { rm_lua_stage_hook_release(m, h->lua_ref); h->lua_ref = -1; }
+        return 0;
+    }
+    return -1;
+}
+
+// Native v18 table entry points (only reachable through a v18 table).
+static int n_capability_query(const RmHostApi *api, RmCapabilityQueryV1 *q) {
+    RmMod *m = native_api_mod(api);
+    if (!m || !q || q->size < sizeof *q || q->version != RM_NATIVE_CAPABILITY_V1 || q->flags != 0) {
+        set_error("capability_query: invalid query (size=%zu, version=%u, flags=%u)",
+                  q ? (size_t)q->size : (size_t)0, q ? q->version : 0u, q ? q->flags : 0u);
+        return -1;
+    }
+    uint32_t supported = 0, version = 0, flags = 0;
+    capability_lookup(q->capability_id, &supported, &version, &flags);
+    q->supported = supported;
+    q->capability_version = version;
+    q->flags = flags;
+    return 0;
+}
+
+static int n_lifecycle_register(const RmHostApi *api, const RmLifecycleOpsV1 *ops) {
+    RmMod *m = g_native_running;
+    if (!m || !api || m->native_api != api || native_api_mod(api) != m || m->active || m->failed || m->rollback_done ||
+        H->shutting_down || g_stage != RM_STAGE_REGISTER) {
+        set_error("lifecycle_register: only the initializing mod may register (during rmod_init)");
+        return -1;
+    }
+    if (!ops || ops->size < sizeof *ops || ops->version != RM_NATIVE_LIFECYCLE_V1 || ops->flags != 0 || !ops->fn ||
+        !stage_allowed((int)ops->stage)) {
+        set_error("lifecycle_register: invalid ops (need size=%zu version=1 flags=0, stage=setup|ready|shutdown, fn)",
+                  sizeof(RmLifecycleOpsV1));
+        return -1;
+    }
+    return stage_hook_add(m, (int)ops->stage, 1, ops->fn, ops->user, -1, NULL);
+}
+
+static int n_environment_get(const RmHostApi *api, RmEnvironmentV1 *out) {
+    RmMod *m = native_api_mod(api);
+    if (!m || !out || out->size < sizeof *out || out->version != RM_NATIVE_ENVIRONMENT_V1) {
+        set_error("environment_get: invalid out (need size=%zu version=1)", sizeof(RmEnvironmentV1));
+        return -1;
+    }
+    out->mode = RM_ENV_CLIENT;
+    out->flags = 0;
+    return 0;
+}
+
+RM_NATIVE_EXPORT int rm_mod_ready_v1(const RmHostApi *api, const char *id) {
+    (void)api;
+    return rm_host_mod_ready(id);
+}
+
+RM_NATIVE_EXPORT int rm_mod_state_v1(const RmHostApi *api, const char *id, RmModStateV1 *out) {
+    (void)api;
+    if (!id || !*id || !out || out->size < sizeof *out || out->version != RM_MOD_STATE_V1) return -1;
+    int state = RM_MOD_STATE_ABSENT, stage = g_stage;
+    char reason[128] = "";
+    if (mod_state_lookup(id, &state, &stage, reason, sizeof reason) != 0) return -1;
+    out->state = (uint32_t)state;
+    out->stage = (uint32_t)stage;
+    memcpy(out->reason, reason, sizeof out->reason);
+    out->reason[sizeof out->reason - 1] = 0;
+    return 0;
+}
+
 static void init_native_api(void) {
     memset(&g_native_api, 0, sizeof g_native_api);
     g_native_api.size = (uint32_t)sizeof g_native_api;
@@ -7156,15 +7454,26 @@ static void init_native_api(void) {
     g_native_api.mod_version = n_mod_version;
     g_native_api.game_base = n_game_base;
     g_native_api.last_error = n_last_error;
+    g_native_api.capability_query = n_capability_query;
+    g_native_api.lifecycle_register = n_lifecycle_register;
+    g_native_api.environment_get = n_environment_get;
 }
 
 // ----------------------------------------------------------------------------- loader / manifest
+
+#define RM_MAX_CAPABILITY_REQS 16
+typedef struct {
+    uint32_t id;          // RM_CAP_* (numeric; stable, never reused)
+    uint32_t min_version; // 1 unless "0x....@N" was declared
+} RmCapabilityReq;
 
 typedef struct RmManifest {
     char id[32], name[64], version[16], kind[16], lua[128], native[128], wasm[128], aot[128], aot_x86_64[128], aot_aarch64[128], engine[16];
     char author[64], description[256], homepage[128], license[48];  // optional manifest metadata (list/panel)
     uint32_t api;
     uint32_t native_abi_min, native_abi_max;
+    RmCapabilityReq requires_caps[RM_MAX_CAPABILITY_REQS]; int nrequires_caps;
+    RmCapabilityReq optional_caps[RM_MAX_CAPABILITY_REQS]; int noptional_caps;
     uint64_t memory_max, instruction_limit;
     int timeout_ms;
     int jit;  // 2 auto, 1 on, 0 off
@@ -7468,6 +7777,45 @@ static int dep_section_kind(const char *section) {
     return 0;
 }
 
+// Parse comma/space separated capability requirements: "0x0001", "0x0005@1"; max 16; duplicates rejected.
+static int parse_capability_list(const char *value, RmCapabilityReq *out, int *count, char *err, size_t errsz) {
+    char copy[512];
+    if (!value || !*value) { snprintf(err, errsz, "empty capability list"); return -1; }
+    if (strlen(value) >= sizeof copy) { snprintf(err, errsz, "capability list too long"); return -1; }
+    snprintf(copy, sizeof copy, "%s", value);
+    for (char *save = NULL, *tok = strtok_r(copy, ", \t ", &save); tok; tok = strtok_r(NULL, ", \t ", &save)) {
+        char *end = NULL;
+        errno = 0;
+        unsigned long id = strtoul(tok, &end, 0);
+        if (end == tok || errno || id == 0 || id > 0xfffffffful) {
+            snprintf(err, errsz, "bad capability id '%s' (expected 0x.... or decimal)", tok);
+            return -1;
+        }
+        uint32_t minver = 1;
+        if (*end == '@') {
+            char *vend = NULL;
+            errno = 0;
+            unsigned long v = strtoul(end + 1, &vend, 10);
+            if (vend == end + 1 || errno || v == 0 || v > 0xfffffffful || *vend) {
+                snprintf(err, errsz, "bad capability version in '%s' (expected id@N)", tok);
+                return -1;
+            }
+            minver = (uint32_t)v;
+        } else if (*end) {
+            snprintf(err, errsz, "bad capability token '%s'", tok);
+            return -1;
+        }
+        for (int i = 0; i < *count; i++)
+            if (out[i].id == (uint32_t)id) { snprintf(err, errsz, "duplicate capability id 0x%04lx", id); return -1; }
+        if (*count >= RM_MAX_CAPABILITY_REQS) { snprintf(err, errsz, "too many capability entries (max %d)", RM_MAX_CAPABILITY_REQS); return -1; }
+        out[*count].id = (uint32_t)id;
+        out[*count].min_version = minver;
+        (*count)++;
+    }
+    if (!*count) { snprintf(err, errsz, "empty capability list"); return -1; }
+    return 0;
+}
+
 static int parse_manifest(const char *path, RmManifest *mf, char *err, size_t errsz) {
     memset(mf, 0, sizeof *mf);
     mf->api = 1;
@@ -7586,6 +7934,12 @@ static int parse_manifest(const char *path, RmManifest *mf, char *err, size_t er
                 free(buf);
                 return -1;
             }
+        }
+        else if (!strcmp(k, "requires_capabilities")) {
+            if (parse_capability_list(v, mf->requires_caps, &mf->nrequires_caps, err, errsz) != 0) { free(buf); return -1; }
+        }
+        else if (!strcmp(k, "optional_capabilities")) {
+            if (parse_capability_list(v, mf->optional_caps, &mf->noptional_caps, err, errsz) != 0) { free(buf); return -1; }
         }
         else if (!strcmp(k, "provides")) {
             if (!*v) { snprintf(err, errsz, "empty [mod] provides"); free(buf); return -1; }
@@ -7754,9 +8108,12 @@ static void native_close_lib(void *lib) { if (lib) dlclose(lib); }
 // v13 view: exact 944-byte RmHostApi layout before v15/v16/v17 inserted 6 pointers in the middle. Built from the
 // v17 table by segment copies (compile-time offset asserts below); old mods (e.g. ones that only know v13) receive it.
 typedef struct { uint8_t bytes[944]; } RmHostApiV13;
-_Static_assert(sizeof(RmHostApi) == 992, "v17 RmHostApi size changed; update views/tests");
+typedef struct { uint8_t bytes[992]; } RmHostApiV17;
+_Static_assert(sizeof(RmHostApi) == 1016, "v18 RmHostApi size changed; update views/tests");
+_Static_assert(offsetof(RmHostApi, capability_query) == 992 && offsetof(RmHostApi, lifecycle_register) == 1000 &&
+               offsetof(RmHostApi, environment_get) == 1008, "v18 appended fields moved");
 _Static_assert(offsetof(RmHostApi, call_next) == 176 && offsetof(RmHostApi, data_delete) == 600 &&
-               offsetof(RmHostApi, guest_scan) == 912, "v17 layout changed; update v13/v17 views");
+               offsetof(RmHostApi, guest_scan) == 912, "v17 prefix layout changed; update v13/v17 views");
 static void build_api_v13(const RmHostApi *src, RmHostApiV13 *out) {
     memset(out, 0, sizeof *out);
     memcpy(out->bytes + 0, (const uint8_t *)src + 0, 168);     // up to before call_next (skips hit_context at 168)
@@ -7775,16 +8132,33 @@ static void build_api_v13(const RmHostApi *src, RmHostApiV13 *out) {
 // registrations (or guest allocations) on the second attempt. Declared ranges avoid the failed attempt entirely.
 static long native_registration_count(void) {
     return (long)H->nhooks + H->ninsns + H->nsettings + H->npanels + H->nevents + H->npatches + H->nconflicts +
-           H->nclaims + H->ninstances + H->nguest_blocks + guest_slot_count;
+           H->nclaims + H->ninstances + H->nguest_blocks + guest_slot_count + stage_hook_count();
+}
+
+// v17 view: fixed 992-byte prefix (never sizeof(RmHostApi)); v18 appends after this prefix.
+static void build_api_v17(const RmHostApi *src, RmHostApiV17 *out) {
+    memset(out, 0, sizeof *out);
+    memcpy(out->bytes, src, 992);
+    uint32_t size = 992, version = 17;
+    memcpy(out->bytes + 0, &size, 4);
+    memcpy(out->bytes + 4, &version, 4);
 }
 
 static void *make_native_api_view(RmMod *m, uint32_t version) {
-    if (version == 17) {
+    if (version == 18) {
         RmHostApi *api = malloc(sizeof *api);
         if (!api) return NULL;
         *api = g_native_api;
-        api->version = 17, api->size = (uint32_t)sizeof *api, api->ctx = m;
+        api->version = 18, api->size = (uint32_t)sizeof *api, api->ctx = m;
         return api;
+    }
+    if (version == 17) {
+        RmHostApiV17 *v = malloc(sizeof *v);
+        if (!v) return NULL;
+        build_api_v17(&g_native_api, v);
+        void *ctx = m;
+        memcpy(v->bytes + 8, &ctx, sizeof ctx);  // ctx is at offset 8 in v13/v17/v18
+        return v;
     }
     if (version == 13) {
         RmHostApiV13 *v = malloc(sizeof *v);
@@ -7815,13 +8189,14 @@ static int init_native(RmMod *m, char *err, size_t errsz) {
     if (req_min && !req_max) req_max = req_min;
     if (req_max && !req_min) req_min = req_max;
     if (req_min > req_max) { snprintf(err, errsz, "bad native ABI range v%u..v%u", req_min, req_max); native_close_lib(lib); return -1; }
-    uint32_t cand[2] = {17, 13};
+    uint32_t cand[3] = {0, 0, 0};
     int ncand = 0;
     if (req_min || req_max) {
+        if (req_max >= 18 && req_min <= 18) cand[ncand++] = 18;
         if (req_max >= 17 && req_min <= 17) cand[ncand++] = 17;
         if (req_max >= 13 && req_min <= 13) cand[ncand++] = 13;
         if (!ncand) {
-            snprintf(err, errsz, "no compatible native ABI: mod needs v%u..v%u, host supports v13 and v17", req_min, req_max);
+            snprintf(err, errsz, "no compatible native ABI: mod needs v%u..v%u, host supports v13, v17 and v18", req_min, req_max);
             native_close_lib(lib); return -1;
         }
     } else { cand[0] = 17, cand[1] = 13, ncand = 2; }
@@ -7840,8 +8215,8 @@ static int init_native(RmMod *m, char *err, size_t errsz) {
             m->native_shutdown = (RmShutdownFn)native_sym(lib, "rmod_shutdown");
             m->native_query_interface = (RmProviderQueryFn)native_sym(lib, "rmod_query_interface");
             m->native_abi_version = cand[i];
-            LOG("[rm] %s: native ABI v%u (size=%u%s)\n", m->id, cand[i], cand[i] == 17 ? 992u : 944u,
-                req_min ? " declared" : "");
+            LOG("[rm] %s: native ABI v%u (size=%u%s)\n", m->id, cand[i],
+                cand[i] == 18 ? 1016u : cand[i] == 17 ? 992u : 944u, req_min ? " declared" : "");
             return 0;
         }
         last = ef ? ef() : NULL;
@@ -7954,8 +8329,42 @@ static void rollback_mod(RmMod *m) {
     remove_mod_patches(m);
     rm_host_claims_release(m);
     rm_host_instances_release(m);
+    stage_hooks_drop_owner(m);
     free_content_batches(m);
     m->active = 0;
+}
+
+// Required capabilities must be satisfied before instantiation; optional misses are logged and the mod may degrade.
+static int check_mod_capabilities(const char *id, const RmManifest *mf, char *err, size_t errsz) {
+    char missing[256] = "", optional[256] = "";
+    for (int i = 0; i < mf->nrequires_caps; i++) {
+        uint32_t supported = 0, version = 0, flags = 0;
+        capability_lookup(mf->requires_caps[i].id, &supported, &version, &flags);
+        if (supported && version >= mf->requires_caps[i].min_version) continue;
+        char tok[32];
+        if (mf->requires_caps[i].min_version > 1)
+            snprintf(tok, sizeof tok, "0x%04x@%u", mf->requires_caps[i].id, mf->requires_caps[i].min_version);
+        else
+            snprintf(tok, sizeof tok, "0x%04x", mf->requires_caps[i].id);
+        str_appendf(missing, sizeof missing, "%s%s", missing[0] ? ", " : "", tok);
+    }
+    for (int i = 0; i < mf->noptional_caps; i++) {
+        uint32_t supported = 0, version = 0, flags = 0;
+        capability_lookup(mf->optional_caps[i].id, &supported, &version, &flags);
+        if (supported && version >= mf->optional_caps[i].min_version) continue;
+        char tok[32];
+        if (mf->optional_caps[i].min_version > 1)
+            snprintf(tok, sizeof tok, "0x%04x@%u", mf->optional_caps[i].id, mf->optional_caps[i].min_version);
+        else
+            snprintf(tok, sizeof tok, "0x%04x", mf->optional_caps[i].id);
+        str_appendf(optional, sizeof optional, "%s%s", optional[0] ? ", " : "", tok);
+    }
+    if (optional[0]) LOG("[rm] %s: optional capabilities unavailable: %s\n", id, optional);
+    if (missing[0]) {
+        snprintf(err, errsz, "missing required capabilities: %s", missing);
+        return -1;
+    }
+    return 0;
 }
 
 static int init_mod(const char *id, const RmManifest *mf, char *err, size_t errsz) {
@@ -7985,6 +8394,16 @@ static int init_mod(const char *id, const RmManifest *mf, char *err, size_t errs
     m->instruction_limit = mf->instruction_limit;
     m->timeout_ms = mf->timeout_ms;
     load_locales(m);
+    {
+        char cerr[320] = "";
+        if (check_mod_capabilities(id, mf, cerr, sizeof cerr) != 0) {
+            snprintf(err, errsz, "%s", cerr);
+            m->failed = 1;
+            rollback_mod(m);
+            free_locales(m);
+            return -1;
+        }
+    }
     int rc = m->is_native ? init_native(m, err, errsz) : m->is_wasm ? rm_wasm_init(m, err, errsz) : rm_lua_init(m, err, errsz);
     if (rc != 0) {
         m->failed = 1;
@@ -8790,6 +9209,7 @@ void runtime_mods_content_drain(struct Cpu *cpu, uint32_t (*send)(struct Cpu *, 
         registering = NULL;
         free_content_batches(m);
     }
+    if (H->initialized && g_stage == RM_STAGE_SETUP && !runtime_mods_content_pending()) set_stage(RM_STAGE_READY);
 }
 
 void runtime_mods_init(const char *port_version) {
@@ -8813,6 +9233,8 @@ void runtime_mods_init(const char *port_version) {
     H->initialized = 1;
     H->active = 1;
     rm_gameplay_enable_tracking();  // L1 installs fnhook tracking now that the host is active
+    g_stage = RM_STAGE_PRE_REGISTER;
+    set_stage(RM_STAGE_REGISTER);
     load_plans(H->plans, H->nplans);
     for (int i = 0; i < H->nknown; i++) {
         RmKnown *k = H->known[i];
@@ -8830,6 +9252,10 @@ void runtime_mods_init(const char *port_version) {
             if (k) atomic_store(&k->batch, BATCH_PENDING);
         }
     }
+    // All mods registered: enter SETUP (setup hooks fire once). Without pending content batches the
+    // runtime is immediately READY; otherwise READY is entered when content_drain finishes.
+    set_stage(RM_STAGE_SETUP);
+    if (!runtime_mods_content_pending()) set_stage(RM_STAGE_READY);
     LOG("[rm] Runtime Mods: %d loaded, %d failed (Lua %s%s)\n", runtime_mods_loaded_count(), runtime_mods_failed_count(),
         rm_lua_backend_name(), RM_NATIVE_DESKTOP ? " + native" : "");
     log_startup_diagnostics();
@@ -8845,6 +9271,8 @@ void runtime_mods_visit_loaded(void (*visit)(const char *, const char *)) {
 void runtime_mods_shutdown(void) {
     if (!H->dir[0]) return;
     if (H->trace_hooks) report_hooks(NULL, NULL);
+    if (g_stage != RM_STAGE_SHUTDOWN) set_stage(RM_STAGE_SHUTDOWN);
+    stage_hooks_clear_all();
     for (int i = 0; i < H->nmods; i++)
         if (H->mods[i]) H->mods[i]->ui_font = 0;
     memset(g_ui_font_owner, 0, sizeof g_ui_font_owner);
@@ -8921,6 +9349,7 @@ void runtime_mods_shutdown(void) {
     H->active = 0;
     H->initialized = 0;
     H->shutting_down = 0;
+    g_stage = RM_STAGE_PRE_REGISTER;
     g_interp_insn_hook = NULL;
     g_interp_insn_after = NULL;
     g_interp_insn_need_interp = NULL;

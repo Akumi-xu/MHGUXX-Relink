@@ -358,6 +358,21 @@ RM_IMPORT("rm_guest_scan") extern int rm_guest_scan(const void *pattern, int ple
 RM_IMPORT("rm_game_base") extern int rm_game_base(void);
 RM_IMPORT("rm_mod_version") extern int rm_mod_version(const char *id, int il, char *out, int out_len);
 RM_IMPORT("rm_mod_loaded") extern int rm_mod_loaded(const char *id, int il);
+// v18 queries (optional host imports; modules that import them require a v18+ host):
+// Capability IDs: 0x0001 lifecycle (v1), 0x0002 environment (v1), 0x0003 content32 (reserved, unsupported),
+// 0x0004 icon16 (reserved, unsupported), 0x0005 render.effects (v1, experimental; only on hosts exporting
+// rm_native_effects_v1), 0x0006 content32.catalog (reserved/proposed for U28a; not advertised in B1.1, 0/0).
+// Unknown/unavailable ids return 0. Flags: bit0 = experimental (RM_CAP_FLAG_EXPERIMENTAL).
+RM_IMPORT("rm_capability_version") extern int rm_capability_version(int capability_id);
+RM_IMPORT("rm_capability_flags") extern int rm_capability_flags(int capability_id);
+// Global lifecycle stage: 0 pre_register, 1 register, 2 setup, 3 ready, 4 shutdown (RM_STAGE_* in mod_native.h).
+RM_IMPORT("rm_stage") extern int rm_stage(void);
+// Readiness/state by mod id (ptr,len; unknown/bad id: ready=0, state=0). rm_mod_ready: 1 only when the mod is
+// active and ready for gameplay (stage READY, not failed/rolled back, style hooks and controller ready).
+// rm_mod_state: 0 absent, 1 registering, 2 setup, 3 ready, 4 failed, 5 disabled (RM_MOD_STATE_* in mod_native.h);
+// no failure reason is returned to WASM (use native rm_mod_state_v1 for reason text).
+RM_IMPORT("rm_mod_ready") extern int rm_mod_ready(const char *id, int il);
+RM_IMPORT("rm_mod_state") extern int rm_mod_state(const char *id, int il);
 RM_IMPORT("rm_point_addr") extern int rm_point_addr(const char *name, int nl);
 #define RM_BEFORE 1
 #define RM_AROUND 2

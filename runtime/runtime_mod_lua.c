@@ -2952,6 +2952,105 @@ static int l_mod_version(lua_State *L) {
     return 1;
 }
 
+// ----------------------------------------------------------------------------- v18 capabilities / lifecycle / readiness
+
+static const char *stage_name(int stage) {
+    switch (stage) {
+        case RM_STAGE_PRE_REGISTER: return "pre_register";
+        case RM_STAGE_REGISTER: return "register";
+        case RM_STAGE_SETUP: return "setup";
+        case RM_STAGE_READY: return "ready";
+        case RM_STAGE_SHUTDOWN: return "shutdown";
+        default: return "?";
+    }
+}
+
+static const char *mod_state_name(int state) {
+    switch (state) {
+        case RM_MOD_STATE_ABSENT: return "absent";
+        case RM_MOD_STATE_REGISTERING: return "registering";
+        case RM_MOD_STATE_SETUP: return "setup";
+        case RM_MOD_STATE_READY: return "ready";
+        case RM_MOD_STATE_FAILED: return "failed";
+        case RM_MOD_STATE_DISABLED: return "disabled";
+        default: return "absent";
+    }
+}
+
+// rm.capability(id) / rm.capability_flags(id): unknown, unavailable or invalid ids answer 0 (no error raised).
+static int l_capability(lua_State *L) {
+    lua_Integer id = 0;
+    if (!arg_int(L, 1, &id) || id <= 0 || id > 0xffffffffLL) { lua_pushinteger(L, 0); return 1; }
+    uint32_t supported = 0, version = 0, flags = 0;
+    rm_host_capability_query((uint32_t)id, &supported, &version, &flags);
+    lua_pushinteger(L, (lua_Integer)(supported ? version : 0));
+    return 1;
+}
+
+static int l_capability_flags(lua_State *L) {
+    lua_Integer id = 0;
+    if (!arg_int(L, 1, &id) || id <= 0 || id > 0xffffffffLL) { lua_pushinteger(L, 0); return 1; }
+    uint32_t supported = 0, version = 0, flags = 0;
+    rm_host_capability_query((uint32_t)id, &supported, &version, &flags);
+    lua_pushinteger(L, (lua_Integer)(supported ? flags : 0));
+    return 1;
+}
+
+static int l_stage(lua_State *L) {
+    const char *s = stage_name(rm_host_stage());
+    lua_pushstring(L, s);
+    return 1;
+}
+
+static int l_mod_ready(lua_State *L) {
+    RmMod *m = lua_mod(L);
+    const char *id = luaL_checkstring(L, 1);
+    (void)m;
+    lua_pushboolean(L, rm_host_mod_ready(id) ? 1 : 0);
+    return 1;
+}
+
+static int l_mod_state(lua_State *L) {
+    const char *id = luaL_checkstring(L, 1);
+    int state = RM_MOD_STATE_ABSENT, stage = 0;
+    if (rm_host_mod_state(id, &state, &stage, NULL, 0) != 0) state = RM_MOD_STATE_ABSENT;
+    lua_pushstring(L, mod_state_name(state));
+    return 1;
+}
+
+// rm.on_stage("setup"|"ready"|"shutdown", fn) -> handle | nil, err. Only during mod init/loading; the host
+// owns the registry reference until the stage fires or the hook is removed/rolled back.
+static int l_on_stage(lua_State *L) {
+    RmMod *m = lua_mod(L);
+    if (!m) return api_err(L, "on_stage: mod not initialized");
+    if (m->active || m->failed || m->rollback_done) return api_err(L, "on_stage: only during mod init");
+    const char *name = lua_type(L, 1) == LUA_TSTRING ? lua_tostring(L, 1) : NULL;
+    int stage = -1;
+    if (name && !strcmp(name, "setup")) stage = RM_STAGE_SETUP;
+    else if (name && !strcmp(name, "ready")) stage = RM_STAGE_READY;
+    else if (name && !strcmp(name, "shutdown")) stage = RM_STAGE_SHUTDOWN;
+    if (stage < 0) return api_err(L, "on_stage: stage must be 'setup', 'ready' or 'shutdown'");
+    if (lua_type(L, 2) != LUA_TFUNCTION) return api_err(L, "on_stage: callback function required");
+    lua_pushvalue(L, 2);
+    int ref = luaL_ref(L, LUA_REGISTRYINDEX);
+    int handle = 0;
+    if (rm_host_stage_hook_add_lua(m, stage, ref, &handle) != 0) {
+        luaL_unref(L, LUA_REGISTRYINDEX, ref);
+        return api_err(L, "%s", rm_host_last_error());
+    }
+    lua_pushinteger(L, (lua_Integer)handle);
+    return 1;
+}
+
+// rm.stage_hook_remove(handle) -> bool. The host releases the Lua registry reference on success.
+static int l_stage_hook_remove(lua_State *L) {
+    RmMod *m = lua_mod(L);
+    lua_Integer handle = 0;
+    if (!m || !arg_int(L, 1, &handle) || handle <= 0 || handle > 0x7fffffffLL) { lua_pushboolean(L, 0); return 1; }
+    lua_pushboolean(L, rm_host_stage_hook_remove_lua(m, (int)handle) == 0 ? 1 : 0);
+    return 1;
+}
+
 // ----------------------------------------------------------------------------- sandbox setup
 
 static void open_libs(lua_State *L, const char *mod_dir) {
@@ -3141,6 +3240,13 @@ static void open_libs(lua_State *L, const char *mod_dir) {
         {"game_base", l_game_base},
         {"mod_loaded", l_mod_loaded},
         {"mod_version", l_mod_version},
+        {"capability", l_capability},
+        {"capability_flags", l_capability_flags},
+        {"stage", l_stage},
+        {"mod_ready", l_mod_ready},
+        {"mod_state", l_mod_state},
+        {"on_stage", l_on_stage},
+        {"stage_hook_remove", l_stage_hook_remove},
         {NULL, NULL},
     };
     // Trust model (user decision): no sandbox. Full Lua/LuaJIT standard libraries, including io/os/debug/
@@ -3427,6 +3533,32 @@ int rm_lua_call_event(RmMod *mod, int fn_ref, const char *name, double dt, char 
         return -1;
     }
     return 0;
+}
+
+// v18 stage hooks: the host calls this once when the stage fires, then releases the registry ref. Errors are
+// contained (pcall + log) and never stop the host; stage hook failures do not disable the mod's hooks/events.
+void rm_lua_stage_hook_invoke(RmMod *mod, int fn_ref, int stage) {
+    RmModLua *p = mod ? (RmModLua *)mod->lua_priv : NULL;
+    if (!p || !p->L || fn_ref < 0) return;
+    lua_State *L = p->L;
+    lua_rawgeti(L, LUA_REGISTRYINDEX, fn_ref);
+    lua_pushstring(L, stage_name(stage));
+    budget_push(mod);
+    int st = lua_pcall(L, 1, 0, 0);
+    budget_pop(mod);
+    if (st != LUA_OK) {
+        const char *msg = lua_tostring(L, -1);
+        char b[360];
+        snprintf(b, sizeof b, "stage hook '%s' error: %.280s", stage_name(stage), msg ? msg : "(error)");
+        rm_host_log(mod, 0, b);
+        lua_pop(L, 1);
+    }
+}
+
+void rm_lua_stage_hook_release(RmMod *mod, int fn_ref) {
+    RmModLua *p = mod ? (RmModLua *)mod->lua_priv : NULL;
+    if (!p || !p->L || fn_ref < 0) return;
+    luaL_unref(p->L, LUA_REGISTRYINDEX, fn_ref);
 }
 
 const char *rm_lua_backend_name(void) { return RM_BACKEND_NAME; }

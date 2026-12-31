@@ -518,13 +518,19 @@ test-runtime-mod: private RTFLAGS += -Wl,--stack,8388608
 endif
 .PHONY: test-runtime-mod
 test-runtime-mod: test-runtime-pcm $(LIB_STAMPS) $(RM_LUA_OBJS) $(RM_WASM_OBJS)
-	@rm -rf $(O)/runtime-mod-test/mods && mkdir -p $(O)/runtime-mod-test/mods/native-test $(O)/runtime-mod-test/mods/native-p4 $(O)/runtime-mod-test/mods/native-weapon $(O)/runtime-mod-test/mods/native-hit $(O)/runtime-mod-test/mods/native-content
-	@for mode in 13 17 113 117 118; do \
+	@rm -rf $(O)/runtime-mod-test/mods && mkdir -p $(O)/runtime-mod-test/mods/native-test $(O)/runtime-mod-test/mods/native-p4 $(O)/runtime-mod-test/mods/native-weapon $(O)/runtime-mod-test/mods/native-hit $(O)/runtime-mod-test/mods/native-content $(O)/runtime-mod-test/mods/v18
+	@for mode in 13 17 113 117 118 18 218 318 418 119; do \
 	    case $$mode in \
 	        13) defs="-DEXPECT_ABI=13 -DEXPECT_SIZE=944" ;; \
 	        113) defs="-DEXPECT_ABI=13 -DEXPECT_SIZE=944 -DREGISTER_BEFORE_FAIL=1" ;; \
 	        17) defs="-DEXPECT_ABI=17 -DEXPECT_SIZE=992" ;; \
-	        117|118) v=$$((mode - 100)); defs="-DABI_MIN=$$v -DABI_MAX=$$v -DEXPECT_ABI=17 -DEXPECT_SIZE=992" ;; \
+	        117) defs="-DABI_MIN=17 -DABI_MAX=17 -DEXPECT_ABI=17 -DEXPECT_SIZE=992" ;; \
+	        118) defs="-DABI_MIN=18 -DABI_MAX=18 -DEXPECT_ABI=18 -DEXPECT_SIZE=1016" ;; \
+	        18) defs="-DEXPECT_ABI=18 -DEXPECT_SIZE=1016" ;; \
+	        218) defs="-DABI_MIN=18 -DABI_MAX=18 -DEXPECT_ABI=18 -DEXPECT_SIZE=1016" ;; \
+	        318) defs="-DABI_MIN=17 -DABI_MAX=18 -DEXPECT_ABI=18 -DEXPECT_SIZE=1016" ;; \
+	        418) defs="-DABI_MIN=17 -DABI_MAX=18 -DEXPECT_ABI=18 -DEXPECT_SIZE=1016 -DREGISTER_BEFORE_FAIL=1" ;; \
+	        119) defs="-DABI_MIN=19 -DABI_MAX=19 -DEXPECT_ABI=19 -DEXPECT_SIZE=0" ;; \
 	    esac; \
 	    $(CC) -O2 -fPIC -shared -Iruntime $$defs tests/native_abi_mod.c \
 	        -o $(O)/runtime-mod-test/mods/native-test/abi-$$mode.$(if $(filter windows,$(PLATFORM)),dll,so) || exit 1; \
@@ -538,6 +544,9 @@ test-runtime-mod: test-runtime-pcm $(LIB_STAMPS) $(RM_LUA_OBJS) $(RM_WASM_OBJS)
 	        -o $(O)/runtime-mod-test/mods/native-monster$$abi/monster.$(if $(filter windows,$(PLATFORM)),dll,so) || exit 1; \
 	done
 	$(CC) -O2 -g -fPIC -shared -Iruntime tests/native_test_mod.c $(if $(filter windows,$(PLATFORM)),,-ldl) -o $(O)/runtime-mod-test/mods/native-test/native-test-mod.$(if $(filter windows,$(PLATFORM)),dll,so)
+	$(CC) -O2 -g -fPIC -shared -Iruntime tests/native_v18_mod.c $(if $(filter windows,$(PLATFORM)),,-ldl) -o $(O)/runtime-mod-test/mods/v18/v18.$(if $(filter windows,$(PLATFORM)),dll,so)
+	$(CC) -O2 -g -fPIC -shared -Iruntime -DV18_FAIL_INIT=1 tests/native_v18_mod.c $(if $(filter windows,$(PLATFORM)),,-ldl) -o $(O)/runtime-mod-test/mods/v18/v18-fail.$(if $(filter windows,$(PLATFORM)),dll,so)
+	$(CC) -O2 -g -fPIC -shared -Iruntime -DV18_CONTENT=1 tests/native_v18_mod.c $(if $(filter windows,$(PLATFORM)),,-ldl) -o $(O)/runtime-mod-test/mods/v18/v18-content.$(if $(filter windows,$(PLATFORM)),dll,so)
 	$(CC) -O2 -g -fPIC -shared -Iruntime tests/native_p4_mod.c $(if $(filter windows,$(PLATFORM)),,-ldl) -o $(O)/runtime-mod-test/mods/native-p4/native-p4-mod.$(if $(filter windows,$(PLATFORM)),dll,so)
 	$(CC) -O2 -g -fPIC -shared -Iruntime -Isdk/runtime-mod/lib tests/native_weapon_mod.c -o $(O)/runtime-mod-test/mods/native-weapon/native-weapon-mod.$(if $(filter windows,$(PLATFORM)),dll,so)
 	$(CC) -O2 -g -fPIC -shared -Iruntime tests/native_hit_mod.c -o $(O)/runtime-mod-test/mods/native-hit/native-hit-mod.$(if $(filter windows,$(PLATFORM)),dll,so)
@@ -558,6 +567,8 @@ ifeq ($(RM_WASM),1)
 	$(CC) --target=wasm32 -O2 -nostdlib -Isdk/runtime-mod/wasm -Wl,--no-entry -Wl,--export=rmod_init -Wl,--export=on_hit -Wl,--export=on_frame -Wl,--export=on_nop tests/wasm_test_mod.c -o $(O)/runtime-mod-test/mods/wasm-test/mod.wasm
 	@mkdir -p $(O)/runtime-mod-test/mods/wasm-patch
 	$(CC) --target=wasm32 -O2 -nostdlib -Isdk/runtime-mod/wasm -Wl,--no-entry -Wl,--export=rmod_init tests/wasm_patch_mod.c -o $(O)/runtime-mod-test/mods/wasm-patch/mod.wasm
+	@mkdir -p $(O)/runtime-mod-test/mods/wasm-v18
+	$(CC) --target=wasm32 -O2 -nostdlib -Isdk/runtime-mod/wasm -Wl,--no-entry -Wl,--export=rmod_init -Wl,--export=on_frame tests/wasm_v18_mod.c -o $(O)/runtime-mod-test/mods/wasm-v18/mod.wasm
 	@mkdir -p $(O)/runtime-mod-test/mods/wasm-p4 $(O)/runtime-mod-test/mods/wasm-weapon $(O)/runtime-mod-test/mods/wasm-hit
 	$(CC) --target=wasm32 -O2 -nostdlib -Iruntime -Isdk/runtime-mod/wasm -Wl,--no-entry -Wl,--export=rmod_init -Wl,--export=on_frame -Wl,--export=wasm_hud -Wl,--export=wasm_page tests/wasm_p4_mod.c -o $(O)/runtime-mod-test/mods/wasm-p4/mod.wasm
 	@mkdir -p $(O)/runtime-mod-test/mods/wasm-raw

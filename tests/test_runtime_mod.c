@@ -2969,7 +2969,642 @@ static void test_native_views(void) {
     abi_case(17, "native_abi_min=14\nnative_abi_max=16", NULL);
     abi_case(17, "native_abi_min=17\nnative_abi_max=13", NULL);
     abi_case(117, "native_abi_min=13\nnative_abi_max=13", "17");
-    abi_case(118, "native_abi_min=17\nnative_abi_max=17", NULL);
+    // ---- v18 negotiation matrix (host max 18; v17 prefix/v13 unchanged) ----
+    abi_case(17, "native_abi_min=17\nnative_abi_max=17", "17");   // explicit 17..17 -> v17 (never auto-upgrades)
+    abi_case(17, "native_abi_min=13\nnative_abi_max=17", "17");   // 13..17 -> v17
+    abi_case(118, "", "18");                                       // export 18..18 -> v18
+    abi_case(218, "native_abi_min=17\nnative_abi_max=17", "18");   // exports win over manifest 17..17 -> v18
+    abi_case(318, "", "18");                                       // export 17..18 -> highest common v18
+    abi_case(318, "native_abi_min=13\nnative_abi_max=18", "18");   // 13..18 -> v18 (export range 17..18)
+    abi_case(18, "native_abi_min=13\nnative_abi_max=18", "18");    // manifest 13..18 -> v18
+    abi_case(18, "native_abi_min=17\nnative_abi_max=18", "18");    // manifest 17..18 -> v18
+    abi_case(18, "native_abi_min=18\nnative_abi_max=18", "18");    // manifest 18..18 -> v18
+    abi_case(18, "native_abi_min=17\nnative_abi_max=17", NULL);    // explicit 17..17 does not reach an 18-only mod
+    abi_case(18, "native_abi_min=13\nnative_abi_max=17", NULL);    // 13..17 does not reach an 18-only mod
+    abi_case(117, "native_abi_min=13\nnative_abi_max=18", "17");   // export 17..17 beats manifest 13..18
+    abi_case(18, "", NULL);                                        // undeclared default {17,13} never gets v18
+    // export 17..18: v18 is tried first; registering host state before failing forbids the v17 retry.
+    {
+        mod("native-test", "kind = native\nnative = abi-418.so\nnative_abi_min=17\nnative_abi_max=18\n", "");
+        const char *ids[] = {"native-test"};
+        start(ids, 1);
+        CHECK(runtime_mods_loaded_count() == 0 && runtime_mods_failed_count() == 1);
+        CHECK(strstr(runtime_mods_last_init_error(), "not retrying older ABI") != NULL);
+        CHECK(strstr(runtime_mods_last_init_error(), "simulated failure after registering host state") != NULL);
+        CHECK(runtime_mods_event_count() == 0);  // event registered before failing was rolled back
+        CHECK(runtime_mods_hook_count() == 0);
+        g_notify_count = 0;
+        runtime_mods_frame(0.016f);
+        CHECK(g_notify_count == 0);  // rolled-back event must not fire
+        stop();
+    }
+    // 19..19 is outside the host range: the error dynamically lists every supported candidate view.
+    abi_case(119, "", NULL);
+    CHECK(strstr(runtime_mods_last_init_error(), "no compatible native ABI") != NULL);
+    CHECK(strstr(runtime_mods_last_init_error(), "v19") != NULL);
+    CHECK(strstr(runtime_mods_last_init_error(), "v13") != NULL);
+    CHECK(strstr(runtime_mods_last_init_error(), "v17") != NULL);
+    CHECK(strstr(runtime_mods_last_init_error(), "v18") != NULL);
+}
+
+// ---- v18 capability / lifecycle / readiness / manifest capability tests ----
+
+static const char *v18_ext(void) {
+#ifdef _WIN32
+    return "dll";
+#else
+    return "so";
+#endif
+}
+
+// Install the native v18 fixture (tests/native_v18_mod.c variants) under mod id "v18".
+static void v18_fixture(const char *lib, const char *extra) {
+    char ini[512];
+    snprintf(ini, sizeof ini, "kind=native\nnative=%s.%s\n%s", lib, v18_ext(), extra ? extra : "");
+    mod("v18", ini, "");
+}
+
+static uint32_t v18_accept_batch(Cpu *cpu, const char *json, uint32_t len) {
+    (void)cpu;
+    (void)json;
+    (void)len;
+    return 0;
+}
+
+static uint32_t v18_reject_batch(Cpu *cpu, const char *json, uint32_t len) {
+    (void)cpu;
+    (void)json;
+    (void)len;
+    rm_host_content_error("v18 batch rejected", 18);
+    return 1;
+}
+
+// Lua mod that tries to claim weapon_piece id from a host.frame event: succeeds only if a failed mod's claim rolled back.
+static void v18_claim_after(uint32_t id) {
+    char lua[512];
+    snprintf(lua, sizeof lua,
+             "assert(rm.event('host.frame', function()\n"
+             "  local ok = rm.content_claim('weapon_piece', %u)\n"
+             "  rm.notify('claim-after', ok and 'ok' or 'taken')\n"
+             "end))\n",
+             id);
+    mod("claim-after", "", lua);
+}
+
+static int v18_state(const char *id, RmModStateV1 *st) {
+    memset(st, 0, sizeof *st);
+    st->size = (uint32_t)sizeof *st;
+    st->version = RM_MOD_STATE_V1;
+    return rm_mod_state_v1(NULL, id, st);
+}
+
+static void test_v18_capabilities_env(void) {
+    printf("\n== v18 capability_query + environment_get (host helpers, native fixture, Lua) ==\n");
+    uint32_t sup = 9, ver = 9, flags = 9;
+    CHECK(rm_host_capability_query(RM_CAP_LIFECYCLE_V1, &sup, &ver, &flags) == 0 && sup == 1 && ver == 1 && flags == 0);
+    CHECK(rm_host_capability_query(RM_CAP_ENVIRONMENT_V1, &sup, &ver, &flags) == 0 && sup == 1 && ver == 1 && flags == 0);
+    CHECK(rm_host_capability_query(RM_CAP_CONTENT32_V1, &sup, &ver, &flags) == 0 && sup == 0 && ver == 0 && flags == 0);
+    CHECK(rm_host_capability_query(RM_CAP_ICON16_V1, &sup, &ver, &flags) == 0 && sup == 0 && ver == 0 && flags == 0);
+    // default build (no EFFEKSEER export): render.effects unsupported; a host exporting rm_native_effects_v1 answers 1/1/flags=1.
+    CHECK(rm_host_capability_query(RM_CAP_RENDER_EFFECTS_V1, &sup, &ver, &flags) == 0 && sup == 0 && ver == 0 && flags == 0);
+    CHECK(rm_host_capability_query(0x9999u, &sup, &ver, &flags) == 0 && sup == 0 && ver == 0 && flags == 0);
+    CHECK(rm_host_capability_query(0u, &sup, &ver, &flags) == 0 && sup == 0 && ver == 0 && flags == 0);
+    // The native fixture validates capability_query (all five IDs, unknown, invalid size/version/flags/NULL -> -1)
+    // and environment_get (client/0, invalid size/version/NULL -> -1) from inside rmod_init.
+    v18_fixture("v18", "");
+    {
+        const char *ids[] = {"v18"};
+        g_notify_count = 0;
+        start(ids, 1);
+        printf("v18 fixture: loaded=%d failed=%d err=%s notify=%d '%s/%s'\n", runtime_mods_loaded_count(),
+               runtime_mods_failed_count(), runtime_mods_last_init_error(), g_notify_count, g_notice_title, g_notice_text);
+        CHECK(runtime_mods_loaded_count() == 1 && runtime_mods_failed_count() == 0);
+        CHECK(g_notify_count == 2 && !strcmp(g_notice_title, "native-v18") && !strcmp(g_notice_text, "ready"));
+        CHECK(rm_host_stage() == RM_STAGE_READY);
+        stop();
+    }
+    // Lua rm.capability / rm.capability_flags: 1/1 + 1/1 + 0/0 placeholders, unknown and invalid args answer 0 (no error).
+    mod("cap-lua", "",
+        "assert(rm.capability(0x0001) == 1 and rm.capability_flags(0x0001) == 0, 'lifecycle')\n"
+        "assert(rm.capability(0x0002) == 1 and rm.capability_flags(0x0002) == 0, 'environment')\n"
+        "assert(rm.capability(0x0003) == 0 and rm.capability_flags(0x0003) == 0, 'content32')\n"
+        "assert(rm.capability(0x0004) == 0 and rm.capability_flags(0x0004) == 0, 'icon16')\n"
+        "assert(rm.capability(0x0005) == 0 and rm.capability_flags(0x0005) == 0, 'effects')\n"
+        "assert(rm.capability(0x9999) == 0 and rm.capability_flags(0x9999) == 0, 'unknown')\n"
+        "assert(rm.capability(0) == 0 and rm.capability_flags(0) == 0, 'zero')\n"
+        "assert(rm.capability(-1) == 0 and rm.capability('x') == 0 and rm.capability() == 0, 'invalid')\n"
+        "rm.notify('cap-lua', 'ok')\n");
+    {
+        const char *ids[] = {"cap-lua"};
+        g_notify_count = 0;
+        start(ids, 1);
+        printf("cap-lua: loaded=%d failed=%d err=%s\n", runtime_mods_loaded_count(), runtime_mods_failed_count(),
+               runtime_mods_last_init_error());
+        CHECK(runtime_mods_loaded_count() == 1 && runtime_mods_failed_count() == 0);
+        CHECK(g_notify_count == 1 && !strcmp(g_notice_title, "cap-lua") && !strcmp(g_notice_text, "ok"));
+        stop();
+    }
+}
+
+static void test_v18_lifecycle_native(void) {
+    printf("\n== v18 lifecycle stages/hooks + readiness (native fixture) ==\n");
+    RmModStateV1 st;
+    int state = -1, stage = -1;
+    char reason[128] = "x";
+    CHECK(rm_host_stage() == RM_STAGE_PRE_REGISTER);
+    CHECK(rm_mod_ready_v1(NULL, "v18") == 0);
+    CHECK(v18_state("v18", &st) == 0 && st.state == RM_MOD_STATE_ABSENT && st.stage == RM_STAGE_PRE_REGISTER && st.reason[0] == 0);
+    CHECK(rm_host_mod_state("v18", &state, &stage, reason, sizeof reason) == 0 && state == RM_MOD_STATE_ABSENT &&
+          stage == RM_STAGE_PRE_REGISTER && reason[0] == 0);
+    CHECK(rm_host_mod_state(NULL, &state, &stage, reason, sizeof reason) == -1);
+    // 1) no content batch: SETUP then READY fire during runtime_mods_init; each hook fires once.
+    v18_fixture("v18", "");
+    {
+        const char *ids[] = {"v18"};
+        g_notify_count = 0;
+        start(ids, 1);
+        CHECK(runtime_mods_loaded_count() == 1 && runtime_mods_failed_count() == 0);
+        CHECK(g_notify_count == 2 && !strcmp(g_notice_title, "native-v18") && !strcmp(g_notice_text, "ready"));
+        CHECK(rm_host_stage() == RM_STAGE_READY);
+        CHECK(rm_host_mod_ready("v18") == 1 && rm_mod_ready_v1(NULL, "v18") == 1);
+        CHECK(v18_state("v18", &st) == 0 && st.state == RM_MOD_STATE_READY && st.stage == RM_STAGE_READY && st.reason[0] == 0);
+        CHECK(rm_host_mod_state("v18", &state, &stage, reason, sizeof reason) == 0 && state == RM_MOD_STATE_READY &&
+              stage == RM_STAGE_READY && reason[0] == 0);
+        CHECK(!runtime_mods_content_pending());
+        runtime_mods_frame(0.016f);
+        runtime_mods_frame(0.016f);
+        runtime_mods_content_drain(NULL, NULL);
+        CHECK(g_notify_count == 2);  // SETUP/READY hooks are one-shot
+        stop();
+        CHECK(g_notify_count == 3 && !strcmp(g_notice_title, "native-v18") && !strcmp(g_notice_text, "shutdown"));
+        CHECK(rm_host_stage() == RM_STAGE_PRE_REGISTER);
+        CHECK(rm_mod_ready_v1(NULL, "v18") == 0);
+        CHECK(v18_state("v18", &st) == 0 && st.state == RM_MOD_STATE_ABSENT && st.stage == RM_STAGE_PRE_REGISTER);
+        stop();
+        CHECK(g_notify_count == 3);  // second shutdown is a no-op
+    }
+    // 2) pending content batch: SETUP fires during init, READY only after drain; readiness/state follow the stage.
+    v18_fixture("v18-content", "");
+    {
+        const char *ids[] = {"v18"};
+        g_notify_count = 0;
+        start(ids, 1);
+        CHECK(runtime_mods_loaded_count() == 1 && runtime_mods_failed_count() == 0);
+        CHECK(runtime_mods_content_pending() == 1);
+        CHECK(rm_host_stage() == RM_STAGE_SETUP);
+        CHECK(g_notify_count == 1 && !strcmp(g_notice_title, "native-v18") && !strcmp(g_notice_text, "setup"));
+        CHECK(rm_mod_ready_v1(NULL, "v18") == 0 && rm_host_mod_ready("v18") == 0);
+        CHECK(v18_state("v18", &st) == 0 && st.state == RM_MOD_STATE_SETUP && st.stage == RM_STAGE_SETUP && st.reason[0] == 0);
+        runtime_mods_content_drain(NULL, v18_accept_batch);
+        CHECK(runtime_mods_content_pending() == 0 && rm_host_stage() == RM_STAGE_READY);
+        CHECK(g_notify_count == 2 && !strcmp(g_notice_text, "ready"));
+        CHECK(rm_mod_ready_v1(NULL, "v18") == 1 && rm_host_mod_ready("v18") == 1);
+        CHECK(v18_state("v18", &st) == 0 && st.state == RM_MOD_STATE_READY && st.stage == RM_STAGE_READY);
+        runtime_mods_content_drain(NULL, v18_accept_batch);
+        CHECK(g_notify_count == 2);  // READY not refired by later drains
+        stop();
+        CHECK(g_notify_count == 3 && !strcmp(g_notice_text, "shutdown"));
+    }
+    // 3) rejected content batch: global stage still becomes READY, but the mod is FAILED/not ready with a reason.
+    v18_fixture("v18-content", "");
+    {
+        const char *ids[] = {"v18"};
+        g_notify_count = 0;
+        start(ids, 1);
+        CHECK(runtime_mods_content_pending() == 1 && rm_host_stage() == RM_STAGE_SETUP);
+        CHECK(rm_mod_ready_v1(NULL, "v18") == 0);
+        runtime_mods_content_drain(NULL, v18_reject_batch);
+        CHECK(runtime_mods_content_pending() == 0 && rm_host_stage() == RM_STAGE_READY);
+        CHECK(g_notify_count == 2 && !strcmp(g_notice_text, "ready"));  // READY hook still fires; mod reports failure
+        CHECK(rm_mod_ready_v1(NULL, "v18") == 0 && rm_host_mod_ready("v18") == 0);
+        CHECK(v18_state("v18", &st) == 0 && st.state == RM_MOD_STATE_FAILED && st.stage == RM_STAGE_READY);
+        CHECK(strstr(st.reason, "v18 batch rejected") != NULL);
+        stop();
+    }
+}
+
+static void test_v18_lifecycle_lua(void) {
+    printf("\n== v18 lifecycle hooks + readiness (Lua) ==\n");
+    RmModStateV1 st;
+    // Lua stage hooks: init-time stage/state/capability view; setup -> ready -> shutdown once; invalid args.
+    mod("lua-life", "",
+        "assert(rm.stage() == 'register', 'init stage='..tostring(rm.stage()))\n"
+        "assert(rm.mod_state('lua-life') == 'registering')\n"
+        "assert(rm.mod_ready('lua-life') == false)\n"
+        "assert(rm.capability(0x0001) == 1 and rm.capability_flags(0x0001) == 0)\n"
+        "assert(rm.capability(0x0002) == 1 and rm.capability_flags(0x0002) == 0)\n"
+        "assert(rm.capability(0x0003) == 0 and rm.capability(0x0004) == 0 and rm.capability(0x9999) == 0)\n"
+        "local hs, err = rm.on_stage('setup', function(st)\n"
+        "  assert(st == 'setup' and rm.stage() == 'setup', 'setup stage')\n"
+        "  assert(rm.mod_state('lua-life') == 'setup')\n"
+        "  assert(rm.mod_ready('lua-life') == false)\n"
+        "  rm.notify('lua-stage', 'setup')\n"
+        "end)\n"
+        "assert(hs, err)\n"
+        "local hr, er = rm.on_stage('ready', function(st)\n"
+        "  assert(st == 'ready' and rm.stage() == 'ready', 'ready stage')\n"
+        "  assert(rm.mod_state('lua-life') == 'ready')\n"
+        "  assert(rm.mod_ready('lua-life') == true)\n"
+        "  rm.notify('lua-stage', 'ready')\n"
+        "end)\n"
+        "assert(hr, er)\n"
+        "local hd, ed = rm.on_stage('shutdown', function(st)\n"
+        "  assert(st == 'shutdown' and rm.stage() == 'shutdown', 'shutdown stage')\n"
+        "  assert(rm.mod_ready('lua-life') == false)\n"
+        "  assert(rm.mod_state('lua-life') == 'setup', 'active non-ready state during shutdown')\n"
+        "  rm.notify('lua-stage', 'shutdown')\n"
+        "end)\n"
+        "assert(hd, ed)\n"
+        "local bad, berr = rm.on_stage('bogus', function() end)\n"
+        "assert(bad == nil and berr ~= nil, 'bad stage accepted')\n"
+        "bad, berr = rm.on_stage('setup', 'not-a-function')\n"
+        "assert(bad == nil and berr ~= nil, 'bad callback accepted')\n"
+        "assert(not rm.stage_hook_remove(99999))\n"
+        "assert(not rm.stage_hook_remove(0))\n");
+    {
+        const char *ids[] = {"lua-life"};
+        g_notify_count = 0;
+        start(ids, 1);
+        printf("lua-life: loaded=%d failed=%d err=%s notify=%d '%s/%s'\n", runtime_mods_loaded_count(),
+               runtime_mods_failed_count(), runtime_mods_last_init_error(), g_notify_count, g_notice_title, g_notice_text);
+        CHECK(runtime_mods_loaded_count() == 1 && runtime_mods_failed_count() == 0);
+        CHECK(g_notify_count == 2 && !strcmp(g_notice_title, "lua-stage") && !strcmp(g_notice_text, "ready"));
+        CHECK(rm_host_stage() == RM_STAGE_READY);
+        CHECK(rm_mod_ready_v1(NULL, "lua-life") == 1);
+        CHECK(v18_state("lua-life", &st) == 0 && st.state == RM_MOD_STATE_READY && st.stage == RM_STAGE_READY);
+        stop();
+        CHECK(g_notify_count == 3 && !strcmp(g_notice_title, "lua-stage") && !strcmp(g_notice_text, "shutdown"));
+        CHECK(rm_mod_ready_v1(NULL, "lua-life") == 0);
+    }
+    // on_stage after init (from a runtime event) is rejected with "only during mod init".
+    mod("lua-late-stage", "",
+        "assert(rm.event('host.frame', function()\n"
+        "  local h, err = rm.on_stage('ready', function() end)\n"
+        "  assert(h == nil and err and string.find(err, 'only during mod init', 1, true), 'late on_stage accepted: '..tostring(err))\n"
+        "  rm.notify('lua-late-stage', 'ok')\n"
+        "end))\n");
+    {
+        const char *ids[] = {"lua-late-stage"};
+        g_notify_count = 0;
+        start(ids, 1);
+        CHECK(runtime_mods_loaded_count() == 1 && runtime_mods_failed_count() == 0);
+        runtime_mods_frame(0.016f);
+        CHECK(g_notify_count == 1 && !strcmp(g_notice_title, "lua-late-stage") && !strcmp(g_notice_text, "ok"));
+        stop();
+    }
+    // Errors in Lua stage callbacks are contained/logged; later hooks still fire; the mod stays healthy.
+    mod("lua-stage-err", "",
+        "assert(rm.on_stage('setup', function() rm.notify('lua-stage-err', 'setup') end))\n"
+        "assert(rm.on_stage('setup', function() error('setup boom') end))\n"
+        "assert(rm.on_stage('ready', function() error('ready boom') end))\n"
+        "assert(rm.on_stage('ready', function() rm.notify('lua-stage-err', 'ready') end))\n");
+    {
+        const char *ids[] = {"lua-stage-err"};
+        const char *log_path = "obj/runtime-mod-test/v18-stage-err.log";
+        remove(log_path);
+        int captured = capture_log_begin(log_path);
+        g_notify_count = 0;
+        start(ids, 1);
+        capture_log_end();
+        CHECK(runtime_mods_loaded_count() == 1 && runtime_mods_failed_count() == 0);
+        CHECK(g_notify_count == 2 && !strcmp(g_notice_title, "lua-stage-err") && !strcmp(g_notice_text, "ready"));
+        CHECK(rm_mod_ready_v1(NULL, "lua-stage-err") == 1);
+        CHECK(runtime_mods_error_count("lua-stage-err") == 0);  // stage callback errors do not poison the mod
+        if (captured) {
+            static char log[65536];
+            int n = read_log_file(log_path, log, sizeof log);
+            // Lua prefixes errors with "main.lua:<line>: " (kept for diagnostics like other callback errors).
+            CHECK(n > 0 && strstr(log, "stage hook 'setup' error:") != NULL && strstr(log, "setup boom") != NULL &&
+                  strstr(log, "stage hook 'ready' error:") != NULL && strstr(log, "ready boom") != NULL);
+        }
+        stop();
+        remove(log_path);
+    }
+    // rm.stage_hook_remove: drop a pending READY hook from SETUP and the SHUTDOWN hook at init; second remove is false.
+    mod("lua-stage-remove", "",
+        "local hh = assert(rm.on_stage('ready', function() rm.notify('lua-stage-remove', 'ready') end))\n"
+        "local hs = assert(rm.on_stage('setup', function()\n"
+        "  assert(rm.stage_hook_remove(hh))\n"
+        "  assert(not rm.stage_hook_remove(hh))\n"
+        "  rm.notify('lua-stage-remove', 'setup')\n"
+        "end))\n"
+        "local hd = assert(rm.on_stage('shutdown', function() rm.notify('lua-stage-remove', 'shutdown') end))\n"
+        "assert(rm.stage_hook_remove(hd))\n");
+    {
+        const char *ids[] = {"lua-stage-remove"};
+        g_notify_count = 0;
+        start(ids, 1);
+        CHECK(runtime_mods_loaded_count() == 1 && runtime_mods_failed_count() == 0);
+        CHECK(rm_host_stage() == RM_STAGE_READY);
+        CHECK(g_notify_count == 1 && !strcmp(g_notice_title, "lua-stage-remove") && !strcmp(g_notice_text, "setup"));
+        CHECK(rm_mod_ready_v1(NULL, "lua-stage-remove") == 1);
+        stop();
+        CHECK(g_notify_count == 1);  // READY hook was removed and SHUTDOWN hook was removed too
+    }
+}
+
+static void test_v18_readiness_content_lua(void) {
+    printf("\n== v18 readiness: content batches, controllers, failed state/reason (Lua) ==\n");
+    RmModStateV1 st;
+    // Batch mod: pending -> SETUP/not ready; accepted drain -> READY/ready.
+    mod("lua-life-content", "",
+        "assert(rm.register_content('{}'))\n"
+        "assert(rm.on_stage('setup', function(st)\n"
+        "  assert(rm.stage() == 'setup' and st == 'setup')\n"
+        "  assert(rm.mod_ready('lua-life-content') == false)\n"
+        "  assert(rm.mod_state('lua-life-content') == 'setup')\n"
+        "  rm.notify('lua-content', st)\n"
+        "end))\n"
+        "assert(rm.on_stage('ready', function(st)\n"
+        "  assert(rm.stage() == 'ready' and st == 'ready')\n"
+        "  assert(rm.mod_ready('lua-life-content') == true)\n"
+        "  assert(rm.mod_state('lua-life-content') == 'ready')\n"
+        "  rm.notify('lua-content', st)\n"
+        "end))\n");
+    {
+        const char *ids[] = {"lua-life-content"};
+        g_notify_count = 0;
+        start(ids, 1);
+        CHECK(runtime_mods_loaded_count() == 1 && runtime_mods_failed_count() == 0);
+        CHECK(runtime_mods_content_pending() == 1 && rm_host_stage() == RM_STAGE_SETUP);
+        CHECK(g_notify_count == 1 && !strcmp(g_notice_title, "lua-content") && !strcmp(g_notice_text, "setup"));
+        CHECK(rm_mod_ready_v1(NULL, "lua-life-content") == 0);
+        CHECK(v18_state("lua-life-content", &st) == 0 && st.state == RM_MOD_STATE_SETUP && st.stage == RM_STAGE_SETUP);
+        runtime_mods_content_drain(NULL, v18_accept_batch);
+        CHECK(runtime_mods_content_pending() == 0 && rm_host_stage() == RM_STAGE_READY);
+        CHECK(g_notify_count == 2 && !strcmp(g_notice_text, "ready"));
+        CHECK(rm_mod_ready_v1(NULL, "lua-life-content") == 1);
+        CHECK(v18_state("lua-life-content", &st) == 0 && st.state == RM_MOD_STATE_READY && st.stage == RM_STAGE_READY);
+        stop();
+    }
+    // Controller without content: ready right after init.
+    mod("lua-ctl", "", "assert(rm.register_controller_v1(function(dt) end))\n");
+    {
+        const char *ids[] = {"lua-ctl"};
+        start(ids, 1);
+        CHECK(runtime_mods_loaded_count() == 1 && rm_host_stage() == RM_STAGE_READY);
+        CHECK(rm_mod_ready_v1(NULL, "lua-ctl") == 1);
+        CHECK(v18_state("lua-ctl", &st) == 0 && st.state == RM_MOD_STATE_READY && st.stage == RM_STAGE_READY);
+        stop();
+    }
+    // Controller with pending batch: not ready until drain accepts; rejected batch -> FAILED + reason.
+    mod("lua-ctl-batch", "", "assert(rm.register_controller_v1(function(dt) end))\nassert(rm.register_content('{}'))\n");
+    {
+        const char *ids[] = {"lua-ctl-batch"};
+        start(ids, 1);
+        CHECK(runtime_mods_content_pending() == 1 && rm_host_stage() == RM_STAGE_SETUP);
+        CHECK(rm_mod_ready_v1(NULL, "lua-ctl-batch") == 0);
+        CHECK(v18_state("lua-ctl-batch", &st) == 0 && st.state == RM_MOD_STATE_SETUP && st.stage == RM_STAGE_SETUP);
+        runtime_mods_content_drain(NULL, v18_accept_batch);
+        CHECK(rm_host_stage() == RM_STAGE_READY && rm_mod_ready_v1(NULL, "lua-ctl-batch") == 1);
+        CHECK(v18_state("lua-ctl-batch", &st) == 0 && st.state == RM_MOD_STATE_READY);
+        stop();
+    }
+    {
+        const char *ids[] = {"lua-ctl-batch"};
+        start(ids, 1);
+        runtime_mods_content_drain(NULL, v18_reject_batch);
+        CHECK(runtime_mods_content_pending() == 0 && rm_host_stage() == RM_STAGE_READY);
+        CHECK(rm_mod_ready_v1(NULL, "lua-ctl-batch") == 0 && rm_host_mod_ready("lua-ctl-batch") == 0);
+        CHECK(v18_state("lua-ctl-batch", &st) == 0 && st.state == RM_MOD_STATE_FAILED && st.stage == RM_STAGE_READY);
+        CHECK(strstr(st.reason, "v18 batch rejected") != NULL);
+        stop();
+    }
+    // Failed init: FAILED state with reason; unknown/disabled ids report ABSENT/DISABLED and are never ready.
+    mod("v18-fail-lua", "", "assert(rm.on_stage('ready', function() rm.notify('v18-fail-lua', 'stale') end))\nerror('lua init boom')\n");
+    {
+        const char *ids[] = {"v18-fail-lua", "lua-ctl"};
+        g_notify_count = 0;
+        start(ids, 2);
+        CHECK(runtime_mods_loaded_count() == 1 && runtime_mods_failed_count() == 1);
+        CHECK(rm_host_stage() == RM_STAGE_READY);
+        CHECK(g_notify_count == 0);  // failed mod's READY hook was rolled back
+        CHECK(rm_mod_ready_v1(NULL, "v18-fail-lua") == 0);
+        CHECK(v18_state("v18-fail-lua", &st) == 0 && st.state == RM_MOD_STATE_FAILED && st.stage == RM_STAGE_READY);
+        CHECK(strstr(st.reason, "lua init boom") != NULL);
+        CHECK(rm_mod_ready_v1(NULL, "lua-ctl") == 1);
+        CHECK(rm_mod_ready_v1(NULL, "no-such-mod") == 0);
+        CHECK(v18_state("no-such-mod", &st) == 0 && st.state == RM_MOD_STATE_ABSENT && st.stage == RM_STAGE_READY && st.reason[0] == 0);
+        CHECK(v18_state("hit-info", &st) == 0 && st.state == RM_MOD_STATE_DISABLED && st.stage == RM_STAGE_READY && st.reason[0] == 0);
+        CHECK(rm_mod_ready_v1(NULL, "hit-info") == 0);
+        CHECK(rm_mod_ready_v1(NULL, NULL) == 0 && rm_mod_ready_v1(NULL, "") == 0);
+        stop();
+    }
+}
+
+static void test_v18_rollback(void) {
+    printf("\n== v18 rollback: failed init removes stage hooks/events/claims (native + Lua) ==\n");
+    RmModStateV1 st;
+    // Native v18-fail: registers SETUP/READY/SHUTDOWN hooks + host.frame event + content claim, then fails.
+    v18_fixture("v18-fail", "");
+    {
+        const char *ids[] = {"v18"};
+        g_notify_count = 0;
+        start(ids, 1);
+        printf("v18-fail: loaded=%d failed=%d err=%s notify=%d\n", runtime_mods_loaded_count(), runtime_mods_failed_count(),
+               runtime_mods_last_init_error(), g_notify_count);
+        CHECK(runtime_mods_loaded_count() == 0 && runtime_mods_failed_count() == 1);
+        CHECK(strstr(runtime_mods_last_init_error(), "v18 fixture failed after registering host state") != NULL);
+        CHECK(runtime_mods_event_count() == 0);
+        CHECK(g_notify_count == 0);  // setup/ready hooks of the failed mod never fired
+        CHECK(rm_host_stage() == RM_STAGE_READY);
+        CHECK(rm_mod_ready_v1(NULL, "v18") == 0);
+        CHECK(v18_state("v18", &st) == 0 && st.state == RM_MOD_STATE_FAILED && st.stage == RM_STAGE_READY);
+        CHECK(strstr(st.reason, "failed after registering host state") != NULL);
+        runtime_mods_frame(0.016f);
+        CHECK(g_notify_count == 0);  // rolled-back event did not fire
+        runtime_mods_content_drain(NULL, NULL);
+        CHECK(g_notify_count == 0);
+        stop();
+        CHECK(g_notify_count == 0);  // SHUTDOWN hook was rolled back too
+    }
+    // Claim rollback: a Lua mod loaded after the failed native mod can claim the same weapon_piece id.
+    v18_fixture("v18-fail", "");
+    v18_claim_after(0x7f71u);
+    {
+        const char *ids[] = {"v18", "claim-after"};
+        g_notify_count = 0;
+        start(ids, 2);
+        CHECK(runtime_mods_loaded_count() == 1 && runtime_mods_failed_count() == 1);
+        CHECK(g_notify_count == 0);
+        runtime_mods_frame(0.016f);
+        CHECK(g_notify_count == 1 && !strcmp(g_notice_title, "claim-after") && !strcmp(g_notice_text, "ok"));
+        stop();
+    }
+    // Lua failed init: stage hooks/event/claim registered before error('...') are dropped.
+    mod("lua-rollback", "",
+        "assert(rm.on_stage('setup', function() rm.notify('lua-rollback', 'stale-setup') end))\n"
+        "assert(rm.on_stage('ready', function() rm.notify('lua-rollback', 'stale-ready') end))\n"
+        "assert(rm.on_stage('shutdown', function() rm.notify('lua-rollback', 'stale-shutdown') end))\n"
+        "assert(rm.event('host.frame', function() rm.notify('lua-rollback', 'stale-event') end))\n"
+        "assert(rm.content_claim('weapon_piece', 0x7f72))\n"
+        "error('rollback after register')\n");
+    {
+        const char *ids[] = {"lua-rollback"};
+        g_notify_count = 0;
+        start(ids, 1);
+        CHECK(runtime_mods_loaded_count() == 0 && runtime_mods_failed_count() == 1);
+        CHECK(strstr(runtime_mods_last_init_error(), "rollback after register") != NULL);
+        CHECK(runtime_mods_event_count() == 0 && g_notify_count == 0);
+        CHECK(v18_state("lua-rollback", &st) == 0 && st.state == RM_MOD_STATE_FAILED &&
+              strstr(st.reason, "rollback after register") != NULL);
+        runtime_mods_frame(0.016f);
+        runtime_mods_content_drain(NULL, NULL);
+        CHECK(g_notify_count == 0);
+        stop();
+        CHECK(g_notify_count == 0);
+    }
+    v18_claim_after(0x7f72u);
+    {
+        const char *ids[] = {"lua-rollback", "claim-after"};
+        g_notify_count = 0;
+        start(ids, 2);
+        CHECK(runtime_mods_loaded_count() == 1 && runtime_mods_failed_count() == 1);
+        CHECK(g_notify_count == 0);
+        runtime_mods_frame(0.016f);
+        CHECK(g_notify_count == 1 && !strcmp(g_notice_title, "claim-after") && !strcmp(g_notice_text, "ok"));
+        stop();
+    }
+}
+
+static void test_v18_manifest_capabilities(void) {
+    printf("\n== v18 manifest capability negotiation (requires/optional, @min_version, parse errors) ==\n");
+    // Satisfied required capabilities (hex, decimal, space/comma tokens, @1) load normally; init runs.
+    mod("cap-ok", "requires_capabilities = 0x0001, 0x0002@1\noptional_capabilities = 0x0001 0x0002\n",
+        "rm.notify('cap-ok', 'init')\n");
+    {
+        const char *ids[] = {"cap-ok"};
+        g_notify_count = 0;
+        start(ids, 1);
+        printf("cap-ok: loaded=%d failed=%d err=%s\n", runtime_mods_loaded_count(), runtime_mods_failed_count(),
+               runtime_mods_last_init_error());
+        CHECK(runtime_mods_loaded_count() == 1 && runtime_mods_failed_count() == 0);
+        CHECK(g_notify_count == 1 && !strcmp(g_notice_title, "cap-ok") && !strcmp(g_notice_text, "init"));
+        stop();
+    }
+    mod("cap-decimal", "requires_capabilities = 1\n", "rm.notify('cap-decimal', 'init')\n");
+    {
+        const char *ids[] = {"cap-decimal"};
+        g_notify_count = 0;
+        start(ids, 1);
+        CHECK(runtime_mods_loaded_count() == 1 && g_notify_count == 1 && !strcmp(g_notice_text, "init"));
+        stop();
+    }
+    // Missing required capabilities fail before instantiation (init never runs); error lists missing tokens in order.
+    mod("cap-missing", "requires_capabilities = 0x0005, 0x0003, 0x0001@2\n", "rm.notify('cap-missing', 'init')\n");
+    {
+        const char *ids[] = {"cap-missing"};
+        g_notify_count = 0;
+        start(ids, 1);
+        printf("cap-missing: loaded=%d failed=%d err=%s\n", runtime_mods_loaded_count(), runtime_mods_failed_count(),
+               runtime_mods_last_init_error());
+        CHECK(runtime_mods_loaded_count() == 0 && runtime_mods_failed_count() == 1);
+        CHECK(g_notify_count == 0);  // init was never instantiated/run
+        CHECK(strstr(runtime_mods_last_init_error(), "missing required capabilities: 0x0005, 0x0003, 0x0001@2") != NULL);
+        stop();
+    }
+    // @min_version: lifecycle v1 satisfies @1 but not @2; unsupported ID fails regardless of version.
+    mod("cap-min-ok", "requires_capabilities = 0x0001@1\n", "rm.notify('cap-min-ok', 'init')\n");
+    {
+        const char *ids[] = {"cap-min-ok"};
+        g_notify_count = 0;
+        start(ids, 1);
+        CHECK(runtime_mods_loaded_count() == 1 && g_notify_count == 1 && !strcmp(g_notice_text, "init"));
+        stop();
+    }
+    mod("cap-min-bad", "requires_capabilities = 0x0001@2\n", "rm.notify('cap-min-bad', 'init')\n");
+    {
+        const char *ids[] = {"cap-min-bad"};
+        g_notify_count = 0;
+        start(ids, 1);
+        CHECK(runtime_mods_loaded_count() == 0 && runtime_mods_failed_count() == 1 && g_notify_count == 0);
+        CHECK(strstr(runtime_mods_last_init_error(), "missing required capabilities: 0x0001@2") != NULL);
+        stop();
+    }
+    mod("cap-min-fx", "requires_capabilities = 0x0005@2\n", "rm.notify('cap-min-fx', 'init')\n");
+    {
+        const char *ids[] = {"cap-min-fx"};
+        g_notify_count = 0;
+        start(ids, 1);
+        CHECK(runtime_mods_loaded_count() == 0 && runtime_mods_failed_count() == 1 && g_notify_count == 0);
+        CHECK(strstr(runtime_mods_last_init_error(), "missing required capabilities: 0x0005@2") != NULL);
+        stop();
+    }
+    // Native v18 fixture: a missing required capability fails before rmod_init, so no stage hooks/notifications run.
+    v18_fixture("v18", "requires_capabilities = 0x0005\n");
+    {
+        const char *ids[] = {"v18"};
+        g_notify_count = 0;
+        start(ids, 1);
+        CHECK(runtime_mods_loaded_count() == 0 && runtime_mods_failed_count() == 1 && g_notify_count == 0);
+        CHECK(strstr(runtime_mods_last_init_error(), "missing required capabilities: 0x0005") != NULL);
+        CHECK(rm_host_stage() == RM_STAGE_READY);  // no pending content, and no callbacks from the failed mod
+        stop();
+    }
+    // Optional capabilities missing: log once, continue loading (mod may degrade); satisfied optional logs nothing.
+    {
+        const char *log_path = "obj/runtime-mod-test/v18-optional.log";
+        remove(log_path);
+        int captured = capture_log_begin(log_path);
+        mod("cap-opt", "requires_capabilities = 0x0001\noptional_capabilities = 0x0005, 0x0003@2\n",
+            "rm.notify('cap-opt', 'init')\n");
+        const char *ids[] = {"cap-opt"};
+        g_notify_count = 0;
+        start(ids, 1);
+        capture_log_end();
+        CHECK(runtime_mods_loaded_count() == 1 && runtime_mods_failed_count() == 0);
+        CHECK(g_notify_count == 1 && !strcmp(g_notice_title, "cap-opt") && !strcmp(g_notice_text, "init"));
+        if (captured) {
+            static char log[65536];
+            int n = read_log_file(log_path, log, sizeof log);
+            printf("v18 optional log: %d bytes\n", n);
+            CHECK(n > 0 && strstr(log, "[rm] cap-opt: optional capabilities unavailable: 0x0005, 0x0003@2") != NULL);
+        } else {
+            printf("stderr log capture unavailable; skipped optional capability log check\n");
+        }
+        stop();
+        remove(log_path);
+    }
+    {
+        const char *log_path = "obj/runtime-mod-test/v18-optional-ok.log";
+        remove(log_path);
+        int captured = capture_log_begin(log_path);
+        mod("cap-opt-ok", "optional_capabilities = 0x0001, 0x0002@1\n", "rm.notify('cap-opt-ok', 'init')\n");
+        const char *ids[] = {"cap-opt-ok"};
+        g_notify_count = 0;
+        start(ids, 1);
+        capture_log_end();
+        CHECK(runtime_mods_loaded_count() == 1 && g_notify_count == 1 && !strcmp(g_notice_text, "init"));
+        if (captured) {
+            static char log[65536];
+            int n = read_log_file(log_path, log, sizeof log);
+            CHECK(n > 0 && strstr(log, "[rm] cap-opt-ok: optional capabilities unavailable") == NULL);
+        }
+        stop();
+        remove(log_path);
+    }
+    // Invalid capability manifests fail parsing (init never runs) with a readable error.
+    static const struct { const char *id, *cap, *needle; } bad[] = {
+        {"cap-bad-id", "requires_capabilities = 0xZZ\n", "bad capability id '0xZZ'"},
+        {"cap-bad-ver", "requires_capabilities = 0x0001@0\n", "bad capability version in '0x0001@0'"},
+        {"cap-bad-tail", "requires_capabilities = 0x0001x\n", "bad capability token '0x0001x'"},
+        {"cap-dup", "requires_capabilities = 0x0001, 1\n", "duplicate capability id 0x0001"},
+        {"cap-empty", "requires_capabilities =\n", "empty capability list"},
+        {"cap-many", "requires_capabilities = 1,2,3,4,5,6,7,8,9,10,11,12,13,14,15,16,17\n",
+         "too many capability entries (max 16)"},
+    };
+    for (size_t i = 0; i < sizeof bad / sizeof bad[0]; i++) {
+        mod(bad[i].id, bad[i].cap, "rm.notify('cap-bad', 'init')\n");
+        const char *ids[] = {bad[i].id};
+        g_notify_count = 0;
+        start(ids, 1);
+        printf("[%s] loaded=%d failed=%d err=%s\n", bad[i].id, runtime_mods_loaded_count(), runtime_mods_failed_count(),
+               runtime_mods_last_init_error());
+        CHECK(runtime_mods_loaded_count() == 0 && runtime_mods_failed_count() == 1);
+        CHECK(g_notify_count == 0);
+        CHECK(strstr(runtime_mods_last_init_error(), bad[i].needle) != NULL);
+        stop();
+    }
 }
 
 
@@ -5793,6 +6428,22 @@ static int wasm_tests_enabled(void) {
     const char *skip = getenv("RM_TEST_SKIP_WASM");
     return rm_wasm_available() && (!skip || *skip != '1');
 }
+static void test_wasm_v18(void) {
+    printf("\n== v18 WASM query imports (rm_capability_version/flags, rm_stage, rm_mod_ready, rm_mod_state) ==\n");
+    const char *ids[] = {"wasm-v18"};
+    mod(ids[0], "kind=wasm\nwasm=mod.wasm\n", "");
+    g_notify_count = 0;
+    start(ids, 1);
+    printf("wasm-v18: loaded=%d failed=%d err=%s\n", runtime_mods_loaded_count(), runtime_mods_failed_count(),
+           runtime_mods_last_init_error());
+    CHECK(runtime_mods_loaded_count() == 1 && runtime_mods_failed_count() == 0);
+    CHECK(rm_host_stage() == RM_STAGE_READY && rm_mod_ready_v1(NULL, "wasm-v18") == 1);
+    CHECK(g_notify_count == 0);
+    runtime_mods_frame(0.016f);
+    printf("wasm-v18: notify=%d '%s/%s'\n", g_notify_count, g_notice_title, g_notice_text);
+    CHECK(g_notify_count == 1 && !strcmp(g_notice_title, "wasm-v18") && !strcmp(g_notice_text, "ok"));
+    stop();
+}
 static void test_wasm_raw(void) {
     printf("\n== WASM raw full-frame call + hook call frame (rm_guest_call_raw / rm_call_point_raw) ==\n");
     if (!wasm_tests_enabled()) return;
@@ -7680,6 +8331,12 @@ int main(int argc, char **argv) {
     test_dependency_tiers();
     test_mod_panel();
     test_native_views();
+    test_v18_capabilities_env();
+    test_v18_lifecycle_native();
+    test_v18_lifecycle_lua();
+    test_v18_readiness_content_lua();
+    test_v18_rollback();
+    test_v18_manifest_capabilities();
     test_native_scene();
     test_native_origin();
     test_native();
@@ -7751,6 +8408,7 @@ int main(int argc, char **argv) {
         test_wasm_aot();
     test_wasm_p4();
     test_wasm_raw();
+    test_wasm_v18();
     {
         printf("\n== P4 C content library (WASM): register/lookup/clone/patch/equip/unequip ==\n");
         setup_fake_player();

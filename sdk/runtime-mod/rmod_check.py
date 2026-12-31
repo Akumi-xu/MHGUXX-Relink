@@ -1,10 +1,12 @@
 #!/usr/bin/env python3
 """Static checker for MHGUXX-Relink Runtime Mods (Phase 1.5: trust model, dependencies, Lua + native).
 
-Checks manifest fields, `[mod] provides` aliases, the six dependency/conflict sections
-(required/optional/conflicts/recommends/suggests/soft_conflicts), load order and load-order/alias cycles.
-Advisory-tier findings ([recommends], [suggests], [soft_conflicts]) are reported as warnings; only hard
-manifest/dependency/conflict/cycle problems are errors.
+Checks manifest fields, `[mod] provides` aliases, v18 capability requirements (`requires_capabilities` /
+`optional_capabilities`), the six dependency/conflict sections (required/optional/conflicts/recommends/
+suggests/soft_conflicts), load order and load-order/alias cycles.
+Advisory-tier findings ([recommends], [suggests], [soft_conflicts]) and capability advisory findings (unknown
+IDs, reserved or version-mismatched capabilities) are reported as warnings; only hard manifest/dependency/
+conflict/cycle/capability-syntax problems are errors.
 
 Usage: rmod_check.py [-q] MOD_DIR [MOD_DIR...]
 Exit status: 0 no errors (warnings allowed), 1 errors, 2 usage/I/O.
@@ -118,7 +120,8 @@ KNOWN_API = {
     "SCENE_VERSION_V1", "SCENE_ADDITIVE_V1", "SCENE_RADIAL_V1",
     "SCENE_TEXTURED_V1", "SCENE_MAX_SIDE_V1", "SCENE_MAX_VERTICES_V1", "SCENE_DEPTH_FADE_V1",
     "SCENE_SOFT_EDGE_V1",
-    "mod_loaded", "mod_version", "BEFORE", "AROUND", "AFTER", "REPLACE", "OVERRIDE",
+    "mod_loaded", "mod_version", "capability", "capability_flags", "stage", "mod_ready", "mod_state", "on_stage",
+    "stage_hook_remove", "BEFORE", "AROUND", "AFTER", "REPLACE", "OVERRIDE",
 }
 EVENTS = {"host.frame", "host.settings_save", "game.update", "game.hit", "game.monster.apply", "game.monster.aggro",
           "game.reaction.rank", "game.net.action", "game.equip.lookup", "game.hit.damage", "game.hit.settle",
@@ -131,6 +134,19 @@ MOD_ID_RE = re.compile(r"[A-Za-z0-9._-]{1,48}")
 MAX_DEPS = 32
 MAX_PROVIDES = 16
 MAX_ORDER = 16
+MAX_CAPABILITIES = 16
+# v18 capability table (runtime/mod_capabilities.h): id -> (name, capability_version provided by this host;
+# 0 = reserved/proposed placeholder, not supported). Only render.effects is dynamic at runtime (v1/experimental
+# on hosts that export rm_native_effects_v1; 0/0 otherwise).
+CAPABILITIES = {
+    0x0001: ("lifecycle", 1),
+    0x0002: ("environment", 1),
+    0x0003: ("content32", 0),
+    0x0004: ("icon16", 0),
+    0x0005: ("render.effects", 1),
+    0x0006: ("content32.catalog", 0),
+}
+CAPABILITY_NAMES = ", ".join(f"0x{cid:04x} {name}" for cid, (name, _v) in CAPABILITIES.items())
 REQUIRED = ("id", "name", "version", "kind", "api", "game")
 
 
@@ -306,6 +322,88 @@ def _version_in_range(version: str, rng: str) -> bool:
 def parse_provides(value: str) -> list[str]:
     """Split a `[mod] provides = a, b` value the same way the loader does (comma/space/tab separated)."""
     return [tok for tok in re.split(r"[\s,]+", (value or "").strip()) if tok]
+
+
+_CAP_ID_PREFIX_RE = re.compile(r"0[xX][0-9a-fA-F]+|0[0-7]*|[1-9][0-9]*")
+_CAP_VER_RE = re.compile(r"[0-9]+\Z")
+
+
+def parse_capability_token(tok: str) -> tuple[int, int, str | None]:
+    """Parse one capability token `ID[@MIN_VERSION]` the way the C loader does.
+
+    ID follows the loader's `strtoul(token, &end, 0)`: `0x`/`0X` hex, leading-zero octal, or decimal, in
+    1..0xffffffff (0 is invalid). A numeric prefix followed by anything other than `@...` is a bad token.
+    `@MIN_VERSION` is decimal 1..0xffffffff, default 1. Returns (capability_id, min_version, error).
+    """
+    m = _CAP_ID_PREFIX_RE.match(tok)
+    if not m:
+        return 0, 0, f"bad capability id '{tok}' (expected 0x.... or decimal)"
+    body, rest = m.group(0), tok[m.end():]
+    if body[:2] in ("0x", "0X"):
+        base = 16
+    elif len(body) > 1 and body[0] == "0":
+        base = 8
+    else:
+        base = 10
+    cap_id = int(body, base)
+    if cap_id == 0 or cap_id > 0xFFFFFFFF:
+        return 0, 0, f"bad capability id '{tok}' (expected 0x.... or decimal)"
+    min_version = 1
+    if rest.startswith("@"):
+        ver_text = rest[1:]
+        if not _CAP_VER_RE.fullmatch(ver_text) or not 1 <= int(ver_text) <= 0xFFFFFFFF:
+            return 0, 0, f"bad capability version in '{tok}' (expected id@N)"
+        min_version = int(ver_text)
+    elif rest:
+        return 0, 0, f"bad capability token '{tok}'"
+    return cap_id, min_version, None
+
+
+def _check_capability_list(mf: dict[str, str], key: str, errors: list[str], warnings: list[str]) -> list[tuple[int, int]]:
+    """Validate one `[mod] requires_capabilities` / `optional_capabilities` list (loader-aligned).
+
+    Structure problems are errors (empty list, >16 entries, bad token/version, duplicate ID); unknown IDs,
+    reserved placeholders (0x0003/0x0004) and @min_version above this host's capability version are warnings.
+    """
+    if key not in mf:
+        return []
+    tokens = parse_provides(mf.get(key, ""))
+    entries: list[tuple[int, int]] = []
+    if not tokens:
+        errors.append(f"mod.ini: [mod] {key} is empty")
+        return entries
+    if len(tokens) > MAX_CAPABILITIES:
+        errors.append(f"mod.ini: too many [mod] {key} entries ({len(tokens)}; max {MAX_CAPABILITIES})")
+    required = key == "requires_capabilities"
+    seen: set[int] = set()
+    for tok in tokens:
+        cap_id, min_version, why = parse_capability_token(tok)
+        if why:
+            errors.append(f"mod.ini: [mod] {key} has {why}")
+            continue
+        if cap_id in seen:
+            errors.append(f"mod.ini: [mod] {key} has duplicate capability id 0x{cap_id:04x}")
+            continue
+        seen.add(cap_id)
+        entries.append((cap_id, min_version))
+        info = CAPABILITIES.get(cap_id)
+        if info is None:
+            if required:
+                warnings.append(f"mod.ini: [mod] {key} references unknown capability id 0x{cap_id:04x} "
+                                f"(loads only on hosts that provide it; known: {CAPABILITY_NAMES})")
+            else:
+                warnings.append(f"mod.ini: [mod] {key} references unknown capability id 0x{cap_id:04x} "
+                                f"(ignored on hosts that do not provide it; known: {CAPABILITY_NAMES})")
+        elif min_version > info[1]:
+            what = (f"reserved capability 0x{cap_id:04x} ({info[0]})" if info[1] == 0
+                    else f"capability 0x{cap_id:04x} ({info[0]})")
+            if required:
+                warnings.append(f"mod.ini: [mod] {key} needs {what} @{min_version}, "
+                                f"this host provides v{info[1]} (mod fails to load here)")
+            else:
+                warnings.append(f"mod.ini: [mod] {key} needs {what} @{min_version}, "
+                                f"this host provides v{info[1]} (unavailable here; optional, the mod should degrade)")
+    return entries
 
 
 def _split_order(value: str) -> list[str]:
@@ -599,6 +697,16 @@ def check_mod(path: str | Path) -> tuple[list[str], list[str]]:
                 errors.append(f"mod.ini: [mod] provides alias '{tok}' duplicates mod id")
                 continue
             self_provides.append(tok)
+
+    # v18 capability requirements: `[mod] requires_capabilities` / `optional_capabilities`, comma/space/tab
+    # separated `ID[@MIN_VERSION]` tokens (hex 0x.... or decimal), max 16 each. The runtime checks these before
+    # instantiation; here we only validate syntax/structure (errors) and warn about IDs this host cannot satisfy.
+    req_caps = _check_capability_list(mf, "requires_capabilities", errors, warnings)
+    opt_caps = _check_capability_list(mf, "optional_capabilities", errors, warnings)
+    for cap_id, _min_ver in req_caps:
+        if any(cid == cap_id for cid, _v in opt_caps):
+            warnings.append(f"mod.ini: [mod] capability 0x{cap_id:04x} is listed in both requires_capabilities "
+                            "and optional_capabilities (required wins; drop it from optional)")
 
     # entry files
     if kind == "lua":

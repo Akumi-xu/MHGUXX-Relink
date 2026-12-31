@@ -46,7 +46,9 @@ RM_NATIVE_EXPORT int rmod_init(const RmHostApi *api) {
     submit = (RmSceneSubmitFnV1)dlsym(RTLD_DEFAULT, "rm_native_scene_submit_v1");
 #endif
     loaded = 0;
-    if (!atlas || !submit || api->version != 17 || api->size != sizeof *api) return -1;
+    // Declared native_abi_min=17 -> v17 view (992); accept v18 (1016) too (v17 prefix only).
+    if (!atlas || !submit || !((api->version == 17 && api->size == RM_NATIVE_ABI_V17_SIZE) ||
+                               (api->version == 18 && api->size == sizeof(RmHostApi)))) return -1;
     int h;
     return api->event_add(api, "host.frame", 0, frame, NULL, &h);
 }

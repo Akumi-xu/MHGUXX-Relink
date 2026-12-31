@@ -93,7 +93,8 @@ RM_NATIVE_EXPORT int rmod_init(const RmHostApi *api) {
     set64 = (RmF64SetFn)RESOLVE("rm_native_call_f64_set");
     if (!get32 || !set32 || !get64 || !set64) return 1;
     g_api = api;
-    if (!api || api->size < sizeof(RmHostApi) || api->version != RM_NATIVE_API_VERSION) return 1;
+    // Undeclared ABI -> v17 view (992); accept v18 (1016) too: this fixture only uses v17-prefix fields.
+    if (!api || (api->version != 17 && api->version != 18) || api->size < RM_NATIVE_ABI_V17_SIZE) return 1;
     // Dependency ordering: the host must have loaded dep-lib before this native mod's init.
     if (!api->mod_loaded(api, "dep-lib")) return 2;
     const char *v = api->mod_version(api, "dep-lib");

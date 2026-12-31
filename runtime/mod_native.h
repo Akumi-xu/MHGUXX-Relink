@@ -41,18 +41,27 @@
 #include <stdint.h>
 
 #include "mod_api.h"
+#include "mod_capabilities.h"
 
 #ifdef __cplusplus
 extern "C" {
 #endif
 
-#define RM_NATIVE_API_VERSION 17
+#define RM_NATIVE_API_VERSION 18
 // ABI compatibility policy (docs/RUNTIME-MODS-NATIVE-ABI-POLICY.md): v17 layout is FROZEN; future APIs are added at
 // the END of RmHostApi (version bump) or as separate exports. Native mods may declare a supported range via mod.ini
 // `native_abi_min`/`native_abi_max` or exports `uint32_t rmod_abi_min(void)`/`rmod_abi_max(void)`; undeclared mods get
 // v17 (with v13 fallback). Check fields before use: (api->version >= 18 && api->size >= ...) or RM_HOST_HAS_FIELD.
 #define RM_NATIVE_ABI_MIN 13
 #define RM_NATIVE_ABI_MAX RM_NATIVE_API_VERSION
+// Fixed view sizes (never sizeof(RmHostApi) for old views): v13 = 944 B, v17 = 992 B (v17 prefix of v18).
+#define RM_NATIVE_ABI_V13_SIZE 944u
+#define RM_NATIVE_ABI_V17_SIZE 992u
+// v18: capabilities + lifecycle + environment. Appended after the v17 prefix; v17 mods keep the v17 view.
+#define RM_NATIVE_CAPABILITY_V1 1u
+#define RM_NATIVE_LIFECYCLE_V1 1u
+#define RM_NATIVE_ENVIRONMENT_V1 1u
+#define RM_MOD_STATE_V1 1u
 // Largest stack argument index range accepted by call_arg/call_set_arg (indexes 4..4+RM_CALL_STACK_ARG_MAX-1).
 #define RM_CALL_STACK_ARG_MAX 4096u
 #define RM_HOST_HAS_FIELD(api, field) \
@@ -258,6 +267,70 @@ typedef struct RmNativeUiFontV1 {
 typedef const RmNativeUiFontV1 *(*RmNativeUiFontV1Fn)(void);
 RM_NATIVE_EXPORT const RmNativeUiFontV1 *rm_native_ui_font_v1(void);
 
+// ---- v18 types (appended; see docs/RUNTIME-MODS-ABI-V18-RFC.md) ----
+
+// Capability query (v18 capability_query). capability_id: RM_CAP_* above; stable, never reused.
+// Returns: 0 answered (including supported=0), -1 invalid arguments. flags: bit0 experimental.
+typedef struct RmCapabilityQueryV1 {
+    uint32_t size;                // in: sizeof(RmCapabilityQueryV1) == 24
+    uint32_t version;             // in: RM_NATIVE_CAPABILITY_V1 == 1
+    uint32_t capability_id;       // in: RM_CAP_*
+    uint32_t supported;           // out: 1 available, 0 unknown or unavailable
+    uint32_t capability_version;  // out: version starting at 1; 0 when unsupported
+    uint32_t flags;               // in: 0; out: bit0 experimental
+} RmCapabilityQueryV1;
+
+// Lifecycle stages (U32). Mods observe/register hooks for SETUP, READY and SHUTDOWN; PRE_REGISTER
+// and REGISTER are reported while the loader is still instantiating mods.
+enum {
+    RM_STAGE_PRE_REGISTER = 0,
+    RM_STAGE_REGISTER = 1,
+    RM_STAGE_SETUP = 2,
+    RM_STAGE_READY = 3,
+    RM_STAGE_SHUTDOWN = 4
+};
+typedef void (*RmLifecycleFn)(const RmHostApi *api, void *user, int stage);
+
+// lifecycle_register: one callback per call, registered during rmod_init; returns 0 ok / -1 error
+// (api->last_error). stage must be RM_STAGE_SETUP, RM_STAGE_READY or RM_STAGE_SHUTDOWN; flags 0.
+// Callbacks are removed automatically on init rollback / shutdown; v1 has no explicit remove.
+typedef struct RmLifecycleOpsV1 {
+    uint32_t size;      // in: sizeof(RmLifecycleOpsV1) == 32
+    uint32_t version;   // in: RM_NATIVE_LIFECYCLE_V1 == 1
+    uint32_t stage;     // in: RM_STAGE_SETUP | RM_STAGE_READY | RM_STAGE_SHUTDOWN
+    uint32_t flags;     // in: 0 (reserved)
+    RmLifecycleFn fn;   // in: callback
+    void *user;         // in: opaque user pointer
+} RmLifecycleOpsV1;
+
+// environment_get: current environment. mode = RM_ENV_CLIENT now; server/headless values are reserved
+// for U30 and are not reported until a server/headless runtime exists. flags reserved (0).
+#define RM_ENV_CLIENT 1u
+#define RM_ENV_SERVER 2u
+typedef struct RmEnvironmentV1 {
+    uint32_t size;     // in: sizeof(RmEnvironmentV1) == 16
+    uint32_t version;  // in: RM_NATIVE_ENVIRONMENT_V1 == 1
+    uint32_t mode;     // out: RM_ENV_*
+    uint32_t flags;    // out: reserved (0)
+} RmEnvironmentV1;
+
+// Independent optional export rm_mod_state_v1 (does not change RmHostApi). Query one mod's state.
+enum {
+    RM_MOD_STATE_ABSENT = 0,
+    RM_MOD_STATE_REGISTERING = 1,
+    RM_MOD_STATE_SETUP = 2,
+    RM_MOD_STATE_READY = 3,
+    RM_MOD_STATE_FAILED = 4,
+    RM_MOD_STATE_DISABLED = 5
+};
+typedef struct RmModStateV1 {
+    uint32_t size;      // in: sizeof(RmModStateV1) == 144
+    uint32_t version;   // in: RM_MOD_STATE_V1 == 1
+    uint32_t state;     // out: RM_MOD_STATE_*
+    uint32_t stage;     // out: current global RM_STAGE_*
+    char reason[128];   // out: failure/rejection reason (UTF-8, NUL-terminated; empty if none)
+} RmModStateV1;
+
 struct RmHostApi {
     uint32_t size;     // sizeof(RmHostApi) in this host; check it is at least what your build needs
     uint32_t version;  // RM_NATIVE_API_VERSION
@@ -423,7 +496,21 @@ struct RmHostApi {
     const char *(*mod_version)(const RmHostApi *api, const char *id);
     uint32_t (*game_base)(const RmHostApi *api);  // main module text base (for absolute/offset targets)
     const char *(*last_error)(const RmHostApi *api);
+
+    // ---- v18 (appended after the frozen 992-byte v17 prefix; v17 views stop before these) ----
+    // Capability discovery: returns 0 answered / -1 invalid arguments; see RmCapabilityQueryV1.
+    int (*capability_query)(const RmHostApi *api, RmCapabilityQueryV1 *query);
+    // Lifecycle callback registration (setup/ready/shutdown); during rmod_init only; 0 ok / -1 error.
+    int (*lifecycle_register)(const RmHostApi *api, const RmLifecycleOpsV1 *ops);
+    // Environment query (client/server/headless); 0 ok / -1 invalid arguments.
+    int (*environment_get)(const RmHostApi *api, RmEnvironmentV1 *out);
 };
+
+// Independent optional exports (resolve with rm_native_lookup; available on v18 hosts):
+// rm_mod_ready_v1: 1 when the mod is active and ready for gameplay, 0 otherwise (unknown/absent/failed/not ready).
+RM_NATIVE_EXPORT int rm_mod_ready_v1(const RmHostApi *api, const char *id);
+// rm_mod_state_v1: fill RmModStateV1 (state/stage/reason). Returns 0 ok, -1 invalid arguments.
+RM_NATIVE_EXPORT int rm_mod_state_v1(const RmHostApi *api, const char *id, RmModStateV1 *out);
 
 #ifdef __cplusplus
 }
