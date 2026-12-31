@@ -7,6 +7,7 @@
 #include <stdbool.h>
 #include <stddef.h>
 #include <stdint.h>
+#include "roomkind.h"
 
 #ifdef __cplusplus
 extern "C" {
@@ -45,6 +46,10 @@ uint32_t ldn_own_ip(void);        // 0 without a network
 // The other players in the network (not this one): their addresses and names (UTF-8, as the game gave them); how many
 int ldn_players(uint32_t *ips, char (*names)[33], int max);
 uint32_t ldn_broadcast_ip(void);
+// Hubs from the last Scan, in the order the game received them: host hunter name and marked room type. Fills up to
+// max, returns how many were stored (all found rows when max covers them). Used by the network settings page.
+typedef struct { char host[33]; uint8_t kind; } LdnFoundRoom;
+int ldn_rooms_found(LdnFoundRoom *out, int max);
 bool ldn_join_has_peer(uint32_t ip);  // that IP is a live/connected peer in the current network (live join)
 uint32_t ldn_trial_peer(void);    // the sole other connected peer's IP, or 0 if none / ambiguous (live join)
 void ldn_send(const VPacket *p, const void *data, uint32_t len);  // from a local socket: into the network

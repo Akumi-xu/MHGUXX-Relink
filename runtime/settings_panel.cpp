@@ -3738,6 +3738,33 @@ std::vector<Row> main_rows() {
         r.back().help = tr("When off, you can't ask to join a quest in progress, and new hunters are refused when they ask to join yours. Hunters already in a quest keep playing as usual. Takes effect when saved.");
         action(r, "livejoin.join", tr("Join an ongoing quest"), []() { quest_live_join_request(); }, c.allow_live_join != 0);
         r.back().help = tr("Join a quest other hunters have already started, from the same hub: direct, hub server, Ryujinx and room networks work. Up to four hunters; with more than one joining, do it one at a time and wait for each to enter before clicking again.");
+        add_choice(r, "room.type", "Room type", c.room_type, {tr("Auto"), tr("No mods / assist only"), tr("Modded")},
+                   [](int v) { c.room_type = v; }, ini("RoomType"));
+        r.back().help = tr("The kind of hub you create. Auto marks it as Modded when this game has Forge mods, enabled cheat codes or Runtime Mods loaded, and as No mods / assist only otherwise. Choose No mods / assist only yourself when your mods only assist you and don't change gameplay for other hunters. Hub listings and joins say which kind a hub is; nobody is blocked from joining either kind. Takes effect at the next hub you create.");
+        header(r, "rooms.header", tr("Rooms in the last search"));
+        {
+            LdnFoundRoom rooms[24];
+            int nr = ldn_rooms_found(rooms, 24);
+            const char *list_help = tr("The hubs from the last search, in the order the game received them. Each row shows its host and marked room type. A vanilla player can join either kind; Modded hubs may use content your game doesn't have.");
+            if (!nr) {
+                Row none;
+                none.id = "rooms.none";
+                none.title = tr("No rooms found");
+                none.enabled = false;
+                none.help = list_help;
+                r.push_back(std::move(none));
+            }
+            for (int i = 0; i < nr; i++) {
+                Row rr;
+                rr.id = "rooms." + std::to_string(i);
+                rr.title = rooms[i].host[0] ? rooms[i].host : tr("Unnamed hunter");
+                rr.value = tr(rooms[i].kind == ROOM_KIND_MODDED     ? "Modded"
+                              : rooms[i].kind == ROOM_KIND_NO_MODS ? "No mods / assist only"
+                                                                    : "Unmarked");
+                rr.help = list_help;
+                r.push_back(std::move(rr));
+            }
+        }
         // (all of them take effect at the next start: config.c marks them restart)
         header(r, "crossplay.header", tr("Emulator Crossplay"));
         add_bool(r, "ryu.serve", "Host for Ryujinx players", &c.ldn_ryu_serve, ini("RyuServe"));
