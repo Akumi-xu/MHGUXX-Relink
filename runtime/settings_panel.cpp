@@ -97,6 +97,9 @@ struct Row {
     bool header = false, current = false;  // a section title (not selectable); a chosen option or combo button
     bool menu = false;                     // Confirm opens a dropdown of its choices
     int pair = 0;  // one of two buttons side by side on one line (button_pair): 1 the left one, 2 the right one
+    struct {
+        double low = 0, high = 0, step = 0, value = 0, initial = 0;
+    } slider;  // bounded Runtime Mod float, step == 0 for an ordinary row
     std::function<void(int)> adjust, move;  // move: relative displacement in a contiguous mod list
     std::function<void()> activate;
 };
@@ -3263,6 +3266,13 @@ void dual_screen_rows(std::vector<Row> &r) {
 #endif
 }
 #endif
+// Match config precision, including fractional steps like 0.025.
+std::string mod_number(double value) {
+    char buf[64];
+    snprintf(buf, sizeof buf, "%.6g", value);
+    return buf;
+}
+
 // Rows contributed by Runtime Mods: appended at the end of the page they name, only while mods are loaded,
 // so with no runtime mods the page contents and the navigation tests stay exactly as before.
 void append_runtime_mod_rows(std::vector<Row> &rows, int page) {
@@ -3285,9 +3295,39 @@ void append_runtime_mod_rows(std::vector<Row> &rows, int page) {
         if (u->kind == RM_UI_FLOAT) {
             add_number(r, id, u->title,
                        [id]() { return rm_ui_get_float(id.c_str()); },
-                       [id](double v) { rm_ui_set_float(id.c_str(), v); },
+                       [id](double v) { rm_ui_set_float(id.c_str(), v); s.saved_notice = false; },
                        u->fmin, u->fmax, u->fstep > 0 ? u->fstep : 0.1, false, nullptr);
-            r.back().help = u->help;
+            auto &number = r.back();
+            number.enabled = row.enabled;
+            number.cold = row.cold;
+            number.help = u->help;
+            // Missing bounds use the host's +/- one million sentinels. Dragging
+            // across that range would make one pixel jump thousands of steps.
+            double span = u->fmax - u->fmin;
+            double value = rm_ui_get_float(id.c_str());
+            if (u->fmin != -1000000.0 && u->fmax != 1000000.0 && span > 0 && std::isfinite(span) &&
+                u->fstep > 0 && std::isfinite(u->fstep) && std::isfinite(span / u->fstep) && std::isfinite(value)) {
+                number.slider = {u->fmin, u->fmax, u->fstep, value, u->fdefault};
+                number.value = mod_number(value);
+                number.activate = [id, title = number.title, a = number.slider, text = number.value]() {
+                    std::string range = "[" + mod_number(a.low) + " ... " + mod_number(a.high) + "]";
+                    keyboard(title + "  " + range, text, 48, [id, a, range, text](
+                                 const std::string &input, std::string &error) {
+                        if (input == text)
+                            return true;  // accepting a rounded display value must not edit it
+                        char *end;
+                        double v = std::strtod(input.c_str(), &end);
+                        if (end == input.c_str() || *end || !std::isfinite(v) || v < a.low || v > a.high) {
+                            error = range;
+                            return false;
+                        }
+                        rm_ui_set_float(id.c_str(), v);
+                        s.saved_notice = false;
+                        return true;
+                    });
+                    s.keyboard.select_all = true;
+                };
+            }
             return;
         }
         if (u->kind == RM_UI_TEXT) {
@@ -4684,6 +4724,71 @@ struct ModDrop {
 };
 // list: a dropdown's choices; else the view's rows (while a dropdown is open they keep its row marked, the focus being
 // in the dropdown)
+// Reuse the row's button as the only input/focus target. A label press still
+// just focuses the row. Once grabbed, the track accepts drags beyond either end.
+void mod_slider(const Row &r, ImRect rect, float font, bool passive, bool &clicked) {
+    auto &io = ImGui::GetIO();
+    const auto &a = r.slider;
+    float left = rect.Min.x + rect.GetWidth() * .46f, right = rect.Max.x - font * 8.f;
+    float y = rect.GetCenter().y, grab = font * .45f;
+    ImRect hit(ImVec2(left - grab, rect.Min.y), ImVec2(right + grab, rect.Max.y));
+    bool held = !passive && r.enabled && ImGui::IsItemActive() && ImGui::IsMouseDown(ImGuiMouseButton_Left) &&
+                ImGui::GetCurrentContext()->ActiveIdSource == ImGuiInputSource_Mouse &&
+                hit.Contains(io.MouseClickedPos[ImGuiMouseButton_Left]);
+    bool hot = !passive && r.enabled && ImGui::IsItemHovered() && hit.Contains(io.MousePos);
+    double span = a.high - a.low, value = a.value;
+    if (held && ImGui::IsMousePosValid()) {
+        double f = std::clamp((io.MousePos.x - left) / (right - left), 0.f, 1.f);
+        double target = a.low + f * span;
+        double snapped = a.low + std::round(f * span / a.step) * a.step;
+        // The last interval can be shorter than a step. Keep both endpoints reachable.
+        if (f == 1 || a.high - target < std::abs(snapped - target))
+            snapped = a.high;
+        value = std::clamp(snapped, a.low, a.high);
+        if (std::abs(value - a.value) > std::min(a.step, span) * 1e-9) {
+            rm_ui_set_float(r.id.c_str(), value);
+            s.saved_notice = false;
+        }
+        if (s.focus != r.id)
+            focus(r.id);
+    }
+    // The value opens precise entry, including via keyboard/pad Confirm.
+    // Reset on a complete click only, never on a slider drag ending over it.
+    ImRect reset(ImVec2(rect.Max.x - font * 1.9f, rect.Min.y), rect.Max);
+    ImRect edit(ImVec2(hit.Max.x, rect.Min.y), ImVec2(reset.Min.x, rect.Max.y));
+    if (!passive && r.enabled && clicked && ImGui::IsMouseReleased(ImGuiMouseButton_Left)) {
+        ImVec2 from = io.MouseClickedPos[ImGuiMouseButton_Left];
+        if (reset.Contains(from) && reset.Contains(io.MousePos)) {
+            rm_ui_set_float(r.id.c_str(), a.initial);
+            s.saved_notice = false;
+        }
+        focus(r.id);
+        clicked = edit.Contains(from) && edit.Contains(io.MousePos);
+    }
+    if (!ImGui::IsItemVisible())
+        return;
+    const Theme &t = theme();
+    auto *draw = ImGui::GetWindowDrawList();
+    float x = left + (right - left) * (float)std::clamp((value - a.low) / span, 0., 1.);
+    ImU32 color = !r.enabled ? t.text_off : hot || held ? t.accent_bright : t.accent;
+    draw->AddLine(ImVec2(left, y), ImVec2(right, y), t.text_off, font * .14f);
+    draw->AddLine(ImVec2(left, y), ImVec2(x, y), color, font * .18f);
+    draw->AddCircleFilled(ImVec2(x, y), font * (hot || held ? .37f : .29f), color);
+    bool over = !passive && r.enabled && ImGui::IsItemHovered();
+    if (over && edit.Contains(io.MousePos))
+        draw->AddRectFilled(edit.Min, edit.Max, t.row_hover, t.rounding);
+    bool over_reset = over && reset.Contains(io.MousePos);
+    if (over_reset)
+        ImGui::SetTooltip("%s", (std::string(tr("Reset")) + "  " + mod_number(a.initial)).c_str());
+    ImVec2 c = reset.GetCenter();
+    float radius = font * .36f;
+    ImU32 ink = over_reset ? t.accent_bright : a.initial == a.value ? t.text_off : t.text;
+    draw->PathArcTo(c, radius, -IM_PI * .84f, IM_PI * .85f, 18);
+    draw->PathStroke(ink, std::max(1.f, font * .11f));
+    draw->AddTriangleFilled(ImVec2(c.x - radius * 1.3f, y - radius * 1.2f), ImVec2(c.x, y - radius * .2f),
+                            ImVec2(c.x - radius * 1.3f, y - radius * .2f), ink);
+}
+
 void draw_rows(std::vector<Row> &rows, bool list = false, float width_override = 0.f) {
     auto *w = ImGui::GetCurrentWindow();
     float font = ImGui::GetFontSize(), width = width_override > 0.f ? width_override : ImGui::GetContentRegionAvail().x;
@@ -4734,7 +4839,11 @@ void draw_rows(std::vector<Row> &rows, bool list = false, float width_override =
         std::string value_text = r.value.empty() ? std::string() : r.value + (r.cold ? " *" : "");
         float arrow = r.menu && r.enabled ? font * 1.1f : 0.f;
         float value_room, label_room;
-        if (stepper) {
+        bool slider = r.slider.step > 0 && !touch && rw >= font * 22.f;
+        if (slider) {
+            value_room = font * 5.f;
+            label_room = rw * .46f - font * 1.25f;
+        } else if (stepper) {
             value_room = std::min(ImGui::CalcTextSize(value_text.c_str()).x, font * 4.4f);
             label_room = body_w - value_room - font * 1.5f;
         } else if (touch) {  // (the value gets the room it needs, up to 55%, and the label wraps in what is left)
@@ -4804,6 +4913,8 @@ void draw_rows(std::vector<Row> &rows, bool list = false, float width_override =
         w->DrawList->PushClipRect(rect.Min, rect.Max, true);
         ImU32 ink = !r.enabled ? t.text_off : selected && t.bar ? t.accent_bright : t.text;
         ImU32 value_ink = r.warn ? IM_COL32(255, 110, 96, 255) : ink;
+        if (slider)
+            mod_slider(r, rect, font, passive, clicked);
         if (pad && grid) {  // Focus moves independently of which buttons are checked.
             w->DrawList->AddRect(rect.Min, rect.Max, r.current ? t.accent_bright : t.divider, t.rounding, 0,
                                  r.current ? 2.f : 1.f);
@@ -4849,6 +4960,8 @@ void draw_rows(std::vector<Row> &rows, bool list = false, float width_override =
             }
             auto sz = ImGui::CalcTextSize(value.c_str());
             float vx = stepper ? p.x + body_w - font * .5f - sz.x : p.x + rw - font * .5f - arrow - sz.x;
+            if (slider)
+                vx -= font * 1.9f;
             w->DrawList->AddText(ImVec2(vx, p.y + (h - font) * .5f), value_ink,
                                  value.c_str());
         }

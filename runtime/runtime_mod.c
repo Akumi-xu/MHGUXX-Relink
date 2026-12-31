@@ -1417,6 +1417,7 @@ static void emit_setting_row(RmMod *m, RmSetting *s, int language, RmUiEmit emit
         row.fmin = s->spec.fmin;
         row.fmax = s->spec.fmax;
         row.fstep = s->spec.fstep;
+        row.fdefault = s->fdef;
         snprintf(row.value, sizeof row.value, "%.2f", s->fval);
     } else if (s->spec.kind == RM_SET_TEXT) {
         row.kind = RM_UI_TEXT;
