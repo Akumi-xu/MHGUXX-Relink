@@ -636,6 +636,11 @@ bench-runtime-mod: $(LIB_STAMPS) $(RM_LUA_OBJS) $(RM_WASM_OBJS) $(O)/updater/sha
 	$(CC) $(RTFLAGS) $(RM_LUA_DEF) $(RM_LUA_INC) $(RM_WASM_DEF) $(WAMR_INC) -Iruntime tests/bench_runtime_mod.c runtime/effects/owner_bridge.c runtime/runtime_mod.c runtime/runtime_mod_pcm.c runtime/runtime_mod_gameplay.c runtime/runtime_mod_lua.c runtime/runtime_mod_wasm.c runtime/runtime_mod_ui.c runtime/runtime_mod_net.c runtime/runtime_mod_proxy.c runtime/mod_handshake_host.c runtime/mod_handshake_deps.c runtime/mod_handshake.c runtime/touch_buttons.c runtime/touch_track.c runtime/log.c $(RM_LUA_OBJS) $(RM_WASM_OBJS) $(O)/updater/sha256.o $(if $(filter 1,$(RM_WASM)),-lstdc++) $(if $(filter windows,$(PLATFORM)),-lws2_32 -lbcrypt,-ldl) -lm -pthread -o $(O)/runtime-mod-test/bench-runtime-mod$(if $(filter windows,$(PLATFORM)),.exe)
 	$(O)/runtime-mod-test/bench-runtime-mod$(if $(filter windows,$(PLATFORM)),.exe) $(O)/runtime-mod-test/benchmods
 
+# Offline consumer checks for the compatibility.json report schema (docs/RUNTIME-MODS-COMPAT.md).
+.PHONY: test-rmod-compat
+test-rmod-compat:
+	python3 tests/test_rmod_compat.py
+
 # Runtime Mods SDK checks: examples pass rmod_check, the bash/unit tests pass, and the SDK mod_api.h copy matches.
 .PHONY: test-rmod-sdk
 test-rmod-sdk:
@@ -645,6 +650,7 @@ test-rmod-sdk:
 	python3 tests/test_rmod_new.py
 	python3 tests/test_rmod_audit.py
 	python3 tests/test_rmod_list.py
+	$(MAKE) test-rmod-compat
 	python3 tests/test_hit_settle_csv.py
 	python3 sdk/runtime-mod/rmod_check.py sdk/runtime-mod/examples/ui-font sdk/runtime-mod/examples/hello-f1 sdk/runtime-mod/examples/hit-logger sdk/runtime-mod/examples/hit-settle-log sdk/runtime-mod/examples/dep-lib sdk/runtime-mod/examples/dep-user sdk/runtime-mod/examples/ui-panel sdk/runtime-mod/examples/ui-image sdk/runtime-mod/examples/mod-weapon sdk/runtime-mod/examples/hud-panel sdk/runtime-mod/examples/f1-page sdk/runtime-mod/examples/game-events sdk/runtime-mod/examples/wasm-rust sdk/runtime-mod/examples/p2-panel sdk/runtime-mod/examples/forge-bridge
 
