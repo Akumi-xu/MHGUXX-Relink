@@ -309,6 +309,16 @@ static void test_switch_and_helpers(void) {
     CHECK_EQ(rm_hs_enabled_from_env("off"), 1);
     CHECK_EQ(rm_hs_enabled_from_env("false"), 1);
 
+    /* Detail log (opt-in): only exactly "1" turns it on; default/anything else is off. */
+    CHECK_EQ(rm_hs_detail_log_from_env(NULL), 0);
+    CHECK_EQ(rm_hs_detail_log_from_env(""), 0);
+    CHECK_EQ(rm_hs_detail_log_from_env("0"), 0);
+    CHECK_EQ(rm_hs_detail_log_from_env("1"), 1);
+    CHECK_EQ(rm_hs_detail_log_from_env("01"), 0);
+    CHECK_EQ(rm_hs_detail_log_from_env(" 1"), 0);
+    CHECK_EQ(rm_hs_detail_log_from_env("true"), 0);
+    CHECK_EQ(rm_hs_detail_log_from_env("on"), 0);
+
     /* Key charset: [A-Za-z0-9._:/-]{1,128}. */
     CHECK(rm_hs_key_valid("a"));
     CHECK(rm_hs_key_valid("akumi/map/sleeping-bird"));

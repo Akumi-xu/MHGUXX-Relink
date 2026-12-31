@@ -162,6 +162,10 @@ bool rm_hs_enabled_from_env(const char *value) {
     return true;
 }
 
+bool rm_hs_detail_log_from_env(const char *value) {
+    return value && value[0] == '1' && value[1] == '\0';
+}
+
 bool rm_hs_key_valid(const char *key) {
     size_t n = 0;
     if (!key || key[0] == 0)

@@ -58,7 +58,7 @@ static void check_str(int line, const char *expr, const char *got, const char *w
 
 /* ---- fake dependencies --------------------------------------------------------------------------- */
 
-#define MAX_LOGS 64
+#define MAX_LOGS 128
 #define MAX_FRAMES 32
 #define LOG_LEN 256
 
@@ -178,6 +178,22 @@ static int host_init(Fake *f, RmHsHost *h, const char *env, uint64_t instance) {
 static void host_setup(Fake *f, RmHsHost *h) {
     fake_init(f);
     CHECK_EQ(host_init(f, h, "1", LOCAL_INST), 0);
+}
+
+static int host_init_detail(Fake *f, RmHsHost *h, uint64_t instance, bool detail_log) {
+    RmHsHostConfig cfg;
+    memset(&cfg, 0, sizeof cfg);
+    cfg.env_value = "1";
+    cfg.instance = instance;
+    cfg.abi_actual = RM_HS_HOST_ABI_ACTUAL;
+    cfg.abi_min = RM_HS_HOST_ABI_MIN;
+    cfg.abi_max = RM_HS_HOST_ABI_MAX;
+    cfg.content_fmt = RM_HS_HOST_CONTENT_FMT;
+    cfg.wid_ver = RM_HS_HOST_WID_VER;
+    cfg.save_ver = RM_HS_HOST_SAVE_VER;
+    cfg.icon_bits = RM_HS_HOST_ICON_BITS;
+    cfg.detail_log = detail_log;
+    return rm_hs_host_init(h, &OPS, f, &cfg);
 }
 
 /* A HELLO is a symmetric peer description: sender is the peer (from_ip == claimed ip for valid packets). */
@@ -1749,6 +1765,155 @@ static void test_gate_and_query_answer(void) {
     rm_hs_host_shutdown(&hc);
 }
 
+/* ---- 17. W2 detail log: opt-in switch, per-event lines, no lines when off, redaction-safe fields ----------- */
+
+static void test_detail_log(void) {
+    Fake f, fr, f2;
+    RmHsHost h, hr, h2;
+    uint8_t frame[RMHS_MAX_FRAME], pdig[16];
+    RmHsTaskInfo task;
+    RmHsGateResult gr;
+    int n;
+
+    puts("== W2 detail log: opt-in MHGU_RM_HANDSHAKE_LOG model, tx/rx/gate/drop lines, off by default ==");
+    fill_digest(pdig, 0x20);
+
+    /* Default (cfg zero-initialised / detail_log=false): no "detail:" lines at all. */
+    fake_init(&f);
+    CHECK_EQ(host_init(&f, &h, "1", LOCAL_INST), 0);
+    rm_hs_host_tick(&h);
+    CHECK_EQ(f.frame_count, 1);
+    n = make_peer_frame(frame, sizeof frame, PEER_INST, PEER_IP, 7, pdig, RMHS_LAG_ON);
+    CHECK(n > 0);
+    rm_hs_host_receive(&h, PEER_IP, frame, (size_t)n);
+    rm_hs_host_receive(&h, PEER_IP, (const uint8_t *)"bad", 3);
+    CHECK_EQ(log_has(&f, "detail:"), 0);
+    CHECK(!log_has(&f, "detail:"));
+    rm_hs_host_shutdown(&h);
+
+    /* Enabled: HELLO tx (first / periodic), rx (new / duplicate / updated), self drop suppressed, malformed drop. */
+    fake_init(&f);
+    CHECK_EQ(host_init_detail(&f, &h, LOCAL_INST, true), 0);
+    rm_hs_host_tick(&h);
+    CHECK(log_has(&f, "detail: tx=hello reason=first ip=10.0.0.241 instance=0x1111111111111111"));
+    CHECK(log_has(&f, "abi=18/13/18 formats=1/2/3/8 lag=on"));
+    f.now_ms = 2000;
+    rm_hs_host_tick(&h);
+    CHECK(log_has(&f, "detail: tx=hello reason=periodic"));
+    CHECK_EQ(log_has_count(&f, "detail: tx=hello"), 2);
+
+    CHECK(deliver_peer(&h, &f, PEER_IP, PEER_INST, PEER_IP, 7, pdig, RMHS_LAG_ON) > 0);
+    CHECK(log_has(&f, "detail: rx=hello from=10.0.0.242 ip=10.0.0.242 instance=0x2222222222222222 duplicate=0 "
+                      "updated=0"));
+    CHECK(log_has(&f, "detail: rx=hello from=10.0.0.242 ip=10.0.0.242 instance=0x2222222222222222 duplicate=0 "
+                      "updated=0 len="));
+    /* duplicate HELLO: one detail line (duplicate=1) and still no second normal "peer ... hello" line */
+    CHECK(deliver_peer(&h, &f, PEER_IP, PEER_INST, PEER_IP, 7, pdig, RMHS_LAG_ON) > 0);
+    CHECK(log_has(&f, "detail: rx=hello from=10.0.0.242 ip=10.0.0.242 instance=0x2222222222222222 duplicate=1 "
+                      "updated=0"));
+    CHECK_EQ(log_has_count(&f, "peer 10.0.0.242 hello:"), 1);
+    /* updated HELLO (lag off): detail updated=1 + normal "peer ... updated" line */
+    CHECK(deliver_peer(&h, &f, PEER_IP, PEER_INST, PEER_IP, 7, pdig, RMHS_LAG_OFF) > 0);
+    CHECK(log_has(&f, "detail: rx=hello from=10.0.0.242 ip=10.0.0.242 instance=0x2222222222222222 duplicate=0 "
+                      "updated=1"));
+    CHECK(log_has(&f, "detail: rx=hello from=10.0.0.242 ip=10.0.0.242 instance=0x2222222222222222 duplicate=0 "
+                      "updated=1 len="));
+    CHECK(log_has(&f, "lag=off"));
+    CHECK_EQ(log_has_count(&f, "peer 10.0.0.242 updated:"), 1);
+
+    /* self loopback (own instance + own ip) is dropped by the core but never logs a detail drop */
+    n = make_peer_frame(frame, sizeof frame, LOCAL_INST, LOCAL_IP, 7, pdig, RMHS_LAG_ON);
+    CHECK(n > 0);
+    rm_hs_host_receive(&h, LOCAL_IP, frame, (size_t)n);
+    CHECK(!log_has(&f, "reason=self"));
+    /* malformed packet -> detail drop + normal rate-limited drop line */
+    rm_hs_host_receive(&h, PEER_IP, (const uint8_t *)"bad", 3);
+    CHECK(log_has(&f, "detail: drop from=10.0.0.242 len=3 reason=malformed"));
+    CHECK(log_has(&f, "inbound datagram dropped (malformed)"));
+    /* offline -> detail drop reason=offline */
+    f.net_up = false;
+    n = make_peer_frame(frame, sizeof frame, PEER2_INST, PEER2_IP, 7, pdig, RMHS_LAG_ON);
+    CHECK(n > 0);
+    rm_hs_host_receive(&h, PEER2_IP, frame, (size_t)n);
+    CHECK(log_has(&f, "detail: drop from=10.0.0.243 len="));
+    CHECK(log_has(&f, "reason=offline"));
+    f.net_up = true;
+
+    /* Gate round trip with detail on both ends: begin/pending/tx=query, responder rx=query/answer, rx=answer/final. */
+    fake_init(&fr);
+    fr.own_ip = PEER_IP;
+    fr.mapping_version = 7;
+    memcpy(fr.mapping_digest, pdig, 16);
+    fr.lag_comp = RMHS_LAG_ON;
+    fr.now_ms = 2000;
+    CHECK_EQ(host_init_detail(&fr, &hr, PEER_INST, true), 0);
+    memset(&task, 0, sizeof task);
+    task.quest_id = 11401;
+    f.now_ms = 2100;
+    CHECK_EQ(rm_hs_host_gate_begin(&h, RMHS_MODE_DEPART, &task, 0), RMHS_ERR_OK);
+    CHECK(log_has(&f, "detail: gate begin mode=depart quest=11401 target=auto targets=1 need_resolved=0 deps=1 "
+                      "online=1"));
+    CHECK(log_has(&f, "detail: gate pending req=1 targets=1 started_ms=2100"));
+    CHECK(log_has(&f, "detail: tx=query req=1 mode=depart quest=11401 deps=1 flags=0x00 to=broadcast len="));
+    CHECK(log_has(&f, "ok=1 retry=0"));
+    CHECK_EQ(f.frame_count, 3); /* hello t=0, query */
+    /* last captured frame is the QUERY; deliver it to the responder */
+    n = (int)f.frame_lens[f.frame_count - 1];
+    CHECK_EQ(rm_hs_host_gate_poll(&h, &gr), RMHS_GATE_PENDING);
+    rm_hs_host_receive(&hr, LOCAL_IP, f.frames[f.frame_count - 1], (size_t)n);
+    CHECK(log_has(&fr, "detail: rx=query from=10.0.0.241 req=1 mode=depart deps=1 flags=0x00 verdict="));
+    CHECK(log_has(&fr, "answer=1 len="));
+    CHECK_EQ(fr.frame_count, 1); /* ANSWER */
+    /* deliver ANSWER back to requester */
+    rm_hs_host_receive(&h, PEER_IP, fr.frames[0], fr.frame_lens[0]);
+    CHECK(log_has(&f, "detail: rx=answer from=10.0.0.242 req=1 accepted=1 verdict="));
+    CHECK(log_has(&f, "detail: gate final req=1 mode=depart quest=11401 verdict="));
+    CHECK(log_has(&f, "peers=1 self_blocked=0 timed_out=0 reasons="));
+    CHECK_EQ(rm_hs_host_gate_poll(&h, &gr), RMHS_GATE_DONE);
+    /* duplicate ANSWER after finalize is not accepted a second time (core drops/caches it before the host layer) */
+    rm_hs_host_receive(&h, PEER_IP, fr.frames[0], fr.frame_lens[0]);
+    CHECK_EQ(log_has_count(&f, "accepted=1"), 1);
+    CHECK_EQ(rm_hs_host_gate_poll(&h, &gr), RMHS_GATE_DONE);
+    rm_hs_host_shutdown(&h);
+    rm_hs_host_shutdown(&hr);
+
+    /* Retry at 750 ms, timeout at 1500 ms, then explicit cancel line. */
+    fake_init(&f2);
+    CHECK_EQ(host_init_detail(&f2, &h2, LOCAL_INST, true), 0);
+    rm_hs_host_tick(&h2); /* HELLO at t=0 */
+    CHECK(deliver_peer(&h2, &f2, PEER_IP, PEER_INST, PEER_IP, 7, pdig, RMHS_LAG_ON) > 0);
+    f2.now_ms = 1000;
+    CHECK_EQ(rm_hs_host_gate_begin(&h2, RMHS_MODE_DEPART, &task, 0), RMHS_ERR_OK);
+    f2.now_ms = 1750;
+    rm_hs_host_tick(&h2);
+    CHECK(log_has(&f2, "detail: gate retry req=1 elapsed_ms=750"));
+    CHECK(log_has(&f2, "detail: tx=query req=1 mode=depart quest=11401 deps=1 flags=0x00 to=broadcast"));
+    CHECK(log_has(&f2, "retry=1"));
+    f2.now_ms = 2500;
+    rm_hs_host_tick(&h2);
+    CHECK(log_has(&f2, "detail: gate timeout req=1 elapsed_ms=1500 unanswered=1"));
+    CHECK(log_has(&f2, "detail: gate final req=1 mode=depart quest=11401 verdict="));
+    CHECK(log_has(&f2, "timed_out=1"));
+    CHECK_EQ(rm_hs_host_gate_poll(&h2, &gr), RMHS_GATE_DONE);
+    CHECK(gr.timed_out);
+    /* pending gate cancelled explicitly -> detail line */
+    f2.now_ms = 2600;
+    CHECK_EQ(rm_hs_host_gate_begin(&h2, RMHS_MODE_DEPART, &task, 0), RMHS_ERR_OK);
+    CHECK_EQ(rm_hs_host_gate_poll(&h2, &gr), RMHS_GATE_PENDING);
+    rm_hs_host_gate_cancel(&h2);
+    CHECK(log_has(&f2, "detail: gate cancel req=2"));
+    rm_hs_host_shutdown(&h2);
+
+    /* send failures are detailed too */
+    fake_init(&f2);
+    f2.send_ok = false;
+    CHECK_EQ(host_init_detail(&f2, &h2, LOCAL_INST, true), 0);
+    rm_hs_host_tick(&h2);
+    CHECK(log_has(&f2, "detail: tx=hello len="));
+    CHECK(log_has(&f2, "ok=0 reason=send"));
+    rm_hs_host_shutdown(&h2);
+}
+
 int main(void) {
     test_switch_and_disabled();
     test_disabled_report_and_receive();
@@ -1766,6 +1931,7 @@ int main(void) {
     test_report_binding_and_null();
     test_noops_after_shutdown();
     test_gate_and_query_answer();
+    test_detail_log();
     printf("handshake-host: %d checks, %d failures\n", checks, failures);
     return failures ? 1 : 0;
 }

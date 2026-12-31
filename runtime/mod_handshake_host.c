@@ -126,6 +126,53 @@ static bool hs_log_due(bool *seen, uint64_t *last, uint64_t now) {
     return true;
 }
 
+#if defined(__GNUC__) || defined(__clang__)
+__attribute__((format(printf, 2, 3)))
+#endif
+static void hs_log_detail(RmHsHost *h, const char *fmt, ...) {
+    char line[384];
+    va_list ap;
+    int n;
+    if (!h || !h->detail_log || !h->ops || !h->ops->log || !fmt) return;
+    memcpy(line, "detail: ", 8);
+    va_start(ap, fmt);
+    n = vsnprintf(line + 8, sizeof line - 8, fmt, ap);
+    va_end(ap);
+    if (n < 0) line[8] = '\0';
+    hs_log(h, line);
+}
+
+static void hs_fmt_reasons(const uint8_t *reasons, uint8_t count, char *out, size_t cap) {
+    size_t len = 0;
+    if (!out || cap == 0) return;
+    out[0] = '\0';
+    if (!reasons || count == 0) {
+        snprintf(out, cap, "-");
+        return;
+    }
+    for (uint8_t i = 0; i < count && i < RMHS_MAX_REASONS; i++) {
+        int w = snprintf(out + len, cap - len, "%s%s", i ? "," : "", rm_hs_reason_name(reasons[i]));
+        if (w < 0) break;
+        if ((size_t)w >= cap - len) {
+            len = cap - 1;
+            break;
+        }
+        len += (size_t)w;
+    }
+}
+
+static void hs_detail_query_tx(RmHsHost *h, const RmHsHostGate *g, int len, uint32_t to_ip, bool ok, bool retry) {
+    char to[16];
+    if (to_ip)
+        hs_fmt_ip(to, to_ip);
+    else
+        snprintf(to, sizeof to, "broadcast");
+    hs_log_detail(h, "tx=query req=%u mode=%s quest=%u deps=%u flags=0x%02x to=%s len=%d ok=%u retry=%u",
+                  (unsigned)g->request_id, hs_mode_name(g->mode), (unsigned)g->quest_id, (unsigned)g->dep_count,
+                  (unsigned)(g->need_resolved ? RMHS_QUERY_FLAG_NEED_RESOLVED : 0u), to, len, ok ? 1u : 0u,
+                  retry ? 1u : 0u);
+}
+
 static bool hs_sent_equal(const RmHsHostSent *a, const RmHsHostSent *b) {
     return a->ip == b->ip && a->mapping_version == b->mapping_version &&
            memcmp(a->mapping_digest, b->mapping_digest, 16) == 0 && a->abi_actual == b->abi_actual &&
@@ -229,6 +276,14 @@ static void hs_gate_finalize(RmHsHost *h, const char *log_prefix) {
                  hs_mode_name(g->mode), (unsigned)g->quest_id, g->summary);
         hs_log(h, line);
     }
+    {
+        char reasons[160];
+        hs_fmt_reasons(g->agg.reasons, g->agg.reason_count, reasons, sizeof reasons);
+        hs_log_detail(h, "gate final req=%u mode=%s quest=%u verdict=%s peers=%u self_blocked=%u timed_out=%u reasons=%s",
+                      (unsigned)g->request_id, hs_mode_name(g->mode), (unsigned)g->quest_id,
+                      rm_hs_verdict_name(g->agg.verdict), (unsigned)g->agg.peer_count, g->self_blocked ? 1u : 0u,
+                      g->timed_out ? 1u : 0u, reasons);
+    }
 }
 
 static void hs_make_eval_opts(RmHsHost *h, bool hit_settlement, RmHsEvalOptions *opts) {
@@ -265,7 +320,9 @@ static bool hs_send_gate_query(RmHsHost *h, bool only_unanswered) {
     }
     if (g->target_count == 1) {
         if (!only_unanswered || !g->answered[0]) {
-            if (hs_send_to(h, g->target_ips[0], frame, (size_t)flen)) {
+            bool ok = hs_send_to(h, g->target_ips[0], frame, (size_t)flen);
+            hs_detail_query_tx(h, g, flen, h->ops->send_unicast ? g->target_ips[0] : 0, ok, only_unanswered);
+            if (ok) {
                 h->query_tx++;
                 any_ok = true;
             } else {
@@ -274,8 +331,11 @@ static bool hs_send_gate_query(RmHsHost *h, bool only_unanswered) {
         }
     } else if (h->ops->send_unicast) {
         for (size_t i = 0; i < g->target_count; i++) {
+            bool ok;
             if (only_unanswered && g->answered[i]) continue;
-            if (h->ops->send_unicast(h->ctx, g->target_ips[i], frame, (size_t)flen)) {
+            ok = h->ops->send_unicast(h->ctx, g->target_ips[i], frame, (size_t)flen);
+            hs_detail_query_tx(h, g, flen, g->target_ips[i], ok, only_unanswered);
+            if (ok) {
                 h->query_tx++;
                 any_ok = true;
             } else {
@@ -283,7 +343,9 @@ static bool hs_send_gate_query(RmHsHost *h, bool only_unanswered) {
             }
         }
     } else {
-        if (h->ops->send_broadcast(h->ctx, frame, (size_t)flen)) {
+        bool ok = h->ops->send_broadcast(h->ctx, frame, (size_t)flen);
+        hs_detail_query_tx(h, g, flen, 0, ok, only_unanswered);
+        if (ok) {
             h->query_tx++;
             any_ok = true;
         } else {
@@ -303,6 +365,7 @@ int rm_hs_host_init(RmHsHost *h, const RmHsHostOps *ops, void *ctx, const RmHsHo
     h->ops = ops;
     h->ctx = ctx;
     h->enabled = rm_hs_enabled_from_env(cfg->env_value);
+    h->detail_log = cfg->detail_log;
     h->instance = cfg->instance ? cfg->instance : 1u;
     h->abi_actual = cfg->abi_actual;
     h->abi_min = cfg->abi_min;
@@ -397,6 +460,17 @@ int rm_hs_host_gate_begin(RmHsHost *h, uint8_t mode, const RmHsTaskInfo *task, u
         }
     }
 
+    {
+        char tip[16];
+        if (target_ip)
+            hs_fmt_ip(tip, target_ip);
+        else
+            snprintf(tip, sizeof tip, "auto");
+        hs_log_detail(h, "gate begin mode=%s quest=%u target=%s targets=%u need_resolved=%u deps=%u online=%u",
+                      hs_mode_name(g->mode), (unsigned)g->quest_id, tip, (unsigned)g->target_count,
+                      g->need_resolved ? 1u : 0u, (unsigned)g->dep_count, (up && own_ip != 0) ? 1u : 0u);
+    }
+
     /* T12: offline / solo (0 peers) -> immediate OK, zero packets, zero wait. */
     if (g->target_count == 0) {
         (void)rm_hs_aggregate(NULL, 0, &g->agg);
@@ -443,6 +517,8 @@ int rm_hs_host_gate_begin(RmHsHost *h, uint8_t mode, const RmHsTaskInfo *task, u
     rm_hs_deps_digest(g->deps, g->dep_count, &g->fmt, g->deps_digest);
     (void)rm_hs_state_begin_query(&h->state, g->request_id, g->deps_digest, now);
     g->state = RMHS_GATE_PENDING;
+    hs_log_detail(h, "gate pending req=%u targets=%u started_ms=%llu", (unsigned)g->request_id,
+                  (unsigned)g->target_count, (unsigned long long)now);
     (void)hs_send_gate_query(h, false);
     return RMHS_ERR_OK;
 }
@@ -458,6 +534,7 @@ int rm_hs_host_gate_poll(const RmHsHost *h, RmHsGateResult *out) {
 
 void rm_hs_host_gate_cancel(RmHsHost *h) {
     if (!h || !h->initialized) return;
+    if (h->gate.state == RMHS_GATE_PENDING) hs_log_detail(h, "gate cancel req=%u", (unsigned)h->gate.request_id);
     if (h->gate.state == RMHS_GATE_PENDING && h->gate.request_id != 0)
         (void)rm_hs_state_clear_query(&h->state, h->gate.request_id);
     memset(&h->gate, 0, sizeof h->gate);
@@ -522,6 +599,11 @@ void rm_hs_host_tick(RmHsHost *h) {
         uint64_t elapsed = now >= g->started_ms ? now - g->started_ms : 0;
         if (elapsed >= RM_HS_GATE_TIMEOUT_MS) {
             RmHsEvalOptions opts;
+            unsigned unanswered = 0;
+            for (size_t i = 0; i < g->target_count; i++)
+                if (!g->answered[i]) unanswered++;
+            hs_log_detail(h, "gate timeout req=%u elapsed_ms=%llu unanswered=%u", (unsigned)g->request_id,
+                          (unsigned long long)elapsed, unanswered);
             hs_make_eval_opts(h, g->hit_settlement, &opts);
             g->timed_out = true;
             for (size_t i = 0; i < g->target_count; i++) {
@@ -533,6 +615,7 @@ void rm_hs_host_tick(RmHsHost *h) {
             hs_gate_finalize(h, "gate timeout");
         } else if (!g->retried && elapsed >= RM_HS_GATE_RETRY_MS) {
             g->retried = true;
+            hs_log_detail(h, "gate retry req=%u elapsed_ms=%llu", (unsigned)g->request_id, (unsigned long long)elapsed);
             (void)hs_send_gate_query(h, true);
         }
     }
@@ -554,6 +637,7 @@ void rm_hs_host_tick(RmHsHost *h) {
         flen = rm_hs_encode_hello(frame, sizeof frame, &hello);
         if (flen <= 0) {
             h->send_fail++;
+            hs_log_detail(h, "tx=hello len=0 ok=0 reason=encode rc=%d", flen);
             if (hs_log_due(&h->send_fail_log_seen, &h->send_fail_log_ms, now)) {
                 char line[96];
                 snprintf(line, sizeof line, "hello encode failed (%d); will retry", flen);
@@ -564,20 +648,29 @@ void rm_hs_host_tick(RmHsHost *h) {
         ok = h->ops->send_broadcast(h->ctx, frame, (size_t)flen);
         if (!ok) {
             h->send_fail++;
+            hs_log_detail(h, "tx=hello len=%d ok=0 reason=send", flen);
             if (hs_log_due(&h->send_fail_log_seen, &h->send_fail_log_ms, now))
                 hs_log(h, "hello send failed; will retry");
             return;
         }
         {
             bool first_or_changed = !h->hello_sent || changed;
+            const char *why = !h->hello_sent ? "first" : (changed ? "changed" : "periodic");
+            char ip[16], dg[33];
+            hs_fmt_ip(ip, cur.ip);
+            hs_hex16(dg, cur.mapping_digest);
+            hs_log_detail(h, "tx=hello reason=%s ip=%s instance=0x%016llx len=%d mapping=v%u digest=%s "
+                             "abi=%u/%u/%u formats=%u/%u/%u/%u lag=%s",
+                          why, ip, (unsigned long long)h->instance, flen, (unsigned)cur.mapping_version, dg,
+                          (unsigned)cur.abi_actual, (unsigned)cur.abi_min, (unsigned)cur.abi_max,
+                          (unsigned)cur.content_fmt, (unsigned)cur.wid_ver, (unsigned)cur.save_ver,
+                          (unsigned)cur.icon_bits, hs_lag_name(cur.lag_comp));
             h->hello_tx++;
             h->hello_sent = true;
             h->last_hello_ms = now;
             h->sent = cur;
             if (first_or_changed && hs_log_due(&h->hello_log_seen, &h->hello_log_ms, now)) {
-                char ip[16], dg[33], line[192];
-                hs_fmt_ip(ip, cur.ip);
-                hs_hex16(dg, cur.mapping_digest);
+                char line[192];
                 snprintf(line, sizeof line, "hello sent: ip=%s mapping=v%u digest=%s formats=%u/%u/%u/%u lag=%s", ip,
                          (unsigned)cur.mapping_version, dg, (unsigned)cur.content_fmt, (unsigned)cur.wid_ver,
                          (unsigned)cur.save_ver, (unsigned)cur.icon_bits, hs_lag_name(cur.lag_comp));
@@ -608,6 +701,8 @@ static void hs_handle_query(RmHsHost *h, uint32_t from_ip, const RmHsQuery *q, u
     RmHsAnswer ans;
     uint8_t frame[RMHS_MAX_FRAME];
     int flen;
+    char from[16];
+    hs_fmt_ip(from, from_ip);
 
     pset.items = provs;
     pset.count = h->ops->providers ? h->ops->providers(h->ctx, provs, RM_HS_HOST_MAX_PROVIDERS) : 0;
@@ -616,10 +711,17 @@ static void hs_handle_query(RmHsHost *h, uint32_t from_ip, const RmHsQuery *q, u
     hs_build_hello_from(h, &cur, &local_hello);
 
     /* Answerer evaluates requester's D against local providers with fmt=NULL and lag/mapping-diff off. */
-    if (rm_hs_eval_self(q->deps, q->dep_count, NULL, &local_hello, &pset, &ev) != RMHS_ERR_OK) return;
-    if (rm_hs_answer_from_eval(&ev, q->request_id, h->instance, cur.mapping_version, cur.mapping_digest, false, &ans) !=
-        RMHS_ERR_OK)
+    if (rm_hs_eval_self(q->deps, q->dep_count, NULL, &local_hello, &pset, &ev) != RMHS_ERR_OK) {
+        hs_log_detail(h, "rx=query from=%s req=%u mode=%s deps=%u answer=0 why=eval", from,
+                      (unsigned)q->request_id, hs_mode_name(q->mode), (unsigned)q->dep_count);
         return;
+    }
+    if (rm_hs_answer_from_eval(&ev, q->request_id, h->instance, cur.mapping_version, cur.mapping_digest, false, &ans) !=
+        RMHS_ERR_OK) {
+        hs_log_detail(h, "rx=query from=%s req=%u mode=%s deps=%u answer=0 why=encode", from,
+                      (unsigned)q->request_id, hs_mode_name(q->mode), (unsigned)q->dep_count);
+        return;
+    }
 
     /* Optional NEED_RESOLVED backfill (for join/midjoin when requester only had quest_id). */
     if ((q->flags & RMHS_QUERY_FLAG_NEED_RESOLVED) && q->dep_count > 0 && q->deps[0].category == RMHS_CAT_QUEST &&
@@ -642,17 +744,23 @@ static void hs_handle_query(RmHsHost *h, uint32_t from_ip, const RmHsQuery *q, u
     }
     if (flen <= 0) {
         h->send_fail++;
+        hs_log_detail(h, "rx=query from=%s req=%u mode=%s deps=%u answer=0 why=encode rc=%d", from,
+                      (unsigned)q->request_id, hs_mode_name(q->mode), (unsigned)q->dep_count, flen);
         return;
     }
     if (!hs_send_to(h, from_ip, frame, (size_t)flen)) {
         h->send_fail++;
+        hs_log_detail(h, "rx=query from=%s req=%u mode=%s deps=%u answer=0 why=send", from,
+                      (unsigned)q->request_id, hs_mode_name(q->mode), (unsigned)q->dep_count);
         return;
     }
     h->answer_tx++;
+    hs_log_detail(h, "rx=query from=%s req=%u mode=%s deps=%u flags=0x%02x verdict=%s resolved=%u answer=1 len=%d",
+                  from, (unsigned)q->request_id, hs_mode_name(q->mode), (unsigned)q->dep_count,
+                  (unsigned)q->flags, rm_hs_verdict_name(ans.verdict), (unsigned)ans.resolved_count, flen);
     if (hs_log_due(&h->query_log_seen, &h->query_log_ms, now)) {
-        char ip[16], line[160];
-        hs_fmt_ip(ip, from_ip);
-        snprintf(line, sizeof line, "query answered: req=%u from=%s deps=%u verdict=%s", (unsigned)q->request_id, ip,
+        char line[160];
+        snprintf(line, sizeof line, "query answered: req=%u from=%s deps=%u verdict=%s", (unsigned)q->request_id, from,
                  (unsigned)q->dep_count, rm_hs_verdict_name(ans.verdict));
         hs_log(h, line);
     }
@@ -664,20 +772,43 @@ static void hs_handle_answer(RmHsHost *h, uint32_t from_ip, const RmHsAnswer *an
     size_t slot = RMHS_MAX_PEERS;
     RmHsEvalOptions opts;
     RmHsPeerEval ev;
+    char from[16];
+    hs_fmt_ip(from, from_ip);
 
     h->answer_rx++;
-    if (g->state != RMHS_GATE_PENDING || ans->request_id != g->request_id) return;
+    if (g->state != RMHS_GATE_PENDING) {
+        hs_log_detail(h, "rx=answer from=%s req=%u accepted=0 why=no-gate", from, (unsigned)ans->request_id);
+        return;
+    }
+    if (ans->request_id != g->request_id) {
+        hs_log_detail(h, "rx=answer from=%s req=%u accepted=0 why=wrong-req expect=%u", from,
+                      (unsigned)ans->request_id, (unsigned)g->request_id);
+        return;
+    }
     for (size_t i = 0; i < g->target_count; i++) {
         if (g->target_ips[i] == from_ip) {
             slot = i;
             break;
         }
     }
-    if (slot >= g->target_count || g->answered[slot]) return;
+    if (slot >= g->target_count) {
+        hs_log_detail(h, "rx=answer from=%s req=%u accepted=0 why=not-target", from, (unsigned)ans->request_id);
+        return;
+    }
+    if (g->answered[slot]) {
+        hs_log_detail(h, "rx=answer from=%s req=%u accepted=0 why=duplicate", from, (unsigned)ans->request_id);
+        return;
+    }
     peer = rm_hs_state_peer(&h->state, from_ip, now);
-    if (!peer) return;
+    if (!peer) {
+        hs_log_detail(h, "rx=answer from=%s req=%u accepted=0 why=no-hello", from, (unsigned)ans->request_id);
+        return;
+    }
     hs_make_eval_opts(h, g->hit_settlement, &opts);
-    if (rm_hs_eval_with_answer(g->deps, g->dep_count, &g->fmt, &opts, &peer->hello, ans, &ev) != RMHS_ERR_OK) return;
+    if (rm_hs_eval_with_answer(g->deps, g->dep_count, &g->fmt, &opts, &peer->hello, ans, &ev) != RMHS_ERR_OK) {
+        hs_log_detail(h, "rx=answer from=%s req=%u accepted=0 why=eval", from, (unsigned)ans->request_id);
+        return;
+    }
 
     /* If host backfilled resolved_deps (join/midjoin), self-check them against our local providers/HELLO too. */
     if (g->need_resolved && ans->resolved_count > 0) {
@@ -702,6 +833,13 @@ static void hs_handle_answer(RmHsHost *h, uint32_t from_ip, const RmHsAnswer *an
 
     g->agg.peers[slot] = ev;
     g->answered[slot] = true;
+    {
+        char reasons[160];
+        hs_fmt_reasons(ev.reasons, ev.reason_count, reasons, sizeof reasons);
+        hs_log_detail(h, "rx=answer from=%s req=%u accepted=1 verdict=%s reasons=%s resolved=%u", from,
+                      (unsigned)ans->request_id, rm_hs_verdict_name(ev.verdict), reasons,
+                      (unsigned)ans->resolved_count);
+    }
 
     for (size_t i = 0; i < g->target_count; i++)
         if (!g->answered[i]) return;
@@ -717,12 +855,18 @@ void rm_hs_host_receive(RmHsHost *h, uint32_t from_ip, const uint8_t *data, size
     if (!h || !h->initialized || !h->ops) return;
     now = h->ops->now_ms(h->ctx);
     if (!h->enabled) {
+        char from[16];
+        hs_fmt_ip(from, from_ip);
+        hs_log_detail(h, "drop from=%s len=%zu reason=disabled", from, len);
         (void)rm_hs_state_ingest(&h->state, data, len, from_ip, now, NULL);
         return;
     }
     own = h->ops->own_ip(h->ctx);
     if (!h->ops->net_up(h->ctx) || own == 0) {
+        char from[16];
+        hs_fmt_ip(from, from_ip);
         h->dropped_offline++;
+        hs_log_detail(h, "drop from=%s len=%zu reason=offline", from, len);
         return;
     }
     h->online_ip = own;
@@ -730,12 +874,20 @@ void rm_hs_host_receive(RmHsHost *h, uint32_t from_ip, const uint8_t *data, size
     before = h->state.stats;
     rc = rm_hs_state_ingest(&h->state, data, len, from_ip, now, &ev);
     if (rc == RMHS_INGEST_HELLO) {
-        if (h->state.stats.hello_duplicate == before.hello_duplicate) {
-            const RmHsHello *hh = &ev.u.hello;
-            bool updated = h->state.stats.hello_updated != before.hello_updated;
-            char ip[16], dg[33], line[224];
-            hs_fmt_ip(ip, hh->ip);
-            hs_hex16(dg, hh->mapping_digest);
+        const RmHsHello *hh = &ev.u.hello;
+        bool dup = h->state.stats.hello_duplicate != before.hello_duplicate;
+        bool updated = h->state.stats.hello_updated != before.hello_updated;
+        char from[16], ip[16], dg[33], line[224];
+        hs_fmt_ip(from, from_ip);
+        hs_fmt_ip(ip, hh->ip);
+        hs_hex16(dg, hh->mapping_digest);
+        hs_log_detail(h, "rx=hello from=%s ip=%s instance=0x%016llx duplicate=%u updated=%u len=%zu mapping=v%u "
+                         "digest=%s abi=%u/%u/%u formats=%u/%u/%u/%u lag=%s",
+                      from, ip, (unsigned long long)hh->instance, dup ? 1u : 0u, updated ? 1u : 0u, len,
+                      (unsigned)hh->mapping_version, dg, (unsigned)hh->abi_actual, (unsigned)hh->abi_min,
+                      (unsigned)hh->abi_max, (unsigned)hh->content_fmt, (unsigned)hh->wid_ver,
+                      (unsigned)hh->save_ver, (unsigned)hh->icon_bits, hs_lag_name(hh->lag_comp));
+        if (!dup) {
             snprintf(line, sizeof line,
                      "peer %s %s: instance=0x%016llx mapping=v%u digest=%s abi=%u/%u/%u formats=%u/%u/%u/%u lag=%s", ip,
                      updated ? "updated" : "hello", (unsigned long long)hh->instance, (unsigned)hh->mapping_version, dg,
@@ -755,6 +907,9 @@ void rm_hs_host_receive(RmHsHost *h, uint32_t from_ip, const uint8_t *data, size
         return;
     }
     if (rc < 0 && rc != RMHS_INGEST_DROP_SELF && rc != RMHS_INGEST_DROP_DISABLED) {
+        char from[16];
+        hs_fmt_ip(from, from_ip);
+        hs_log_detail(h, "drop from=%s len=%zu reason=%s", from, len, hs_drop_name(rc));
         if (hs_log_due(&h->drop_log_seen, &h->drop_log_ms, now)) {
             char line[160];
             snprintf(line, sizeof line,
