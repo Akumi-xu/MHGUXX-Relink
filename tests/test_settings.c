@@ -126,7 +126,7 @@ int main(int argc, char **argv) {
     assert(config_save(&c, error, sizeof error) && !config_restart_required(&c));  // the next hub / search / zone
     char join[256]; config_live_ldn_join(join, sizeof join);
     assert(config_live_ldn_port() == 40123 && !strcmp(join, "10.0.0.7:40124") && config_live_sync_small_monsters());
-    assert(!config_live_allow_live_join() && !config_restart_key("AllowLiveJoin"));
+    assert(!config_live_allow_live_join() && !config_live_late_join() && !config_restart_key("AllowLiveJoin"));
     assert(!config_restart_key("Port") && !config_restart_key("Join") && !config_restart_key("SyncSmallMonsters"));
     c.bonus_content = 0;  // (bonus content at the next open)
     assert(config_save(&c, error, sizeof error) && !config_restart_required(&c));
@@ -731,7 +731,7 @@ int main(int argc, char **argv) {
         Config lc = config_editable();
         lc.late_join = 0;
         assert(config_save(&lc, error, sizeof error) && !config_live_late_join() &&
-               !config_restart_key("LateJoin"));
+               !config_live_allow_live_join() && !config_restart_key("LateJoin"));
         char late_help[2048];
         assert(config_help("LateJoin", late_help, sizeof late_help) &&
                strstr(late_help, "Late Join Forge plugin") && strstr(late_help, "Default: On"));
