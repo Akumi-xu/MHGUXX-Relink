@@ -13,8 +13,8 @@ stick) at the **Camera speed** setting, and any game-button control can be switc
 (tap once to hold, tap again to release) in the layout editor. On a phone the game's button prompts show controller
 glyphs (the virtual buttons are laid out like the controller's), not keyboard keys.
 
-The direct-angle touch camera and the `[Touch] CameraSpeed` setting follow MHGU-Xth's touch camera (Copyright (c)
-2026 XTH, used with the author's permission, MulanPSL-2.0; see `THIRD_PARTY_NOTICES`).
+The direct-angle touch camera, the `[Touch] CameraSpeed` setting and the game-menu cursor swipe follow MHGU-Xth's
+touch controls (Copyright (c) 2026 XTH, used with the author's permission, MulanPSL-2.0; see `THIRD_PARTY_NOTICES`).
 
 A controller or a keyboard still works beside the touch controls: a physical button is merged with what the fingers
 hold (a touch stick and a controller's stick add up, and are clamped). On Android, a connected controller also
@@ -180,10 +180,12 @@ hidden.
 - **The game's menus**: a finger on a known menu's row is handled directly: touching it selects the row, sliding to
   another row follows it, and lifting on the row touched confirms it; the page arrows turn the page on lifting; the
   Skin Tone gradient sets the tone where touched and follows the finger, and tapping its panel confirms. Moving off
-  the target, cancelling, or the menu closing or changing before the lift does not confirm or act. The on-screen
-  controls still take the fingers that land on them, and another finger can tap the menu while a button is held; the
-  rows and page arrows can also be used with the on-screen D-pad / A / B buttons. The touch controls stay where they
-  are and are not rearranged when a menu opens.
+  the target, cancelling, or the menu closing or changing before the lift does not confirm or act. A drag on free
+  screen space (or over an unknown menu) steps the menu cursor with D-pad pulses: one step per 0.075 of the window
+  height along the drag's dominant axis, each a 70 ms press with 130 ms before the next (the XTH touch swipe), and
+  it does not turn the camera. The on-screen controls still take the fingers that land on them, and another finger
+  can tap the menu while a button is held; the rows and page arrows can also be used with the on-screen D-pad / A /
+  B buttons. The touch controls stay where they are and are not rearranged when a menu opens.
 - **Smithy → Forge Weapons**: use the on-screen left stick up/down to select a row and left/right to turn the page,
   or tap the arrows above the categories or weapon list. A drag starting on the last row (Lance or Bow) takes
   priority over the overlapping edge of X+A, and the page arrows take priority over R. The stick does not trigger
@@ -440,7 +442,7 @@ complete weapon-out state as the `r-<weapon>` / `r` icon.
 
 | File | Role |
 | --- | --- |
-| `runtime/touch.h`, `runtime/touch.c` | Pure logic: default layout (right stick/D-pad hidden by default, toggles, combos), hit testing, multi-finger state, sticks, direct-angle camera deltas, per-button toggle/hold latches, rim run + release-latched auto-run, combined buttons, visibility toggles, tap actions, `touch.txt`, edit copy. |
+| `runtime/touch.h`, `runtime/touch.c` | Pure logic: default layout (right stick/D-pad hidden by default, toggles, combos), hit testing, multi-finger state, sticks, direct-angle camera deltas, game-menu D-pad cursor swipe (XTH), per-button toggle/hold latches, rim run + release-latched auto-run, combined buttons, visibility toggles, tap actions, `touch.txt`, edit copy. |
 | `runtime/touch_float.h` | Floating left-stick zone and temporary stick/auto-run positions, separate from the saved layout. |
 | `runtime/touch_combo.h`, `runtime/touch_combo.c` | Pure combined-button text: `A+X` / `ZL+R` / `L+Up` → button mask, canonical `+` text, trimmed custom label. |
 | `runtime/touch_icons.h`, `runtime/touch_icons.c` | 32 style names, dynamic icon names per control/hunter state (complete drawn/sheathed, style X/B/Y, weapon, Prowler), SVG loading, NanoSVG rasterization. |

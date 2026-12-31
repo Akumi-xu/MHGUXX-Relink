@@ -146,6 +146,7 @@ static void fresh(void) {
     set_env("MHGU_CONFIG", NULL);
     touch_set_floating_left(false);
     touch_fingers_reset();
+    touch_set_menu(false, 0);
     State s = state_zero();
     frame(&s, -1, false, false);  // clears auto-run and pending taps
     touch_layout_reset(asp_16_9());
@@ -1600,6 +1601,86 @@ static void test_camera_drag(void) {
     fresh();
 }
 
+static void test_menu_drag(void) {
+    fresh();
+    State s;
+    const float a = asp_16_9();
+    const uint64_t t0 = 1000000000ull;
+
+    // A blank-screen drag in an open game menu steps the cursor with D-pad pulses, never the camera.
+    touch_set_menu(true, t0);
+    touch_finger_down(1, 0.5f, 0.5f, a);
+    CHECK(touch_camera_dragging(), "menu drag finger is a blank-space drag finger");
+    touch_finger_motion(1, 0.5f + 0.075f / a, 0.5f, a);
+    frame_zero(&s, -1, false);
+    CHECK(s.b == (1ull << BTN_RIGHT), "menu drag right: %llx", (unsigned long long)s.b);
+    CHECK(s.cdx == 0.0f && s.cdy == 0.0f, "menu drag adds no camera delta: (%g,%g)", (double)s.cdx, (double)s.cdy);
+
+    // The pulse lasts 70 ms; the next step waits 130 ms.
+    *(&s) = state_zero();
+    touch_set_menu(true, t0 + 40000000ull);
+    frame_zero(&s, -1, false);
+    CHECK(s.b == (1ull << BTN_RIGHT), "menu pulse held at 40 ms");
+    touch_set_menu(true, t0 + 80000000ull);
+    frame_zero(&s, -1, false);
+    CHECK(s.b == 0, "menu pulse ends after 70 ms");
+    touch_finger_motion(1, 0.5f + 0.150f / a, 0.5f, a);
+    touch_set_menu(true, t0 + 100000000ull);
+    frame_zero(&s, -1, false);
+    CHECK(s.b == 0, "no menu step during the 130 ms gap");
+    touch_set_menu(true, t0 + 131000000ull);
+    frame_zero(&s, -1, false);
+    CHECK(s.b == (1ull << BTN_RIGHT), "next menu step after the gap");
+
+    // Down, left and up follow the drag's dominant axis (screen y down).
+    const uint64_t t1 = t0 + 500000000ull;
+    touch_finger_motion(1, 0.5f + 0.150f / a, 0.5f + 0.08f, a);
+    touch_set_menu(true, t1);
+    frame_zero(&s, -1, false);
+    CHECK(s.b == (1ull << BTN_DOWN), "menu drag down: %llx", (unsigned long long)s.b);
+    touch_finger_motion(1, 0.5f + 0.150f / a - 0.08f / a, 0.5f + 0.08f, a);
+    touch_set_menu(true, t1 + 131000000ull);
+    frame_zero(&s, -1, false);
+    CHECK(s.b == (1ull << BTN_LEFT), "menu drag left: %llx", (unsigned long long)s.b);
+    touch_finger_motion(1, 0.5f + 0.070f / a, 0.5f + 0.08f - 0.08f, a);
+    touch_set_menu(true, t1 + 262000000ull);
+    frame_zero(&s, -1, false);
+    CHECK(s.b == (1ull << BTN_UP), "menu drag up: %llx", (unsigned long long)s.b);
+
+    // Releasing the finger clears the leftover swipe: a small drag after a new touch does not step.
+    touch_set_menu(true, t1 + 500000000ull);
+    touch_finger_up(1);
+    frame_zero(&s, -1, false);
+    touch_finger_down(2, 0.5f, 0.5f, a);
+    touch_finger_motion(2, 0.5f + 0.050f / a, 0.5f, a);
+    touch_set_menu(true, t1 + 700000000ull);
+    frame_zero(&s, -1, false);
+    CHECK(s.b == 0 && s.cdx == 0.0f, "leftover menu swipe cleared on release");
+
+    // Closing the menu returns the drag to the camera and clears pending pulses.
+    touch_set_menu(false, t1 + 800000000ull);
+    frame_zero(&s, -1, false);
+    CHECK(s.b == 0 && s.cdx == 0.0f && s.cdy == 0.0f, "menu closed: pending swipe dropped");
+    touch_finger_motion(2, 0.5f + 0.130f / a, 0.5f, a);
+    frame_zero(&s, -1, false);
+    CHECK(s.b == 0 && nearf(s.cdx, 0.080f, 1e-5f) && s.cdy == 0.0f, "menu closed: drag turns the camera again: cdx=%g",
+          (double)s.cdx);
+    touch_finger_up(2);
+
+    // A menu pulse does not survive the menu closing.
+    fresh();
+    touch_set_menu(true, t0);
+    touch_finger_down(3, 0.5f, 0.5f, a);
+    touch_finger_motion(3, 0.5f + 0.075f / a, 0.5f, a);
+    frame_zero(&s, -1, false);
+    CHECK(s.b == (1ull << BTN_RIGHT), "menu pulse before close");
+    touch_set_menu(false, t0 + 10000000ull);
+    frame_zero(&s, -1, false);
+    CHECK(s.b == 0, "menu pulse cleared when the menu closes");
+    touch_finger_up(3);
+    fresh();
+}
+
 static void test_autorun(void) {
     fresh();
     State s;
@@ -2424,6 +2505,7 @@ int main(void) {
     RUN(test_floating_left);
     RUN(test_sticks);
     RUN(test_camera_drag);
+    RUN(test_menu_drag);
     RUN(test_autorun);
     RUN(test_controls_effective);
     RUN(test_inactive_reset_wants);

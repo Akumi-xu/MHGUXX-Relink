@@ -114,6 +114,10 @@ void touch_camera_down(int finger, float x, float y, float aspect);  // HUD gest
 void touch_finger_motion(int finger, float x, float y, float aspect);
 void touch_finger_up(int finger);
 void touch_finger_cancel(int finger);           // release without a tap or auto-run latch
+// Game menu state (host_input.c, each frame before touch_input): while a game menu is open, dragging the screen
+// outside the controls and game-menu rows steps the menu cursor with D-pad pulses instead of turning the camera
+// (follows MHGU-Xth's touch swipe: 0.075 screen-height per step, 70 ms press, 130 ms gap).
+void touch_set_menu(bool open, uint64_t now_ns);
 // Per frame (host_input_update): add the controls' gamepad state into *buttons / axes (runtime/hle/input.h BTN_* bits,
 // axes -32767..32767, y up), and return the TOUCH_WANT_* taps since the last call.
 //   cam_dx / cam_dy: finger movement since the last call in window-height units (x right, y down), for the hunt

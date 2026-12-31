@@ -2542,6 +2542,10 @@ void host_input_update(void) {
         }
         touch_set_combos(masks, labels);
     }
+    // While a game menu is open, a blank-space touch drag steps its cursor with D-pad pulses (the MHGU-Xth touch
+    // swipe, Copyright (c) 2026 XTH, used with permission; see THIRD_PARTY_NOTICES). Any open menu counts: a known
+    // cell menu or pointer screen, a hunt pause menu, or a cursor that ran in the last 150 ms (an unknown menu).
+    touch_set_menu(menuptr_open() || input_view_hunt_menu_open() || menuptr_cursor_ran(150000000ull), plat_now_ns());
     float touch_cam_dx = 0.0f, touch_cam_dy = 0.0f;
     if (touch_controls_active()) {
 #if defined(MHGU_OHOS)

@@ -33,6 +33,12 @@
 #define TOUCH_RUN_MIN_AXIS 0.30f
 // D-pad: directions start 0.18 * radius from its centre; the dominant axis wins.
 #define TOUCH_DPAD_DEAD 0.18f
+// Menu cursor swipe: a blank-screen drag in a game menu steps the cursor once per 0.075 * window height along its
+// dominant axis; each step pulses a D-pad direction for 70 ms, with 130 ms between steps so the game reads a press
+// rather than a hold (the MHGU-Xth touch swipe, Copyright (c) 2026 XTH, used with permission).
+#define TOUCH_MENU_STEP 0.075f
+#define TOUCH_MENU_PULSE_NS 70000000ull
+#define TOUCH_MENU_GAP_NS 130000000ull
 
 // ---- control registry
 
@@ -553,6 +559,10 @@ static bool s_show_dpad, s_show_rstick;  // the right stick and D-pad start hidd
 static bool s_lock_available;            // the lock-on button shows in quests while LockOn is on (host_input sets it)
 static unsigned s_wants;  // TOUCH_WANT_* taps queued for the next touch_input
 static bool s_latched[TOUCH_CTL_COUNT];  // toggle-mode buttons that are currently held (tapped on, waiting for a tap off)
+// Game menu cursor swipe (touch_set_menu): camera-drag deltas become D-pad pulses while a game menu is open.
+static bool s_menu_open;
+static uint64_t s_menu_now_ns, s_menu_step_ns, s_menu_pulse_until_ns, s_menu_pulse_bits;
+static float s_menu_swipe_x, s_menu_swipe_y;
 
 // ---- combined buttons and visibility toggles
 void touch_set_combos(const uint32_t masks[TOUCH_COMBO_COUNT], const char *const labels[TOUCH_COMBO_COUNT]) {
@@ -716,6 +726,17 @@ int touch_control_at(float x, float y, float aspect) {
     return best;
 }
 
+void touch_set_menu(bool open, uint64_t now_ns) {
+    if (open != s_menu_open) {
+        s_menu_swipe_x = s_menu_swipe_y = 0.0f;
+        s_menu_step_ns = 0;
+        s_menu_pulse_until_ns = 0;
+        s_menu_pulse_bits = 0;
+    }
+    s_menu_open = open;
+    s_menu_now_ns = now_ns;
+}
+
 void touch_fingers_reset(void) {
     memset(s_fingers, 0, sizeof s_fingers);
     memset(s_latched, 0, sizeof s_latched);
@@ -723,6 +744,10 @@ void touch_fingers_reset(void) {
     if (s_float.enabled) s_autorun = false;
     s_autorun_armed = false;
     s_rim_run = false;
+    s_menu_swipe_x = s_menu_swipe_y = 0.0f;
+    s_menu_step_ns = 0;
+    s_menu_pulse_until_ns = 0;
+    s_menu_pulse_bits = 0;
 }
 
 static TouchFinger *begin_finger(int finger, float x, float y, float aspect) {
@@ -958,26 +983,66 @@ unsigned touch_input(uint64_t *buttons, int *lx, int *ly, int *rx, int *ry, floa
         s_autorun = false, s_autorun_armed = false, s_rim_run = false, s_xa_special = false;  // (a menu or anything else taking the controls)
         memset(s_latched, 0, sizeof s_latched);
         for (unsigned i = 0; i < TOUCH_MAX_FINGERS; i++) s_fingers[i].cam_dx = s_fingers[i].cam_dy = 0.0f;
+        s_menu_swipe_x = s_menu_swipe_y = 0.0f;
+        s_menu_step_ns = 0;
+        s_menu_pulse_until_ns = 0;
+        s_menu_pulse_bits = 0;
         return 0;
     }
     // A toggle latch only lives while its control is a shown toggle-mode button.
     for (int ctl = 0; ctl < TOUCH_CTL_COUNT; ctl++)
         if (s_latched[ctl] && (!toggle_mode(ctl) || !ctl_shown(ctl))) s_latched[ctl] = false;
+    const bool menu_nav = s_menu_open;
+    const uint64_t now = s_menu_now_ns;
     // The camera movement this frame: the on-screen right stick's finger while it is held, else the blank-space
     // drag finger. Every finger's pending movement is consumed (a drag ignored while the stick holds is dropped).
+    // While a game menu is open, a blank-space drag steps the menu cursor with D-pad pulses instead (no camera delta).
     {
         const bool stick = stick_r_active();
-        float cx = 0.0f, cy = 0.0f;
+        float cx = 0.0f, cy = 0.0f, mx = 0.0f, my = 0.0f;
+        bool camera_drag = false;
         for (unsigned i = 0; i < TOUCH_MAX_FINGERS; i++) {
             TouchFinger *f = &s_fingers[i];
-            if (f->used && ((stick && f->ctl == TOUCH_CTL_STICK_R) || (!stick && f->camera))) {
+            if (f->used && f->camera) camera_drag = true;
+            if (!menu_nav && f->used && ((stick && f->ctl == TOUCH_CTL_STICK_R) || (!stick && f->camera))) {
                 cx += f->cam_dx;
                 cy += f->cam_dy;
+            } else if (menu_nav && f->used && f->camera) {
+                mx += f->cam_dx;
+                my += f->cam_dy;
             }
             f->cam_dx = f->cam_dy = 0.0f;
         }
-        if (cam_dx) *cam_dx = cx;
-        if (cam_dy) *cam_dy = cy;
+        if (menu_nav) {
+            if (!camera_drag) {
+                s_menu_swipe_x = s_menu_swipe_y = 0.0f;
+            } else {
+                s_menu_swipe_x += mx;
+                s_menu_swipe_y += my;
+                const float ax = fabsf(s_menu_swipe_x), ay = fabsf(s_menu_swipe_y);
+                if (now >= s_menu_step_ns && (ax >= TOUCH_MENU_STEP || ay >= TOUCH_MENU_STEP)) {
+                    const bool across = ax > ay;
+                    s_menu_pulse_bits = 1ull << (across ? (s_menu_swipe_x > 0 ? BTN_RIGHT : BTN_LEFT)
+                                                        : (s_menu_swipe_y > 0 ? BTN_DOWN : BTN_UP));
+                    s_menu_pulse_until_ns = now + TOUCH_MENU_PULSE_NS;
+                    s_menu_step_ns = now + TOUCH_MENU_GAP_NS;
+                    if (across) {
+                        s_menu_swipe_x -= copysignf(TOUCH_MENU_STEP, s_menu_swipe_x);
+                        s_menu_swipe_y = 0.0f;
+                    } else {
+                        s_menu_swipe_y -= copysignf(TOUCH_MENU_STEP, s_menu_swipe_y);
+                        s_menu_swipe_x = 0.0f;
+                    }
+                }
+            }
+        } else {
+            s_menu_swipe_x = s_menu_swipe_y = 0.0f;
+            s_menu_step_ns = 0;
+            s_menu_pulse_until_ns = 0;
+            s_menu_pulse_bits = 0;
+            if (cam_dx) *cam_dx = cx;
+            if (cam_dy) *cam_dy = cy;
+        }
     }
 
     uint64_t b = buttons ? *buttons : 0;
@@ -993,6 +1058,7 @@ unsigned touch_input(uint64_t *buttons, int *lx, int *ly, int *rx, int *ry, floa
     }
     b |= button_bits_now(weapon, drawn);
     b |= dpad_bits_now();
+    if (menu_nav && s_menu_pulse_bits && now < s_menu_pulse_until_ns) b |= s_menu_pulse_bits;
 
     // The left stick: screen y down -> stick y up.
     float lvx = 0.0f, lvy = 0.0f;
