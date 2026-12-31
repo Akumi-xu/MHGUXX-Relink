@@ -8,6 +8,9 @@
 
 > **2027-01-01（Vulkan 场景后处理）**：运行时模组可选用 `scene.post.glsl` 读取光照合成后的场景和相机对焦距离。后处理在 HUD 前运行，失败时保留既有光照。见[接口文档](RUNTIME-MOD-SHADERS.md)与 [Windows 实机证据](evidence/2027-01-01-runtime-mod-scene-post.md)。
 
+
+> **2027-01-01（W11 子项跟进：`rmod_compat.py` 加固 + 真实宿主报告 fixture；仅离线，非实机）**：PR #110 合入后补齐真实宿主回放与遗漏校验：`rmod_compat.py` 支持 stdin（`-`）与非 UTF-8 退出码 2、摘要/人读输出含 `registrations`/`claims` 计数、补 `scope`/`stats.last`/冲突 location/`hook_order`↔`registrations` 交叉核对/`handshake.protocol` warning；新增 `tests/fixtures/rmod_compat_host_schema2.json` 与 `rmod_compat_host_handshake.json`（来自 `test-runtime-mod` 真实导出，仅删 `disabled` 模块行）；45 份真实导出 `--strict` 全部 0 error/0 warning；`tests/test_rmod_compat.py` 35 用例（Python 3.12/3.10 OK）；本地 clang 18.1.8 下 `make ci` 全量 rc=0、`make test-rmod-sdk`（`rmod_check` 15 例 0 error/0 warning）与 `make test-runtime-mod`（3319 checks, 0 failures）跑通；**不改 ABI（v18 1016 B）/导出（73）/报告 schema（仍 2）/存档/网络**；详见[证据](evidence/2027-01-01-rmod-compat-consumer-hardening.md)。
+>
 > **2027-01-01（W11 子项：`compatibility.json` 离线消费者 `rmod_compat.py`；仅离线）**：新增只读脚本 `sdk/runtime-mod/rmod_compat.py`（按 [COMPAT](RUNTIME-MODS-COMPAT.md) 校验/摘要 schema 1/2 报告：`host`/`capabilities`、`modules` 扩展、registrations/claims/conflicts/hook_order、`identity`、`resources`、`formats`、`handshake` `null`/对象/`last_gate`；人读摘要、`--json` 确定性摘要、`--strict`/`--quiet`，退出码 0/1/2）与 `tests/test_rmod_compat.py`（28 用例，Python 3.12/3.10 OK）；`Makefile` 新增 `test-rmod-compat` 并接入 `test-rmod-sdk`/`make ci`；[COMPAT](RUNTIME-MODS-COMPAT.md)、[SDK README](../sdk/runtime-mod/README.md)、[HELP-WANTED](RUNTIME-MODS-ABI-V18-HELP-WANTED.md) W11 行同步；**不改 ABI（v18 1016 B）/导出（69）/报告 schema（仍 2）/存档/网络**；不连接宿主/游戏，未实机（不需要实机）；详见[证据](evidence/2027-01-01-rmod-compat-consumer.md)。
 >
 > **2027-01-01 最新（F1 浮点参数）** 有明确范围的运行时模组浮点设置可用鼠标拖动、点击数值精确输入、单项复位。保留方向键、手柄和触屏步进。仅内部 UI 行增加注册默认值。详见[测试记录](evidence/2027-01-01-f1-float-controls.md)。

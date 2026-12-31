@@ -5,12 +5,14 @@ Validates and summarizes a `compatibility.json` exported from F1 (Runtime Mods d
 docs/RUNTIME-MODS-COMPAT.md. It never edits the report and never talks to the host/game.
 
 Usage:
-    python3 sdk/runtime-mod/rmod_compat.py [--json] [--strict] [--quiet] [path]
+    python3 sdk/runtime-mod/rmod_compat.py [--json] [--strict] [--quiet] [path|-]
+
+`path` defaults to ./compatibility.json; `-` reads the report from stdin.
 
 Exit codes:
     0  report is structurally valid (warnings allowed unless --strict)
     1  report has validation errors, or --strict is set and warnings were reported
-    2  file could not be read or is not valid JSON
+    2  file could not be read, is not valid JSON, or is not UTF-8 text
 """
 from __future__ import annotations
 
@@ -68,6 +70,7 @@ SHA256_32 = re.compile(r"^sha256:[0-9a-f]{32}$")
 HEX32 = re.compile(r"^[0-9a-f]{32}$")
 INSTANCE = re.compile(r"^0x[0-9a-f]{16}$")
 HEX_OFFSET = re.compile(r"^0x[0-9a-f]+$")
+SCOPE_STYLE = re.compile(r"^style:\d+:r[0-3]$")
 IPV4 = re.compile(r"^(\d{1,3})\.(\d{1,3})\.(\d{1,3})\.(\d{1,3})$")
 PEER_TTL_MS = 5000
 
@@ -366,8 +369,12 @@ def _validate_registrations(f, doc):
             f.warn(w + ".phase", "patches normally have phase 'exclusive'")
         if r.get("kind") == "patch" and r.get("priority") != 0:
             f.warn(w + ".priority", "patches normally have priority 0")
-        if "scope" in r and not isinstance(r["scope"], str):
-            f.err(w + ".scope", "must be a string")
+        if "scope" in r:
+            sc = r["scope"]
+            if not isinstance(sc, str):
+                f.err(w + ".scope", "must be a string")
+            elif sc and not SCOPE_STYLE.match(sc):
+                f.warn(w + ".scope", "unrecognized scope %r (expected style:<id>:r<0-3>)" % (sc,))
         if "stats" in r:
             st = r["stats"]
             if not isinstance(st, dict):
@@ -376,6 +383,15 @@ def _validate_registrations(f, doc):
                 for k in ("calls", "next", "skip", "no_next", "errors", "missed"):
                     if k not in st or not _is_uint(st[k]):
                         f.err(w + ".stats." + k, "must be an unsigned integer")
+                if "last" in st:
+                    last = st["last"]
+                    if not isinstance(last, dict):
+                        f.err(w + ".stats.last", "must be an object {owner,handle}")
+                    else:
+                        if not isinstance(last.get("owner"), str):
+                            f.err(w + ".stats.last.owner", "must be a string")
+                        if not _is_int(last.get("handle")):
+                            f.err(w + ".stats.last.handle", "must be an integer")
 
 
 def _validate_claims(f, doc):
@@ -394,6 +410,19 @@ def _validate_claims(f, doc):
             f.warn(w + ".type", "unknown claim type %r" % (c.get("type"),))
         if not _is_uint(c.get("id")):
             f.err(w + ".id", "must be an unsigned integer")
+
+
+def _check_conflict_location(f, w, c, required):
+    if not required and "region" not in c and "offset" not in c:
+        return
+    region, offset = c.get("region"), c.get("offset")
+    if region not in ("main", "sdk", "other"):
+        f.err(w + ".region", "expected main, sdk or other")
+    if region == "other":
+        if offset is not None:
+            f.err(w + ".offset", "must be null when region is 'other'")
+    elif region in ("main", "sdk") and not _is_hex_offset(offset):
+        f.err(w + ".offset", "must be a hex string like 0x1234")
 
 
 def _validate_conflicts(f, doc):
@@ -434,25 +463,22 @@ def _validate_conflicts(f, doc):
             if c.get("reserved") is True:
                 if not isinstance(c.get("key"), str) or not c.get("key"):
                     f.err(w + ".key", "reserved content_claim rows need a non-empty key")
-            elif "reserved" in c and c["reserved"] is not False:
-                f.err(w + ".reserved", "when present must be true or false")
+            else:
+                if "reserved" in c and c["reserved"] is not False:
+                    f.err(w + ".reserved", "when present must be true or false")
+                _check_conflict_location(f, w, c, False)
         elif kind == "hook_write":
             if not isinstance(c.get("slot"), str):
                 f.err(w + ".slot", "must be a string")
             if not _is_uint(c.get("occurrences")):
                 f.err(w + ".occurrences", "must be an unsigned integer")
+            _check_conflict_location(f, w, c, True)
         elif kind == "short_circuit":
             if not _is_int(c.get("handle")):
                 f.err(w + ".handle", "must be an integer")
+            _check_conflict_location(f, w, c, True)
         else:
-            region, offset = c.get("region"), c.get("offset")
-            if region not in ("main", "sdk", "other"):
-                f.err(w + ".region", "expected main, sdk or other")
-            if region == "other":
-                if offset is not None:
-                    f.err(w + ".offset", "must be null when region is 'other'")
-            elif region in ("main", "sdk") and not _is_hex_offset(offset):
-                f.err(w + ".offset", "must be a hex string like 0x1234")
+            _check_conflict_location(f, w, c, True)
 
 
 def _validate_hook_order(f, doc):
@@ -491,6 +517,14 @@ def _validate_hook_order(f, doc):
             f.err(w + ".phase", "expected one of %s" % sorted(REG_PHASES))
         if not _is_uint(r.get("size")):
             f.err(w + ".size", "must be an unsigned integer")
+    regs = doc.get("registrations")
+    if isinstance(regs, list) and isinstance(rows, list) \
+            and all(isinstance(r, dict) for r in rows) and all(isinstance(r, dict) for r in regs):
+        want = sorted((repr(r.get("seq")), repr(r.get("owner")), repr(r.get("kind"))) for r in regs)
+        got = sorted((repr(r.get("seq")), repr(r.get("owner")), repr(r.get("kind"))) for r in rows)
+        if want != got:
+            f.warn("hook_order", "rows do not match registrations' (seq, owner, kind) set; "
+                                 "the report may be sampled across snapshots")
 
 
 def _validate_identity(f, doc, schema):
@@ -668,6 +702,8 @@ def _validate_handshake(f, doc, schema):
         f.err("handshake.enabled", "must be a boolean")
     if not _is_uint(hs.get("protocol")):
         f.err("handshake.protocol", "must be an unsigned integer")
+    elif hs["protocol"] != 1:
+        f.warn("handshake.protocol", "unexpected protocol %d (documented value is 1)" % hs["protocol"])
     inst = hs.get("instance")
     if not isinstance(inst, str) or not INSTANCE.match(inst):
         f.err("handshake.instance", "expected 0x + 16 lowercase hex digits")
@@ -877,6 +913,20 @@ def summarize(doc):
             })
     out["modules"] = {"total": len(modules), "loaded": counts["loaded"], "disabled": counts["disabled"],
                       "failed": counts["failed"], "rows": modules}
+    reg = {}
+    if isinstance(doc.get("registrations"), list):
+        for r in doc["registrations"]:
+            if isinstance(r, dict):
+                k = str(r.get("kind"))
+                reg[k] = reg.get(k, 0) + 1
+    out["registrations"] = {"total": sum(reg.values()), "by_kind": dict(sorted(reg.items()))}
+    cl = {}
+    if isinstance(doc.get("claims"), list):
+        for c in doc["claims"]:
+            if isinstance(c, dict):
+                k = str(c.get("type"))
+                cl[k] = cl.get(k, 0) + 1
+    out["claims"] = {"total": sum(cl.values()), "by_type": dict(sorted(cl.items()))}
     cf = {}
     if isinstance(doc.get("conflicts"), list):
         for c in doc["conflicts"]:
@@ -969,6 +1019,14 @@ def render(s, findings):
     if isinstance(cf, dict):
         kinds = ", ".join("%s=%d" % (k, v) for k, v in cf.get("by_kind", {}).items()) or "none"
         lines.append("  conflicts: %d (%s)" % (cf.get("total", 0), kinds))
+    regs = s.get("registrations")
+    if isinstance(regs, dict):
+        kinds = ", ".join("%s=%d" % (k, v) for k, v in regs.get("by_kind", {}).items()) or "none"
+        lines.append("  registrations: %d (%s)" % (regs.get("total", 0), kinds))
+    cl = s.get("claims")
+    if isinstance(cl, dict):
+        types = ", ".join("%s=%d" % (k, v) for k, v in cl.get("by_type", {}).items()) or "none"
+        lines.append("  claims: %d (%s)" % (cl.get("total", 0), types))
     if isinstance(s.get("hook_order"), dict):
         lines.append("  hook_order: %d entries" % s["hook_order"].get("total", 0))
     ident = s.get("identity")
@@ -1024,28 +1082,37 @@ def render(s, findings):
 
 def main(argv=None):
     ap = argparse.ArgumentParser(description="Validate and display a Runtime Mods compatibility.json report.")
-    ap.add_argument("path", nargs="?", default="compatibility.json", help="path to compatibility.json "
-                                                                         "(default: ./compatibility.json)")
+    ap.add_argument("path", nargs="?", default="compatibility.json",
+                    help="path to compatibility.json, or - to read stdin (default: ./compatibility.json)")
     ap.add_argument("--json", action="store_true", help="print a deterministic JSON summary instead of text")
     ap.add_argument("--strict", action="store_true", help="treat warnings as errors (exit 1)")
     ap.add_argument("--quiet", action="store_true", help="with valid reports, print nothing (text mode)")
     args = ap.parse_args(argv)
-    path = Path(args.path)
-    try:
-        raw = path.read_text(encoding="utf-8")
-    except OSError as e:
-        print("rmod_compat: cannot read %s: %s" % (path, e), file=sys.stderr)
-        return 2
+    if args.path == "-":
+        label = "<stdin>"
+        try:
+            raw = sys.stdin.read()
+        except (OSError, UnicodeDecodeError) as e:
+            print("rmod_compat: cannot read %s: %s" % (label, e), file=sys.stderr)
+            return 2
+    else:
+        path = Path(args.path)
+        label = str(path)
+        try:
+            raw = path.read_text(encoding="utf-8")
+        except (OSError, UnicodeDecodeError) as e:
+            print("rmod_compat: cannot read %s: %s" % (label, e), file=sys.stderr)
+            return 2
     try:
         doc = json.loads(raw)
     except ValueError as e:
-        print("rmod_compat: %s is not valid JSON: %s" % (path, e), file=sys.stderr)
+        print("rmod_compat: %s is not valid JSON: %s" % (label, e), file=sys.stderr)
         return 2
     findings = validate(doc)
     summary = summarize(doc)
     if args.json:
         out = {
-            "path": str(path),
+            "path": label,
             "valid": not findings.errors and not (args.strict and findings.warnings),
             "errors": findings.errors,
             "warnings": findings.warnings,

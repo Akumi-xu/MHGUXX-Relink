@@ -110,8 +110,8 @@ before = some-other-mod
   - 冲突列表与最近错误。
 - **`rmod_list.py`**：离线列出已安装模组、依赖状态、加载顺序与问题；`--json` 输出机器可读清单（launcher/审核），`--check` 有问题时退出 1：
   `python3 sdk/runtime-mod/rmod_list.py runtime_mods --check` / `--json`。测试 `tests/test_rmod_list.py`。
-- **`rmod_compat.py`**：只读校验并展示 F1 导出的 `compatibility.json`（schema 1/2，字段口径见 [COMPAT](../../docs/RUNTIME-MODS-COMPAT.md)）。默认打印人读摘要，`--json` 输出确定性摘要，`--strict` 把 warning 当作失败，`--quiet` 在合法时静默；退出码 `0` 合法、`1` 有校验错误（或 `--strict` 下存在 warning）、`2` 文件不可读或不是 JSON。只读本地文件，不连接宿主/游戏、不改报告、不改 ABI：
-  `python3 sdk/runtime-mod/rmod_compat.py path/to/compatibility.json`。测试 `tests/test_rmod_compat.py`（`make test-rmod-compat`，已接入 `test-rmod-sdk` / `make ci`）。
+- **`rmod_compat.py`**：只读校验并展示 F1 导出的 `compatibility.json`（schema 1/2，字段口径见 [COMPAT](../../docs/RUNTIME-MODS-COMPAT.md)）。默认打印人读摘要（含 registrations/claims 计数），`--json` 输出确定性摘要，`--strict` 把 warning 当作失败，`--quiet` 在合法时静默；退出码 `0` 合法、`1` 有校验错误（或 `--strict` 下存在 warning）、`2` 文件不可读/不是 UTF-8/不是 JSON。只读本地文件或 stdin（`-`），不连接宿主/游戏、不改报告、不改 ABI：
+  `python3 sdk/runtime-mod/rmod_compat.py path/to/compatibility.json` 或 `... - < compatibility.json`。测试 `tests/test_rmod_compat.py`（35 个用例，含 `tests/fixtures/` 中由 `test-runtime-mod` 真实导出裁剪的宿主报告 fixture；`make test-rmod-compat`，已接入 `test-rmod-sdk` / `make ci`）。
 - **`rmod_new.py --author "..." --description "..."`** 生成的 `mod.ini` 自带清单元数据；`mod.ini.example` 有完整注释。
 
 ### 2.4 V18 能力协商、生命周期与就绪（B1.1）
