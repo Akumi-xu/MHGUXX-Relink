@@ -56,12 +56,37 @@ static char *read_source(const char *dir, const char *name) {
     return source;
 }
 
+static RmSceneFilter filter;
+const RmSceneFilter *rm_scene_filter(void) { return filter.owner ? &filter : NULL; }
+
+static void load_scene_filter(const char *id, const char *dir) {
+    char *half = read_source(dir, "scene.half.glsl");
+    char *mix = read_source(dir, "scene.mix.glsl");
+    if (!half && !mix) return;
+    char *owner = strdup(id);
+    if (!owner || !half || !mix) {
+        rt_log("[shader-mod] %s: need both scene.half.glsl and scene.mix.glsl\n", id);
+        free(half);
+        free(mix);
+        free(owner);
+        return;
+    }
+    if (filter.owner) rt_log("[shader-mod] %s overrides scene filter from %s\n", id, filter.owner);
+    free((void *)filter.owner);
+    free((void *)filter.half);
+    free((void *)filter.mix);
+    free((void *)filter.normal);
+    filter = (RmSceneFilter){owner, half, mix, read_source(dir, "scene.normal.glsl")};
+    rt_log("[shader-mod] %s registered scene filter\n", id);
+}
+
 void rm_shader_load(const char *id, const char *directory) {
     char dir[4096];
     int length = snprintf(dir, sizeof dir, "%s/shaders", directory);
     if (length < 0 || (size_t)length >= sizeof dir) return;
     DIR *folder = opendir(dir);
     if (!folder) return;
+    load_scene_filter(id, dir);
     struct dirent *item;
     while ((item = readdir(folder))) {
         ShaderRule rule = {0};

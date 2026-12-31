@@ -1831,6 +1831,62 @@ static void test_trust_full_lua(void) {
     stop();
 }
 
+static void test_scene_filter_settings(void) {
+    const char *ids[] = {"filter-controls", "other-controls"};
+    mod(ids[1], "", "rm.setting_bool{id='scene_enabled',default=true}\n");
+    mod(ids[0], "",
+        "rm.setting_bool{id='scene_enabled',default=true}\n"
+        "rm.setting_float{id='gain',key='scene_0',default=1.25,min=0,max=4,step=0.25}\n"
+        "rm.setting_choice{id='scene_7',choices={'half','full'},default='full'}\n"
+        "rm.setting_bool{id='scene_15',default=true}\n"
+        "rm.setting_float{id='scene_20',default=0.75,min=0,max=2,step=0.25}\n"
+        "rm.setting_float{id='scene_21',default=-45,min=-180,max=180,step=5}\n"
+        "rm.setting_bool{id='scene_22',default=false}\n"
+        "rm.setting_float{id='scene_23',default=1,min=0,max=2,step=0.25}\n"
+        "rm.setting_float{id='scene_24',default=0.75,min=0,max=2,step=0.25}\n"
+        "rm.setting_bool{id='scene_25',default=false}\n"
+        "rm.setting_action{id='restore',fn=function() rm.reset_settings() end}\n");
+    start(ids, 2);
+    float p[RM_SCENE_PARAMS];
+    rm_render_watch_scene("absent");
+    CHECK(!rm_render_scene_options(p));
+    rm_render_watch_scene(ids[0]);
+    CHECK(rm_render_scene_options(p) && p[0] == 1.25f && p[1] == 0 && p[7] == 1);
+    CHECK(p[20] == 0.75f && p[21] == -45.f);
+    rm_ui_set_float("rm.filter-controls.scene_23", 0.5);
+    rm_ui_set_float("rm.filter-controls.scene_24", 1.5);
+    rm_ui_adjust("rm.filter-controls.scene_25", 1);
+    rm_ui_adjust("rm.filter-controls.scene_22", 1);
+    rm_ui_set_float("rm.filter-controls.scene_21", 35);
+    rm_ui_set_float("rm.filter-controls.gain", 2.5);
+    rm_ui_set_choice("rm.filter-controls.scene_7", 0);
+    rm_ui_adjust("rm.filter-controls.scene_15", -1);
+    rm_ui_adjust("rm.other-controls.scene_enabled", -1);
+    runtime_mods_frame(.016f);
+    CHECK(rm_render_scene_options(p) && p[0] == 2.5f && p[7] == 0 && p[15] == 0 && p[21] == 35.f && p[22] == 1);
+    CHECK(p[23] == 0.5f && p[24] == 1.5f && p[25] == 1);
+    rm_ui_adjust("rm.filter-controls.scene_enabled", -1);
+    runtime_mods_frame(.016f);
+    CHECK(!rm_render_scene_options(p));
+    CHECK(rm_ui_save() == 0 && !rm_ui_dirty());
+    rm_ui_activate("rm.filter-controls.restore");
+    CHECK(rm_ui_dirty());
+    runtime_mods_frame(.016f);
+    CHECK(rm_render_scene_options(p) && p[0] == 1.25f && p[7] == 1 && p[15] == 1 && p[21] == -45.f && p[22] == 0);
+    CHECK(p[23] == 1.f && p[24] == 0.75f && p[25] == 0);
+    rm_render_watch_scene(ids[1]);
+    CHECK(!rm_render_scene_options(p));
+    CHECK(rm_ui_save() == 0 && !rm_ui_dirty());
+    stop();
+    CHECK(!rm_render_scene_options(p));
+    start(ids, 2);
+    rm_render_watch_scene(ids[0]);
+    CHECK(rm_render_scene_options(p) && p[0] == 1.25f && p[7] == 1 && p[15] == 1);
+    rm_render_watch_scene(ids[1]);
+    CHECK(!rm_render_scene_options(p));
+    stop();
+}
+
 static void test_f1_events(void) {
     printf("\n== F1 rows / dirty / Save / Reset / Discard / persistence / locales / events ==\n");
     const char *ids[] = {"hit-info"};
@@ -4309,6 +4365,28 @@ static void test_native_scene_rim(RmSceneFrame *f) {
 }
 
 static void test_native_scene(void) {
+    SceneFilterPasses history = {0};
+    ScenePass *world = scene_filter_begin(&history, 1, 10, 20);
+    for (int i = 0; i < 13; ++i) scene_pass_draw(world, 7, true, false);
+    CHECK(!scene_filter_ready(world, false, true));  // only 13 opaque writes
+    ScenePass *other = scene_filter_begin(&history, 1, 11, 20);
+    scene_pass_draw(other, 7, true, false);
+    CHECK(scene_filter_begin(&history, 1, 10, 20) == world);
+    for (int i = 0; i < 3; ++i) scene_pass_draw(world, 7, true, false);
+    CHECK(!scene_filter_ready(world, false, false));  // mask target using the same depth
+    CHECK(!scene_filter_ready(world, true, true));    // attachment feedback
+    CHECK(scene_filter_ready(world, false, true));    // Hub without translucent draws
+    CHECK(!scene_pass_ready(world));                  // geometry queue uses its existing rule
+    scene_pass_draw(world, 7, false, true);
+    CHECK(scene_filter_ready(world, false, false));
+    CHECK(scene_pass_ready(world) && !scene_pass_ready(other));
+    scene_filter_clear(&history, 11, 0);
+    CHECK(scene_pass_ready(world) && !other->writes);
+    scene_filter_clear(&history, 0, 20);
+    CHECK(!scene_pass_ready(world) && !world->writes);
+    CHECK(!scene_filter_ready(world, false, true));
+    scene_pass_draw(world, 7, true, false);
+    CHECK(!scene_filter_begin(&history, 2, 10, 20)->writes);
     ScenePass pass = {0};
     scene_pass_begin(&pass, 1, 10, 20, true);
     for (int i = 0; i < 37; i++) scene_pass_draw(&pass, 4, true, false);  // mask
@@ -10263,6 +10341,7 @@ int main(int argc, char **argv) {
     test_drop_in_and_stale();
     test_trust_full_lua();
     test_f1_events();
+    test_scene_filter_settings();
     test_style_routing();
     test_hook_chain();
     test_hook_write_merge();

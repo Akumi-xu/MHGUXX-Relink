@@ -38,6 +38,90 @@ Do not repeat `#version` or add another `main`. The edited entry runs before Rel
 
 You can sample a cubemap that the selected shader already receives. Providing a new texture binding, allocating a render target, and scheduling a separate pass are outside this stage API. See the binding layout in `runtime/nvn/maxwell/shader.h`.
 
+## Optional Vulkan scene filter
+
+Put both `shaders/scene.half.glsl` and `shaders/scene.mix.glsl` in a loaded Runtime Mod. Each file defines
+`vec4 relink_filter(ivec2 pixel)` without a version, descriptor declarations or main. The last complete pair wins.
+Incomplete pairs do not override another mod. This is a separate filter slot and does not replace any game stage.
+
+| Stage | inputImage | sceneDepth | Output |
+| --- | --- | --- | --- |
+| normal (optional) | Scene color | Full resolution | Separate half-size RGBA16F target |
+| half | Scene color | Full resolution | Half width and height, rounded up, RGBA16F |
+| mix | Half output | Full resolution | Full resolution RGB, premultiplied blending over original color |
+
+An optional `shaders/scene.normal.glsl` beside the pair runs first. Like the half pass, it
+receives coordinates in the half-size image. Both half and mix can read its output via
+`sceneNormals` at set 0 binding 3, including the ray-query variant. The normal pass itself
+cannot read this binding. The owning mod defines the channels. Diffuse GI writes a signed
+view-space unit vector and a confidence value, sampled at full-resolution pixel
+`min(2 * pixel + 1, textureSize(sceneDepth, 0) - 1)`. Legacy pairs skip the extra pass entirely.
+
+The mix shader can also reference `sceneColor` to request a read-only full-resolution snapshot of
+the original scene at set 0 binding 2. This adds one GPU image copy for a base-level scene.
+Do not declare the sampler yourself. Return alpha 1 for replacement RGB, or 0 with zero RGB to leave
+a pixel untouched. Both paths preserve the game's alpha.
+
+All samplers are nearest-filtered `sampler2D`. Coordinates are integer texels of the destination image.
+Use `textureSize` and clamp texel reads, including the final row and column on odd dimensions.
+The mix result gives `result.rgb + destination.rgb * (1 - result.a)`. Destination alpha is preserved.
+Write all pixels. Do not use discard, additional descriptors or custom input/output blocks.
+
+The host supplies `scene.projection` (inverse horizontal and vertical focal lengths from the main projection,
+near, far) and five `vec4` settings snapshots, `scene.p`, `scene.q`, `scene.r`, `scene.s` and `scene.t`. Register settings on the filter owner
+using config keys `scene_0` to `scene_19`, in that order. The remaining two vectors are `scene.up` and
+`scene.sun`. Their xyz components are world up and a light direction, in view coordinates (+Y down, +Z forward).
+Normalize the light direction before use. `scene_21` rotates it about world Y in degrees. `scene_20` maps
+to `scene.up.w` and `scene_22` to `scene.sun.w`. The optional `scene_25` checkbox selects a second
+comparison by overriding `scene.sun.w` with 2 while checked. The complete push constant range is 128 bytes. Float and integer values are passed directly.
+Booleans become 0 or 1, choices become zero-based indices and missing keys are zero.
+Only mods with a normal pass get two additional phase-specific slots. In the normal pass only,
+`scene.t.w` receives `scene_23` instead of `scene_19`. In the mix pass only, `scene.r.x` receives
+`scene_24` instead of `scene_8`. The half pass always keeps the original mapping.
+An optional boolean setting with key `scene_enabled` bypasses all passes when false. Changes take effect on
+the next host frame. No native ABI extension is required. Lua actions may call `rm.reset_settings()`
+to restore the calling mod's registered defaults across pages. This leaves other mods alone and uses
+the ordinary Save and Discard behavior.
+
+A half shader with a `#ifdef RELINK_RAY_QUERY` block can reserve the boolean `scene_7` to
+opt into Vulkan ray queries. Always provide a working path without the define. On supported
+Vulkan 1.2 devices the host supplies a GLSL 460 variant with `GL_EXT_ray_query` and
+`sceneAS` at set 0 binding 2. The acceleration structure contains only a 384 by 240
+grid reconstructed from this frame's depth, in view space with positive Z forward.
+Each enabled frame builds both structures on the GPU before the half pass. Disabled frames
+skip those builds and the ray shader. Previously allocated buffers stay cached for re-enabling.
+On initialization failure all passes receive a zero in that slot and continue with
+screen-space rendering. Set `MHGU_VK_NO_RAY_QUERY=1` before launch to test that path.
+
+Example of a depth preview toggled with `scene_0` in a Lua mod
+
+```lua
+rm.setting_bool{ id='scene_0', label='Show depth', default=true }
+```
+
+```glsl
+// scene.half.glsl
+vec4 relink_filter(ivec2 p) {
+    float z = texelFetch(sceneDepth, 2*p, 0).r;
+    return vec4(vec3(1.0 - pow(z, 64.0)), 1.0);
+}
+```
+
+```glsl
+// scene.mix.glsl
+vec4 relink_filter(ivec2 p) {
+    return texelFetch(inputImage, p/2, 0) * scene.p.x;
+}
+```
+
+The filter runs at most once per present on an eligible single-sample scene with a recent main camera,
+before the game's post-processing and HUD. It skips multisampled or incompatible attachments.
+A transition to a colour-only post target also finishes a qualifying opaque scene without translucent
+draws. This handles the Hub when no transparent geometry is visible. Set `MHGU_SCENE_FILTER_TRACE=1`
+to log the applied frame number and whether the opaque-only path ran.
+Shader compilation or allocation failure disables the filter for this run. Check `[shader-mod]` in the log.
+Use the `gpuprof` control command for GPU measurements. Restart after changing shader files.
+
 ## Loading and recovery
 
 - Shader files are read from successfully initialized Runtime Mods in resolved mod load order at launch. Restart to reload changes. If multiple mods target the same stage, the later mod wins. Within a single mod `replace` takes precedence over `after`.

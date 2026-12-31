@@ -162,6 +162,10 @@ static void boot(const char *root) {
     if (runtime_mods_content_pending()) gu_content_init();
     forge_finish_staging();  // freeze the module table before guest threads start
     runtime_mods_visit_loaded(rm_shader_load);
+    if (rm_scene_filter()) {
+        rm_render_watch_scene(rm_scene_filter()->owner);
+        camjit_watch_scene();
+    }
 
     uint32_t stack_size = 0x100000;
     int prio = 44;

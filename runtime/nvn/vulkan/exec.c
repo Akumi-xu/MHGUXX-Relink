@@ -363,9 +363,10 @@ VkDescriptorSet vk_alloc_set(VkDescriptorSetLayout layout) {
             VkDescriptorPoolSize sizes[] = {{VK_DESCRIPTOR_TYPE_UNIFORM_BUFFER, 16384}, {VK_DESCRIPTOR_TYPE_STORAGE_BUFFER, 2048},
                                             {VK_DESCRIPTOR_TYPE_COMBINED_IMAGE_SAMPLER, 16384},
                                             {VK_DESCRIPTOR_TYPE_SAMPLED_IMAGE, 512}, {VK_DESCRIPTOR_TYPE_SAMPLER, 512},
-                                            {VK_DESCRIPTOR_TYPE_STORAGE_IMAGE, 512}};
+                                            {VK_DESCRIPTOR_TYPE_STORAGE_IMAGE, 512},
+                                            {VK_DESCRIPTOR_TYPE_ACCELERATION_STRUCTURE_KHR, 8}};
             VkDescriptorPoolCreateInfo ci = {.sType = VK_STRUCTURE_TYPE_DESCRIPTOR_POOL_CREATE_INFO, .maxSets = 4096,
-                                             .poolSizeCount = 6, .pPoolSizes = sizes};
+                                             .poolSizeCount = g_vk.ray_query ? 7 : 6, .pPoolSizes = sizes};
             VK_CHECK(vkCreateDescriptorPool(g_vk.dev, &ci, NULL, &s->pools[s->npools++]));
         }
         VkDescriptorSetAllocateInfo ai = {.sType = VK_STRUCTURE_TYPE_DESCRIPTOR_SET_ALLOCATE_INFO,
@@ -903,6 +904,7 @@ static bool await_build(_Atomic int *state, void *job, int64_t at_least_ns) {
 }
 
 #include "scene_fx.h"
+#include "scene_filter.h"
 
 // ================================================================== state
 typedef struct {
@@ -1833,6 +1835,9 @@ static int fx_resolve(unsigned mask) {
 }
 #endif
 static VkImageView scene_color_view, scene_depth_view;
+static VkImage scene_color_image;
+static SceneFilterPasses filter_passes;
+static ScenePass *filter_pass;
 static bool scene_resolving;
 static VkPipelineLayout pc_layout(void);
 // (MSAA) colour target 0 is a picture 3D models are drawn into (ms_expand). Its picture is copied into the samples
@@ -1913,6 +1918,20 @@ void vk_end_pass(void) {
         scene_fx_draw(filtered, filter_rp, 1, pass_w, pass_h, scene_edge_layout, scene_depth_view);
         vkCmdEndRenderPass(vk_cmd());
         ss_forget();
+    }
+    bool post = st.rt_dirty && st.rt.ncolor == 1 && st.rt.color[0] && !st.rt.depth && !st.ds[0];
+    if (scene_filter_ready(filter_pass, scene_resolving, post)) {
+        gp_mark("  before scene filter");
+        if (scene_filter_draw(pass_color[0], scene_color_image, scene_color_view, scene_depth_view, pass_w, pass_h)) {
+            static int trace_filter = -1;
+            if (trace_filter < 0) trace_filter = !!getenv("MHGU_SCENE_FILTER_TRACE");
+            if (trace_filter)
+                LOG("[scene-trace] applied f=%llu pair=%u writes=%u opaque=%d\n",
+                    (unsigned long long)g_present_count, (unsigned)(filter_pass-filter_passes.pair),
+                    filter_pass->writes, !filter_pass->translucent);
+            gp_mark("  Runtime Mod scene filter");
+            ss_forget();
+        }
     }
 #ifdef MHGU_DUAL_SCREEN
     if (!g_bottom_hud_on) bottom_hud_discard();  // (turned off during the pass: its draws are never replayed later)
@@ -2508,7 +2527,7 @@ static void begin_pass(void) {
     pass_draws_at = stat_draws;
     // Use the attachment view, not the guest storage format. After the
     // game's FXAA pass, even a full-size depth target can be a menu preview.
-    bool want_scene = rm_scene_pending();
+    bool want_scene = rm_scene_pending() || rm_scene_filter();
 #ifdef MHGU_SCENE_EFFECTS
     const bool want_effect = scene_effects_pending();
     want_scene = want_scene || want_effect;
@@ -2546,12 +2565,21 @@ static void begin_pass(void) {
     // Only full-size single-sample base views can be sampled this way.
     // In particular, MSAA depth is attachment-only. Never make it readable.
     scene_depth_view = VK_NULL_HANDLE;
+    filter_pass = NULL;
     if (eligible && nviews == 2 && pass_samples == 1 && !pass_msaa && !st.rt.has_dview &&
         att[0] != att[1] && att[1]->base_type == VK_IMAGE_VIEW_TYPE_2D && att[1]->samples == 1 &&
         att[1]->width == pass_w && att[1]->height == pass_h) {
         scene_color_view = views[0];
+        bool scene_base = !st.rt.has_cview[0] ||
+            ((!(st.rt.cview[0].setmask & 1) || !st.rt.cview[0].base_level) &&
+             (!(st.rt.cview[0].setmask & 2) || !st.rt.cview[0].min_layer));
+        scene_color_image = scene_base ? att[0]->image : VK_NULL_HANDLE;
         scene_depth_view = vk_image_view(att[1], VK_IMAGE_VIEW_TYPE_2D, pass_depth, 0, 1, 0, 1,
                                          (VkComponentMapping){0}, VK_IMAGE_ASPECT_DEPTH_BIT);
+        if (rm_scene_filter() && scene_depth_view && att[0]->base_type == VK_IMAGE_VIEW_TYPE_2D &&
+            att[0]->samples == 1 && att[0]->width == pass_w && att[0]->height == pass_h &&
+            att[0]->aspect == VK_IMAGE_ASPECT_COLOR_BIT && (att[1]->aspect & VK_IMAGE_ASPECT_DEPTH_BIT))
+            filter_pass = scene_filter_begin(&filter_passes, scene_pass.frame, scene_pass.color, scene_pass.depth);
     }
     if (!scene_pass.writes) scene_continuation = NULL;  // different frame, attachments or ineligible pass
     pass_ds_written = false;
@@ -2962,6 +2990,9 @@ static void clear(int index, int kind, const void *color, uint32_t mask, bool de
     depth = depth && has_depth;
     stencil = stencil && has_stencil;
     if (index < 0 && !depth && !stencil) return;
+    if (rm_scene_filter() && rect.extent.width == pass_w && rect.extent.height == pass_h)
+        scene_filter_clear(&filter_passes, index == 0 && (mask & 7) ? (uintptr_t)st.rt.color[0] : 0,
+                           depth ? (uintptr_t)st.rt.depth : 0);
     if (scene_pass.color && (depth || (index == 0 && (mask & 7))) &&
         rect.extent.width == pass_w && rect.extent.height == pass_h) {
         scene_pass_clear(&scene_pass);
@@ -5120,11 +5151,18 @@ static VkPipeline fxaa_pipeline(VkRenderPass rp) {
                                          .pSetLayouts = &fxaa_set_layout};
         VK_CHECK(vkCreatePipelineLayout(g_vk.dev, &ci, NULL, &fxaa_layout));
     }
+    VkPipeline p = fullscreen_pipeline(rp, fxaa_layout, vk_builtin_shader("fxaa.frag"), false);
+    if (!p) LOG("[vk] FXAA pipeline failed\n");
+    if (n < 8) tab[n].rp = rp, tab[n++].p = p;
+    return p;
+}
+
+static VkPipeline fullscreen_pipeline(VkRenderPass rp, VkPipelineLayout layout, VkShaderModule frag, bool composite) {
     VkPipelineShaderStageCreateInfo stages[2] = {
         {.sType = VK_STRUCTURE_TYPE_PIPELINE_SHADER_STAGE_CREATE_INFO, .stage = VK_SHADER_STAGE_VERTEX_BIT,
          .module = vk_builtin_shader("resolve.vert"), .pName = "main"},
         {.sType = VK_STRUCTURE_TYPE_PIPELINE_SHADER_STAGE_CREATE_INFO, .stage = VK_SHADER_STAGE_FRAGMENT_BIT,
-         .module = vk_builtin_shader("fxaa.frag"), .pName = "main"}};
+         .module = frag, .pName = "main"}};
     VkPipelineVertexInputStateCreateInfo vi = {.sType = VK_STRUCTURE_TYPE_PIPELINE_VERTEX_INPUT_STATE_CREATE_INFO};
     VkPipelineInputAssemblyStateCreateInfo ia = {.sType = VK_STRUCTURE_TYPE_PIPELINE_INPUT_ASSEMBLY_STATE_CREATE_INFO,
                                                  .topology = VK_PRIMITIVE_TOPOLOGY_TRIANGLE_LIST};
@@ -5134,7 +5172,8 @@ static VkPipeline fxaa_pipeline(VkRenderPass rp) {
                                                  .polygonMode = VK_POLYGON_MODE_FILL, .lineWidth = 1};
     VkPipelineMultisampleStateCreateInfo ms = {.sType = VK_STRUCTURE_TYPE_PIPELINE_MULTISAMPLE_STATE_CREATE_INFO,
                                                .rasterizationSamples = VK_SAMPLE_COUNT_1_BIT};
-    VkPipelineColorBlendAttachmentState att = {.colorWriteMask = 0xF};
+    VkPipelineColorBlendAttachmentState att = {.colorWriteMask = composite ? 0x7 : 0xF, .blendEnable = composite,
+        .srcColorBlendFactor = VK_BLEND_FACTOR_ONE, .dstColorBlendFactor = VK_BLEND_FACTOR_ONE_MINUS_SRC_ALPHA};
     VkPipelineColorBlendStateCreateInfo cb = {.sType = VK_STRUCTURE_TYPE_PIPELINE_COLOR_BLEND_STATE_CREATE_INFO,
                                               .attachmentCount = 1, .pAttachments = &att};
     VkDynamicState dyn[] = {VK_DYNAMIC_STATE_VIEWPORT, VK_DYNAMIC_STATE_SCISSOR};
@@ -5143,10 +5182,9 @@ static VkPipeline fxaa_pipeline(VkRenderPass rp) {
     VkGraphicsPipelineCreateInfo pi = {.sType = VK_STRUCTURE_TYPE_GRAPHICS_PIPELINE_CREATE_INFO, .stageCount = 2,
                                        .pStages = stages, .pVertexInputState = &vi, .pInputAssemblyState = &ia,
                                        .pViewportState = &vs, .pRasterizationState = &rs, .pMultisampleState = &ms,
-                                       .pColorBlendState = &cb, .pDynamicState = &dy, .layout = fxaa_layout, .renderPass = rp};
+                                       .pColorBlendState = &cb, .pDynamicState = &dy, .layout = layout, .renderPass = rp};
     VkPipeline p = VK_NULL_HANDLE;
-    if (vkCreateGraphicsPipelines(g_vk.dev, g_vk.pcache, 1, &pi, NULL, &p) != VK_SUCCESS) LOG("[vk] FXAA pipeline failed\n");
-    if (n < 8) tab[n].rp = rp, tab[n++].p = p;
+    if (vkCreateGraphicsPipelines(g_vk.dev, g_vk.pcache, 1, &pi, NULL, &p) != VK_SUCCESS) return VK_NULL_HANDLE;
     return p;
 }
 
@@ -5777,8 +5815,10 @@ static void draw(CmdRec *r, bool indexed) {
     if (g_vk_steps) vk_step_draw_(pr->chash, use_index ? icount : count, inst);
     if (!use_index) vkCmdDraw(cb, count, inst, first, base_inst);
     else vkCmdDrawIndexed(cb, icount, inst, 0, base_vertex, base_inst);
-    if (scene_pass.color && k.depth_test && (k.depth_op == VK_COMPARE_OP_LESS || k.depth_op == VK_COMPARE_OP_LESS_OR_EQUAL))
+    if (scene_pass.color && k.depth_test && (k.depth_op == VK_COMPARE_OP_LESS || k.depth_op == VK_COMPARE_OP_LESS_OR_EQUAL)) {
         scene_pass_draw(&scene_pass, k.write_mask[0], k.depth_write, k.blend_on & 1);
+        if (filter_pass) scene_pass_draw(filter_pass, k.write_mask[0], k.depth_write, k.blend_on & 1);
+    }
     if (game_depth_write) grass_shadow_drawn(r, indexed, prog_fs_hash(pr));  // (tall grass: its main pass, grass_depth_laid)
 
     stat_draws++;

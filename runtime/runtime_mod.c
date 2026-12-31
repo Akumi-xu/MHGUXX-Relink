@@ -827,16 +827,25 @@ static int settings_save(void) {
     return 0;
 }
 
-static int settings_reset_page(int page) {
+static void settings_reset(RmMod *owner, int page) {
     for (int i = 0; i < H->nsettings; i++) {
         RmSetting *s = H->settings[i];
-        if (!s->active || s->page_index != page || s->spec.kind == RM_SET_ACTION) continue;
+        if (!s->active || s->spec.kind == RM_SET_ACTION) continue;
+        if (owner ? s->mod != owner : s->page_index != page) continue;
         s->bval = s->bdef;
         s->ival = s->idef;
         s->fval = s->fdef;
         snprintf(s->sval, sizeof s->sval, "%s", s->sdef);
         if (s->spec.kind == RM_SET_CHOICE) choice_set(s, s->choice_def);
     }
+}
+
+void rm_host_reset_settings(RmMod *mod) {
+    if (mod) settings_reset(mod, -1);
+}
+
+static int settings_reset_page(int page) {
+    settings_reset(NULL, page);
     return 0;
 }
 
@@ -9367,6 +9376,58 @@ void runtime_mods_init(const char *port_version) {
     log_startup_diagnostics();
 }
 
+// Resolve config keys once. Only the game thread touches the mod and setting
+// records. The render thread may outlive those records during shutdown.
+static RmMod *filter_owner;
+static RmSetting *scene_switch, *scene_param[RM_SCENE_PARAMS];
+static pthread_mutex_t scene_config_lock = PTHREAD_MUTEX_INITIALIZER;
+static float scene_values[RM_SCENE_PARAMS];
+static int filter_enabled;
+
+static void publish_scene_options(void) {
+    int on = !mod_skip(filter_owner) && (!scene_switch || scene_switch->bval);
+    float values[RM_SCENE_PARAMS] = {0};
+    for (int i = 0; on && i < RM_SCENE_PARAMS; i++) {
+        RmSetting *s = scene_param[i];
+        if (!s || !s->active) continue;
+        if (s->spec.kind == RM_SET_INT) values[i] = (float)s->ival;
+        if (s->spec.kind == RM_SET_BOOL) values[i] = (float)s->bval;
+        if (s->spec.kind == RM_SET_FLOAT) values[i] = (float)s->fval;
+        if (s->spec.kind == RM_SET_CHOICE) values[i] = (float)s->choice_index;
+        if (!__builtin_isfinite(values[i])) values[i] = 0;
+    }
+    pthread_mutex_lock(&scene_config_lock);
+    filter_enabled = on;
+    memcpy(scene_values, values, sizeof scene_values);
+    pthread_mutex_unlock(&scene_config_lock);
+}
+
+void rm_render_watch_scene(const char *id) {
+    filter_owner = NULL;
+    for (int i = 0; id && i < H->nmods; i++) {
+        RmMod *m = H->mods[i];
+        if (mod_skip(m) || strcmp(m->id, id)) continue;
+        filter_owner = m;
+        scene_switch = find_setting_key(m, "scene_enabled");
+        if (scene_switch && scene_switch->spec.kind != RM_SET_BOOL) scene_switch = NULL;
+        for (int j = 0; j < RM_SCENE_PARAMS; ++j) {
+            char key[24];
+            snprintf(key, sizeof key, "scene_%d", j);
+            scene_param[j] = find_setting_key(m, key);
+        }
+        break;
+    }
+    publish_scene_options();
+}
+
+int rm_render_scene_options(float out[RM_SCENE_PARAMS]) {
+    pthread_mutex_lock(&scene_config_lock);
+    int on = filter_enabled;
+    memcpy(out, scene_values, sizeof scene_values);
+    pthread_mutex_unlock(&scene_config_lock);
+    return on;
+}
+
 void runtime_mods_visit_loaded(void (*visit)(const char *, const char *)) {
     for (int i = 0; i < H->nmods; ++i) {
         const RmMod *m = H->mods[i];
@@ -9375,6 +9436,7 @@ void runtime_mods_visit_loaded(void (*visit)(const char *, const char *)) {
 }
 
 void runtime_mods_shutdown(void) {
+    if (filter_owner) rm_render_watch_scene(NULL);
     if (!H->dir[0]) return;
     if (H->trace_hooks) report_hooks(NULL, NULL);
     if (g_stage != RM_STAGE_SHUTDOWN) set_stage(RM_STAGE_SHUTDOWN);
@@ -9585,6 +9647,7 @@ void runtime_mods_frame(float dt) {
         }
     if (have_frame) runtime_mods_events_emit("host.frame", (double)dt);
     if (H->q_count > 0) runtime_mods_events_drain();
+    if (filter_owner) publish_scene_options();
 }
 
 // ----------------------------------------------------------------------------- introspection
