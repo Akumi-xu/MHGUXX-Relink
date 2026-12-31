@@ -1,0 +1,771 @@
+// SPDX-License-Identifier: MulanPSL-2.0
+// Host-only test of the game-side B4-min depart gate glue (runtime/hle/handshake_gate.c).
+//
+// The real handshake_gate.c is compiled into this test (via #include, so its static helpers and g_dep are visible)
+// on top of:
+//   - a fake guest-memory window (G2H redirected at a malloc'd window covering guest 0x01800000..0x08200000) holding
+//     the sQuestSelector / area / main / sQuest objects and the gate's fixed globals;
+//   - stub hle_register / fnhook_set_outer capturing the three installed hooks, stub fnhook_call_original (scripted
+//     return value for FN_START) and stub guest_call (re-enters the hooked FN_START like FN_ENTER does at run time);
+//   - a scripted handshake_gate_begin/poll/cancel host, stub ldn_net_up/ldn_players and a notice recorder.
+// No game dump, SDL, network or real machine: the test covers what can be checked offline after the gate moved from
+// FN_TOWN_DEPART (0x8c02a4, after HUD hide/input lock) to FN_START (0x5bf934, before them):
+//   - pending/BLOCK at FN_START returns 0 (the game's own cancel path 0x986a14) and touches NO game object;
+//   - OK/DEGRADE resumes on the next FN_SEL_UPDATE: re-enters FN_START, sets READY|DEPART (the request=4 mechanism
+//     quickhunt.c uses), and the later 0x8c02a4 call passes straight through without a second QUERY;
+//   - the 0x8c02a4 fallback still queries when FN_START was bypassed, and restore its own cancel state + HUD/input
+//     fields (selector request/flags, area mode, main+0x199) on BLOCK/cancel.
+// Build:
+//   clang -std=gnu11 -O2 -g -Wall -Wextra -Werror -Iruntime tests/test_handshake_gate.c -o test-handshake-gate
+#include <stdbool.h>
+#include <stdint.h>
+#include <stdio.h>
+#include <stdlib.h>
+#include <string.h>
+
+#include "hle.h"
+#include "mod_handshake_host.h"
+#include "net/net.h"
+#include "overlay.h"
+
+// The gate's LD/ST macros expand G2H(a) = GUEST_BASE + a (1 TB on Linux). Redirect that macro at a small malloc'd
+// window so the test never maps the runtime's real guest address space; handshake_gate.c is compiled below with this
+// definition in effect (its "../hle.h" include is already done thanks to #pragma once).
+static uint64_t g_fake_base;
+#undef G2H
+#define G2H(a) ((void *)(uintptr_t)(g_fake_base + (uint32_t)(a)))
+
+#include "hle/handshake_gate.c"
+
+// ---- game facts the gate hard-codes (kept in sync with runtime/hle/handshake_gate.c) --------------------------
+#define FN_SEL_UPDATE_ 0x5b7b94u
+#define FN_START_      0x5bf934u
+#define FN_TOWN_DEPART_ 0x8c02a4u
+
+// Test objects inside the fake guest window (all >= 0x08000000 so the gate's sane_ptr accepts them).
+#define T_SEL   0x08000000u
+#define T_AREA  0x08010000u
+#define T_MAIN  0x08020000u
+#define T_SQPP  0x08030000u
+#define T_SQ    0x08031000u
+#define T_STACK 0x08040000u
+#define QID     11401u
+#define QID2    11402u
+#define SUMMARY "verdict=BLOCK missing=map:akumi/map/bird"
+
+static int checks, failures;
+#define CHECK(cond, ...)                                                                                               \
+    do {                                                                                                               \
+        checks++;                                                                                                      \
+        if (!(cond)) {                                                                                                 \
+            failures++;                                                                                                \
+            printf("FAIL %s:%d: ", __FILE__, __LINE__);                                                                \
+            printf(__VA_ARGS__);                                                                                       \
+            printf("\n");                                                                                              \
+        }                                                                                                              \
+    } while (0)
+
+// ---- stub runtime ---------------------------------------------------------------------------------------------
+static struct {
+    uint32_t id;
+    HostFn fn;
+    const char *name;
+} g_regs[8];
+static int g_nregs;
+static struct {
+    uint32_t addr, detour;
+    const char *name;
+} g_installed[8];
+static int g_ninstalled;
+static HostFn g_fn_start, g_fn_sel, g_fn_depart;
+
+static int g_orig_start, g_orig_sel, g_orig_depart, g_orig_other;
+static int g_guest_start, g_guest_other;
+static uint32_t g_fn_start_ret;
+static int g_reenter;
+
+static int g_notices;
+static char g_notice_title[64], g_notice_text[256];
+static uint32_t g_notice_ms;
+
+static bool g_net_up;
+static int g_nplayers;
+static uint32_t g_players[4];
+
+static struct {
+    int begins, cancels, polls;
+    uint8_t mode;
+    uint32_t quest, target;
+    int begin_ret;
+    int seq[8], nseq, iseq;
+    RmHsGateResult res;
+} gate_fake;
+
+void rt_log(const char *fmt, ...) { (void)fmt; }
+
+uint32_t hle_register(const char *name, HostFn fn) {
+    uint32_t id = 0x03000000u + 16u * (uint32_t)g_nregs;
+    if (g_nregs < 8) {
+        g_regs[g_nregs].id = id;
+        g_regs[g_nregs].fn = fn;
+        g_regs[g_nregs].name = name;
+        g_nregs++;
+    }
+    return id;
+}
+
+bool fnhook_set_outer(uint32_t addr, uint32_t detour) {
+    if (g_ninstalled < 8) {
+        g_installed[g_ninstalled].addr = addr;
+        g_installed[g_ninstalled].detour = detour;
+        g_installed[g_ninstalled].name = NULL;
+        g_ninstalled++;
+    }
+    for (int i = 0; i < g_nregs; i++) {
+        if (g_regs[i].id != detour) continue;
+        g_installed[g_ninstalled - 1].name = g_regs[i].name;
+        if (addr == FN_START) g_fn_start = g_regs[i].fn;
+        else if (addr == FN_SEL_UPDATE) g_fn_sel = g_regs[i].fn;
+        else if (addr == FN_TOWN_DEPART) g_fn_depart = g_regs[i].fn;
+    }
+    return true;
+}
+
+void fnhook_call_original(Cpu *c, uint32_t addr) {
+    if (addr == FN_START) {
+        g_orig_start++;
+        c->r[0] = g_fn_start_ret;
+    } else if (addr == FN_SEL_UPDATE) {
+        g_orig_sel++;
+    } else if (addr == FN_TOWN_DEPART) {
+        g_orig_depart++;
+    } else {
+        g_orig_other++;
+    }
+}
+
+// The real guest_call(FN_START) goes through the function's entry (FN_ENTER -> fnhook_enter) and runs the installed
+// outer hook again; the gate's resume path relies on that re-entry ("approved_start" branch).
+void guest_call(Cpu *c, uint32_t addr) {
+    if (addr == FN_START) {
+        g_guest_start++;
+        if (g_reenter++ > 4 || !g_fn_start) return;
+        g_fn_start(c);
+        g_reenter--;
+    } else {
+        g_guest_other++;
+    }
+}
+
+bool ldn_net_up(void) { return g_net_up; }
+
+int ldn_players(uint32_t *ips, char (*names)[33], int max) {
+    int n = g_nplayers < max ? g_nplayers : max;
+    for (int i = 0; i < n; i++) {
+        if (ips) ips[i] = g_players[i];
+        if (names) {
+            names[i][0] = 0;
+            names[i][32] = 0;
+        }
+    }
+    return n;
+}
+
+void overlay_notice_for(const char *title, const char *text, uint32_t ms) {
+    g_notices++;
+    snprintf(g_notice_title, sizeof g_notice_title, "%s", title ? title : "");
+    snprintf(g_notice_text, sizeof g_notice_text, "%s", text ? text : "");
+    g_notice_ms = ms;
+}
+
+int handshake_gate_begin(uint8_t mode, const struct RmHsTaskInfo *task, uint32_t target_ip) {
+    gate_fake.begins++;
+    gate_fake.mode = mode;
+    gate_fake.quest = task ? task->quest_id : 0;
+    gate_fake.target = target_ip;
+    if (gate_fake.begin_ret != RMHS_ERR_OK) return gate_fake.begin_ret;
+    gate_fake.iseq = 0;
+    return RMHS_ERR_OK;
+}
+
+int handshake_gate_poll(struct RmHsGateResult *out) {
+    int st;
+    gate_fake.polls++;
+    if (gate_fake.nseq == 0) {
+        st = RMHS_GATE_IDLE;
+    } else {
+        int i = gate_fake.iseq < gate_fake.nseq ? gate_fake.iseq : gate_fake.nseq - 1;
+        st = gate_fake.seq[i];
+        if (gate_fake.iseq < gate_fake.nseq) gate_fake.iseq++;
+    }
+    if (out) *out = gate_fake.res;
+    return st;
+}
+
+void handshake_gate_cancel(void) { gate_fake.cancels++; }
+
+// ---- helpers --------------------------------------------------------------------------------------------------
+static uint8_t g_snap[0x30000];  // T_SEL + T_AREA + T_MAIN
+
+static void gate_script(int begin_ret, int st0, int st1) {
+    gate_fake.begin_ret = begin_ret;
+    gate_fake.nseq = 0;
+    gate_fake.iseq = 0;
+    gate_fake.seq[gate_fake.nseq++] = st0;
+    if (st1 >= 0) gate_fake.seq[gate_fake.nseq++] = st1;
+}
+
+// Append one more scripted poll result (the last entry repeats once the sequence is exhausted).
+static void gate_more(int st) {
+    if (gate_fake.nseq < 8) gate_fake.seq[gate_fake.nseq++] = st;
+}
+
+static void gate_done(uint8_t verdict, const char *summary) {
+    memset(&gate_fake.res, 0, sizeof gate_fake.res);
+    gate_fake.res.verdict = verdict;
+    snprintf(gate_fake.res.summary, sizeof gate_fake.res.summary, "%s", summary ? summary : "");
+}
+
+static void fake_reset(void) {
+    memset(&gate_fake, 0, sizeof gate_fake);
+    gate_fake.begin_ret = RMHS_ERR_OK;
+    g_orig_start = g_orig_sel = g_orig_depart = g_orig_other = 0;
+    g_guest_start = g_guest_other = 0;
+    g_fn_start_ret = 1;
+    g_reenter = 0;
+    g_notices = 0;
+    g_notice_title[0] = g_notice_text[0] = 0;
+    g_notice_ms = 0;
+    g_net_up = true;
+    g_nplayers = 1;
+    g_players[0] = 0xA9FE0002u;
+}
+
+// Fresh game objects and gate state for one scenario.
+static void scenario(uint32_t qid) {
+    fake_reset();
+    memset(G2H(T_SEL), 0, 0x1000);
+    memset(G2H(T_AREA), 0, 0x1000);
+    memset(G2H(T_MAIN), 0, 0x1000);
+    memset(G2H(T_SQPP), 0, 0x2000);  // includes T_SQ
+    memset(G2H(T_STACK), 0, 0x1000);
+    ST32(T_SQPP, T_SQ);              // sQuest * is set while in a quest
+    ST32(G_SELECTOR, T_SEL);
+    ST32(G_SQUEST_PP, T_SQPP);
+    ST32(G_AREA, T_AREA);
+    ST32(G_MAIN, T_MAIN);
+    ST32(T_SEL + SEL_ORDERED, qid);
+    ST8(T_SEL + SEL_FLAGS, 0x01);
+    memset(&g_dep, 0, sizeof g_dep);
+}
+
+static void snap_game(void) { memcpy(g_snap, G2H(T_SEL), sizeof g_snap); }
+static bool game_untouched(void) { return memcmp(g_snap, G2H(T_SEL), sizeof g_snap) == 0; }
+
+static uint32_t call_start(uint32_t sel) {
+    Cpu c;
+    memset(&c, 0, sizeof c);
+    c.r[0] = sel;
+    c.r[13] = T_STACK;
+    g_fn_start(&c);
+    return c.r[0];
+}
+
+static void call_sel(uint32_t sel) {
+    Cpu c;
+    memset(&c, 0, sizeof c);
+    c.r[0] = sel;
+    c.r[13] = T_STACK;
+    g_fn_sel(&c);
+}
+
+static void call_depart(void) {
+    Cpu c;
+    memset(&c, 0, sizeof c);
+    c.r[0] = T_AREA;
+    c.r[13] = T_STACK;
+    g_fn_depart(&c);
+}
+
+// ---- tests ----------------------------------------------------------------------------------------------------
+static void test_hooks_installed(void) {
+    puts("== hooks ==");
+    g_nregs = 0;
+    g_ninstalled = 0;
+    g_fn_start = g_fn_sel = g_fn_depart = NULL;
+    handshake_gate_init();
+    CHECK(g_ninstalled == 3, "three hooks installed (%d)", g_ninstalled);
+    CHECK(g_fn_start != NULL && g_fn_sel != NULL && g_fn_depart != NULL, "hook functions captured");
+    for (int i = 0; i < g_ninstalled; i++) {
+        if (g_installed[i].addr == FN_START)
+            CHECK(g_installed[i].name && !strcmp(g_installed[i].name, "handshake:start_gate"), "start hook name");
+        else if (g_installed[i].addr == FN_SEL_UPDATE_)
+            CHECK(g_installed[i].name && !strcmp(g_installed[i].name, "handshake:sel_tick"), "selector tick hook name");
+        else if (g_installed[i].addr == FN_TOWN_DEPART_)
+            CHECK(g_installed[i].name && !strcmp(g_installed[i].name, "handshake:depart_gate"), "depart gate hook name");
+    }
+    CHECK(g_installed[0].addr == FN_START && g_installed[1].addr == FN_SEL_UPDATE_ &&
+              g_installed[2].addr == FN_TOWN_DEPART_,
+          "install order start -> selector -> depart");
+}
+
+// FN_START passthroughs: offline, in quest, no peers, no ordered quest, gate-begin failure.
+static void test_start_passthroughs(void) {
+    puts("== FN_START passthroughs ==");
+    scenario(QID);
+    g_net_up = false;
+    snap_game();
+    CHECK(call_start(T_SEL) == 1, "offline: original result returned");
+    CHECK(g_orig_start == 1 && gate_fake.begins == 0, "offline: original only, no gate");
+    CHECK(game_untouched() && !g_dep.pending, "offline: no state or memory writes");
+
+    scenario(QID);
+    ST32(T_SQ + SQ_ACTIVE, 1);  // latejoin.c starting a quest for newcomers while in a quest
+    snap_game();
+    CHECK(call_start(T_SEL) == 1, "in quest: original result returned");
+    CHECK(g_orig_start == 1 && gate_fake.begins == 0, "in quest: no gate");
+    CHECK(game_untouched(), "in quest: no memory writes");
+
+    scenario(QID);
+    g_nplayers = 0;
+    snap_game();
+    CHECK(call_start(T_SEL) == 1, "solo: original result returned");
+    CHECK(g_orig_start == 1 && gate_fake.begins == 0, "solo: no gate, zero waits");
+    CHECK(game_untouched(), "solo: no memory writes");
+
+    scenario(0);  // nothing ordered at the counter
+    snap_game();
+    CHECK(call_start(T_SEL) == 1, "no ordered quest: original result");
+    CHECK(g_orig_start == 1 && gate_fake.begins == 0, "no ordered quest: no gate");
+    CHECK(game_untouched(), "no ordered quest: no memory writes");
+
+    scenario(QID);
+    gate_script(RMHS_ERR_ARG, RMHS_GATE_DONE, -1);
+    CHECK(call_start(T_SEL) == 1, "gate-begin failure: original result");
+    CHECK(gate_fake.begins == 1 && g_orig_start == 1, "gate-begin failure: fell through to original");
+    CHECK(!g_dep.pending && g_dep.quest_id == 0, "gate-begin failure: no pending state");
+
+    // r0 is not a sane selector pointer: the gate reads the selector from *G_SELECTOR instead.
+    scenario(QID);
+    gate_script(RMHS_ERR_OK, RMHS_GATE_PENDING, RMHS_GATE_PENDING);
+    snap_game();
+    CHECK(call_start(0) == 0, "bad sel pointer: still gated (cancel)");
+    CHECK(gate_fake.begins == 1 && gate_fake.quest == QID && g_dep.pending && g_dep.quest_id == QID,
+          "bad sel pointer: quest id read from *G_SELECTOR");
+    CHECK(game_untouched(), "bad sel pointer: no memory writes");
+}
+
+// PENDING at FN_START: returns 0 (clean cancel 0x986a14) without touching game state; repeated confirm ignored;
+// tick BLOCK shows the notice and never resumes.
+static void test_start_pending_then_block(void) {
+    puts("== FN_START pending -> BLOCK ==");
+    scenario(QID);
+    gate_script(RMHS_ERR_OK, RMHS_GATE_PENDING, RMHS_GATE_PENDING);
+    gate_more(RMHS_GATE_DONE);
+    gate_done(RMHS_BLOCK, SUMMARY);
+    snap_game();
+    CHECK(call_start(T_SEL) == 0, "pending: returns 0 (cancel)");
+    CHECK(g_orig_start == 0, "pending: original FN_START not called");
+    CHECK(!g_notices, "pending: no notice yet");
+    CHECK(game_untouched(), "pending: HUD/input/menu objects untouched");
+    CHECK(gate_fake.begins == 1 && gate_fake.mode == RMHS_MODE_DEPART && gate_fake.quest == QID && gate_fake.target == 0,
+          "pending: depart gate for the ordered quest, all peers");
+    CHECK(g_dep.pending && g_dep.from_start && g_dep.quest_id == QID && !g_dep.resume_start, "pending: state");
+
+    // The player confirms again while the QUERY is in flight: cancel again, no second gate.
+    CHECK(call_start(T_SEL) == 0, "pending re-confirm: returns 0");
+    CHECK(gate_fake.begins == 1 && g_orig_start == 0, "pending re-confirm: no second QUERY");
+    CHECK(game_untouched(), "pending re-confirm: objects untouched");
+
+    handshake_gate_tick();  // still PENDING
+    CHECK(g_dep.pending && !g_notices && g_orig_start == 0, "tick PENDING: keeps waiting");
+    handshake_gate_tick();  // DONE BLOCK
+    CHECK(!g_dep.pending && !g_dep.from_start && g_dep.quest_id == 0 && !g_dep.resume_start, "tick BLOCK: cleared");
+    CHECK(g_notices == 1 && !strcmp(g_notice_title, "Quest Blocked (Mod Handshake)"), "tick BLOCK: notice title");
+    CHECK(!strcmp(g_notice_text, SUMMARY) && g_notice_ms == 7000, "tick BLOCK: summary + duration");
+    CHECK(game_untouched(), "tick BLOCK: objects untouched (player keeps walking)");
+
+    // Next selector update: nothing to resume, only the game's own update runs.
+    call_sel(T_SEL);
+    CHECK(g_orig_sel == 1 && g_guest_start == 0 && g_orig_start == 0, "after BLOCK: selector update passes through");
+    CHECK(LD8(T_SEL + SEL_FLAGS) == 0x01 && game_untouched(), "after BLOCK: selector flags unchanged");
+
+    // Not pending: tick is a no-op.
+    int polls = gate_fake.polls;
+    handshake_gate_tick();
+    CHECK(gate_fake.polls == polls, "tick idle: no poll");
+}
+
+// PENDING -> OK: selector tick re-enters FN_START, sets READY|DEPART; 0x8c02a4 then passes through.
+static void test_start_resume_ok(void) {
+    puts("== FN_START pending -> OK -> resume -> depart ==");
+    scenario(QID);
+    gate_script(RMHS_ERR_OK, RMHS_GATE_PENDING, RMHS_GATE_DONE);
+    gate_done(RMHS_OK, "verdict=OK");
+    snap_game();
+    CHECK(call_start(T_SEL) == 0, "pending: cancel");
+    CHECK(g_dep.pending && g_dep.from_start, "pending state");
+    handshake_gate_tick();
+    CHECK(!g_dep.pending && g_dep.resume_start && g_dep.quest_id == QID, "tick OK: resume armed");
+    CHECK(!g_notices, "tick OK: no notice");
+    CHECK(game_untouched(), "tick OK: objects still untouched before the game tick");
+
+    g_fn_start_ret = 1;
+    call_sel(T_SEL);
+    CHECK(g_guest_start == 1 && g_reenter == 0, "resume: selector tick re-entered FN_START once");
+    CHECK(g_orig_start == 1, "resume: re-entry ran the original FN_START");
+    CHECK((LD8(T_SEL + SEL_FLAGS) & (FLAG_DEPART | 0x04u)) == (FLAG_DEPART | 0x04u),
+          "resume: READY|DEPART set (flags=0x%02x)", LD8(T_SEL + SEL_FLAGS));
+    CHECK(LD8(T_SEL + SEL_FLAGS) == 0x0d, "resume: other selector bits preserved (0x%02x)", LD8(T_SEL + SEL_FLAGS));
+    CHECK(g_orig_sel == 1, "resume: original selector update ran after the flags");
+    CHECK(!g_dep.resume_start && !g_dep.approved_start && g_dep.approved_depart && g_dep.quest_id == QID,
+          "resume: approved_depart armed");
+    CHECK(gate_fake.begins == 1, "resume: no extra QUERY");
+
+    // The town walk update sees request=4 and calls 0x8c02a4: the fallback hook passes it through.
+    call_depart();
+    CHECK(g_orig_depart == 1 && gate_fake.begins == 1, "depart after approval: passes through without a second QUERY");
+    CHECK(!g_dep.approved_depart && g_dep.quest_id == 0, "depart after approval: approval consumed");
+    CHECK(!g_notices, "depart after approval: no notice");
+
+    // A later 0x8c02a4 call for the same quest (no fresh approval) queries again.
+    gate_script(RMHS_ERR_OK, RMHS_GATE_PENDING, RMHS_GATE_PENDING);
+    gate_more(RMHS_GATE_DONE);
+    gate_done(RMHS_OK, "verdict=OK");
+    ST8(T_SEL + SEL_FLAGS, 0x0d);
+    ST32(T_SEL + SEL_REQUEST, 4u);
+    call_depart();
+    CHECK(gate_fake.begins == 2 && gate_fake.mode == RMHS_MODE_DEPART && gate_fake.quest == QID,
+          "unapproved depart: gate runs");
+    CHECK(g_orig_depart == 1, "unapproved depart: original not called while pending");
+    CHECK(g_dep.pending && !g_dep.from_start && (LD8(T_SEL + SEL_FLAGS) & FLAG_DEPART) == 0,
+          "unapproved depart pending: DEPART flag cleared");
+    CHECK(LD32(T_SEL + SEL_REQUEST) == 0, "unapproved depart pending: request cleared");
+    handshake_gate_tick();  // PENDING again
+    handshake_gate_tick();  // DONE OK
+    CHECK(!g_dep.pending && g_dep.approved_depart && (LD8(T_SEL + SEL_FLAGS) & FLAG_DEPART) != 0,
+          "fallback OK: approval + DEPART flag restored on the same quest");
+    call_depart();
+    CHECK(g_orig_depart == 2 && gate_fake.begins == 2, "fallback OK: passes through");
+}
+
+// Immediate (synchronous) gate results at FN_START: OK, DEGRADE, OK-then-original-refuses, BLOCK.
+static void test_start_immediate_results(void) {
+    puts("== FN_START immediate results (disabled switch / self-block) ==");
+    // DONE OK (e.g. MHGU_RM_HANDSHAKE=0 legacy v1): the game proceeds directly, no notice.
+    scenario(QID);
+    gate_script(RMHS_ERR_OK, RMHS_GATE_DONE, -1);
+    gate_done(RMHS_OK, "verdict=OK advisory");
+    g_fn_start_ret = 1;
+    CHECK(call_start(T_SEL) == 1, "immediate OK: original result");
+    CHECK(g_orig_start == 1 && gate_fake.begins == 1 && !g_notices, "immediate OK: original ran, no notice");
+    CHECK(g_dep.approved_depart && g_dep.quest_id == QID && !g_dep.pending, "immediate OK: approval armed");
+    call_depart();
+    CHECK(g_orig_depart == 1 && gate_fake.begins == 1, "immediate OK: 0x8c02a4 passes through");
+    CHECK(!g_dep.approved_depart && g_dep.quest_id == 0, "immediate OK: approval consumed");
+
+    // DONE DEGRADE: warning + proceed.
+    scenario(QID);
+    gate_script(RMHS_ERR_OK, RMHS_GATE_DONE, -1);
+    gate_done(RMHS_DEGRADE, "verdict=DEGRADE cosmetic=equipment:mod/wpn/fx");
+    CHECK(call_start(T_SEL) == 1, "immediate DEGRADE: original result");
+    CHECK(g_orig_start == 1 && g_dep.approved_depart, "immediate DEGRADE: proceeds");
+    CHECK(g_notices == 1 && !strcmp(g_notice_title, "Mod Handshake Warning") && g_notice_ms == 5000,
+          "immediate DEGRADE: warning notice");
+    CHECK(!strcmp(g_notice_text, "verdict=DEGRADE cosmetic=equipment:mod/wpn/fx"), "immediate DEGRADE: summary text");
+
+    // DONE OK but the game itself refuses (FN_START returns 0): no stale pass-through for the fallback gate.
+    scenario(QID);
+    gate_script(RMHS_ERR_OK, RMHS_GATE_DONE, -1);
+    gate_done(RMHS_OK, "verdict=OK");
+    g_fn_start_ret = 0;
+    CHECK(call_start(T_SEL) == 0, "immediate OK + game refuses: returns 0");
+    CHECK(g_orig_start == 1 && !g_dep.approved_depart && g_dep.quest_id == 0, "game refuses: approval cleared");
+    gate_script(RMHS_ERR_OK, RMHS_GATE_PENDING, RMHS_GATE_PENDING);
+    gate_done(RMHS_OK, "verdict=OK");
+    call_depart();
+    CHECK(gate_fake.begins == 2, "game refuses: later 0x8c02a4 re-queries instead of passing through");
+    CHECK(g_orig_depart == 0, "game refuses: 0x8c02a4 held while pending");
+
+    // DONE BLOCK (self-block / disabled switch with a v2-only task): cancel cleanly, no game-object writes.
+    scenario(QID);
+    gate_script(RMHS_ERR_OK, RMHS_GATE_DONE, -1);
+    gate_done(RMHS_BLOCK, "verdict=BLOCK format_unsupported");
+    snap_game();
+    CHECK(call_start(T_SEL) == 0, "immediate BLOCK: returns 0");
+    CHECK(g_orig_start == 0, "immediate BLOCK: original FN_START never ran");
+    CHECK(g_notices == 1 && !strcmp(g_notice_title, "Quest Blocked (Mod Handshake)") && g_notice_ms == 7000,
+          "immediate BLOCK: notice");
+    CHECK(!strcmp(g_notice_text, "verdict=BLOCK format_unsupported"), "immediate BLOCK: summary text");
+    CHECK(game_untouched() && !g_dep.pending && !g_dep.approved_depart && g_dep.quest_id == 0,
+          "immediate BLOCK: objects untouched, nothing armed");
+}
+
+// 0x8c02a4 fallback: synchronous BLOCK restores selector/area/main fields; passthroughs; pending-same-quest.
+static void test_depart_fallback_block_restore(void) {
+    puts("== 0x8c02a4 fallback: BLOCK restore ==");
+    scenario(QID);
+    gate_script(RMHS_ERR_OK, RMHS_GATE_DONE, -1);
+    gate_done(RMHS_BLOCK, SUMMARY);
+    // State as the game has it when it reaches the area's depart method after the player confirmed.
+    ST8(T_SEL + SEL_FLAGS, 0x0du);  // DEPART|READY + ordered
+    ST32(T_SEL + SEL_REQUEST, 4u);
+    ST32(T_AREA + AREA_MODE, 2u);
+    ST32(T_AREA + AREA_NEXT, 0x30u);
+    ST8(T_AREA + AREA_READY, 0);
+    ST8(T_MAIN + MAIN_DEPLOCK, 1);
+    call_depart();
+    CHECK(gate_fake.begins == 1 && gate_fake.mode == RMHS_MODE_DEPART && gate_fake.quest == QID, "fallback gate ran");
+    CHECK(g_orig_depart == 0, "fallback BLOCK: original depart not called");
+    CHECK(g_notices == 1 && !strcmp(g_notice_title, "Quest Blocked (Mod Handshake)") && g_notice_ms == 7000,
+          "fallback BLOCK: notice");
+    CHECK(LD32(T_SEL + SEL_REQUEST) == 3u, "restore: selector request=3 (cancel), was 4");
+    CHECK((LD8(T_SEL + SEL_FLAGS) & (FLAG_DEPART | 0x04u)) == 0, "restore: DEPART|READY cleared");
+    CHECK(LD8(T_SEL + SEL_FLAGS) == 0x01, "restore: ordered bit kept (0x%02x)", LD8(T_SEL + SEL_FLAGS));
+    CHECK(LD32(T_AREA + AREA_MODE) == 0x30u, "restore: area mode <- pending next (0x%x)", LD32(T_AREA + AREA_MODE));
+    CHECK(LD32(T_AREA + AREA_NEXT) == 0x20u, "restore: area next <- 0x20");
+    CHECK(LD8(T_MAIN + MAIN_DEPLOCK) == 0, "restore: HUD/movement lock cleared");
+    CHECK(!g_dep.pending && g_dep.quest_id == 0, "fallback BLOCK: no pending state");
+    // The game's own update can now walk again: nothing left armed.
+    call_sel(T_SEL);
+    CHECK(g_orig_sel == 1 && g_guest_start == 0, "after restore: selector tick is a plain pass-through");
+
+    // Area ready path: mode 8 + ready -> mode 2 / next 1 (the f_70adfc handshake the restore mirrors).
+    scenario(QID);
+    gate_script(RMHS_ERR_OK, RMHS_GATE_DONE, -1);
+    gate_done(RMHS_BLOCK, SUMMARY);
+    ST8(T_SEL + SEL_FLAGS, 0x0du);
+    ST32(T_AREA + AREA_MODE, 8u);
+    ST32(T_AREA + AREA_NEXT, 0x20u);
+    ST8(T_AREA + AREA_READY, 1);
+    ST8(T_MAIN + MAIN_DEPLOCK, 1);
+    call_depart();
+    CHECK(LD32(T_AREA + AREA_MODE) == 2u, "restore ready: area mode <- 2");
+    CHECK(LD32(T_AREA + AREA_NEXT) == 1u, "restore ready: area next <- 1 (normal walking)");
+    CHECK(LD8(T_MAIN + MAIN_DEPLOCK) == 0 && g_orig_depart == 0, "restore ready: input unlocked, original not called");
+
+    // Area ready 0 + mode 8: neither branch touches the area; selector/main still restored.
+    scenario(QID);
+    gate_script(RMHS_ERR_OK, RMHS_GATE_DONE, -1);
+    gate_done(RMHS_BLOCK, SUMMARY);
+    ST8(T_SEL + SEL_FLAGS, 0x0du);
+    ST32(T_AREA + AREA_MODE, 8u);
+    ST8(T_AREA + AREA_READY, 0);
+    ST8(T_MAIN + MAIN_DEPLOCK, 1);
+    call_depart();
+    CHECK(LD32(T_AREA + AREA_MODE) == 8u && LD32(T_AREA + AREA_NEXT) == 0, "restore plain: area untouched");
+    CHECK(LD32(T_SEL + SEL_REQUEST) == 3u && LD8(T_MAIN + MAIN_DEPLOCK) == 0, "restore plain: selector/main restored");
+}
+
+static void test_depart_fallback_paths(void) {
+    puts("== 0x8c02a4 fallback: passthroughs, pending, cancel ==");
+    // Passthroughs: offline / no peers / no ordered quest / gate-begin failure.
+    scenario(QID);
+    g_net_up = false;
+    call_depart();
+    CHECK(g_orig_depart == 1 && gate_fake.begins == 0, "fallback offline: passthrough");
+    scenario(QID);
+    g_nplayers = 0;
+    call_depart();
+    CHECK(g_orig_depart == 1 && gate_fake.begins == 0, "fallback solo: passthrough");
+    scenario(0);
+    call_depart();
+    CHECK(g_orig_depart == 1 && gate_fake.begins == 0, "fallback no ordered quest: passthrough");
+    scenario(QID);
+    gate_script(RMHS_ERR_ARG, RMHS_GATE_DONE, -1);
+    call_depart();
+    CHECK(g_orig_depart == 1 && gate_fake.begins == 1, "fallback gate-begin failure: passthrough");
+
+    // PENDING from FN_START: the fallback hook only clears the depart bits and waits for the selector tick.
+    scenario(QID);
+    gate_script(RMHS_ERR_OK, RMHS_GATE_PENDING, RMHS_GATE_PENDING);
+    gate_more(RMHS_GATE_DONE);
+    gate_done(RMHS_OK, "verdict=OK");
+    CHECK(call_start(T_SEL) == 0 && g_dep.pending && g_dep.from_start, "start pending for the fallback check");
+    ST8(T_SEL + SEL_FLAGS, 0x0du);
+    ST32(T_SEL + SEL_REQUEST, 4u);
+    call_depart();
+    CHECK(g_orig_depart == 0 && gate_fake.begins == 1, "fallback while start-pending: no second QUERY, no depart");
+    CHECK(LD8(T_SEL + SEL_FLAGS) == 0x05 && LD32(T_SEL + SEL_REQUEST) == 0, "fallback while pending: bits cleared");
+    CHECK(g_dep.pending && g_dep.from_start, "fallback while pending: gate state kept (from_start)");
+    handshake_gate_tick();  // still pending
+    handshake_gate_tick();  // DONE OK
+    CHECK(g_dep.resume_start && !g_dep.pending, "start-pending OK: resumes through the selector tick");
+    g_fn_start_ret = 1;
+    call_sel(T_SEL);
+    CHECK(g_guest_start == 1 && (LD8(T_SEL + SEL_FLAGS) & FLAG_DEPART) != 0, "resume after fallback detour: departs");
+
+    // PENDING from the fallback itself, then tick DONE OK re-arms the DEPART flag; depart then passes through.
+    scenario(QID);
+    gate_script(RMHS_ERR_OK, RMHS_GATE_PENDING, RMHS_GATE_PENDING);
+    gate_more(RMHS_GATE_DONE);
+    gate_done(RMHS_OK, "verdict=OK");
+    ST8(T_SEL + SEL_FLAGS, 0x0du);
+    ST32(T_SEL + SEL_REQUEST, 4u);
+    call_depart();
+    CHECK(gate_fake.begins == 1 && g_dep.pending && !g_dep.from_start && g_orig_depart == 0, "fallback pending state");
+    CHECK(LD8(T_SEL + SEL_FLAGS) == 0x05 && LD32(T_SEL + SEL_REQUEST) == 0, "fallback pending: bits cleared");
+    handshake_gate_tick();  // PENDING
+    CHECK(g_dep.pending && !g_dep.approved_depart, "fallback still pending");
+    handshake_gate_tick();  // DONE OK
+    CHECK(!g_dep.pending && g_dep.approved_depart && g_dep.quest_id == QID, "fallback OK: approved");
+    CHECK(LD8(T_SEL + SEL_FLAGS) == 0x0d, "fallback OK: DEPART flag set again (0x%02x)", LD8(T_SEL + SEL_FLAGS));
+    call_depart();
+    CHECK(g_orig_depart == 1 && gate_fake.begins == 1, "fallback after OK: passes through");
+    CHECK(!g_dep.approved_depart && g_dep.quest_id == 0, "fallback after OK: approval consumed");
+
+    // Fallback pending, tick DONE DEGRADE: warning + DEPART flag re-armed.
+    scenario(QID);
+    gate_script(RMHS_ERR_OK, RMHS_GATE_PENDING, RMHS_GATE_DONE);
+    gate_done(RMHS_DEGRADE, "verdict=DEGRADE cosmetic=reward:mod/item/x");
+    ST8(T_SEL + SEL_FLAGS, 0x0du);
+    call_depart();
+    handshake_gate_tick();
+    CHECK(g_notices == 1 && !strcmp(g_notice_title, "Mod Handshake Warning") && g_notice_ms == 5000,
+          "fallback DEGRADE: warning on tick");
+    CHECK(g_dep.approved_depart && (LD8(T_SEL + SEL_FLAGS) & FLAG_DEPART) != 0, "fallback DEGRADE: departs");
+
+    // Fallback pending, tick BLOCK: restore happens on the tick (from_start=false), notice shown.
+    scenario(QID);
+    gate_script(RMHS_ERR_OK, RMHS_GATE_PENDING, RMHS_GATE_DONE);
+    gate_done(RMHS_BLOCK, SUMMARY);
+    ST8(T_SEL + SEL_FLAGS, 0x0du);
+    ST32(T_SEL + SEL_REQUEST, 4u);
+    ST32(T_AREA + AREA_MODE, 2u);
+    ST32(T_AREA + AREA_NEXT, 0x30u);
+    ST8(T_MAIN + MAIN_DEPLOCK, 1);
+    call_depart();
+    CHECK(g_dep.pending && !g_dep.from_start && g_notices == 0, "fallback BLOCK pending: no notice yet");
+    handshake_gate_tick();
+    CHECK(!g_dep.pending && g_dep.quest_id == 0, "fallback tick BLOCK: cleared");
+    CHECK(g_notices == 1 && !strcmp(g_notice_title, "Quest Blocked (Mod Handshake)"), "fallback tick BLOCK: notice");
+    CHECK(LD32(T_SEL + SEL_REQUEST) == 3u && LD8(T_MAIN + MAIN_DEPLOCK) == 0 && LD32(T_AREA + AREA_MODE) == 0x30u,
+          "fallback tick BLOCK: state restored on the game thread");
+
+    // Fallback pending, gate cancelled (IDLE, e.g. network down): restore + clean state, no notice.
+    scenario(QID);
+    gate_script(RMHS_ERR_OK, RMHS_GATE_PENDING, RMHS_GATE_IDLE);
+    ST8(T_SEL + SEL_FLAGS, 0x0du);
+    ST32(T_SEL + SEL_REQUEST, 4u);
+    ST8(T_MAIN + MAIN_DEPLOCK, 1);
+    call_depart();
+    handshake_gate_tick();
+    CHECK(!g_dep.pending && g_dep.quest_id == 0 && !g_notices, "fallback IDLE: cleared without notice");
+    CHECK(LD32(T_SEL + SEL_REQUEST) == 3u && LD8(T_MAIN + MAIN_DEPLOCK) == 0, "fallback IDLE: state restored");
+
+    // Start pending, gate cancelled (IDLE): no restore needed (nothing was changed), no notice, resume disarmed.
+    scenario(QID);
+    gate_script(RMHS_ERR_OK, RMHS_GATE_PENDING, RMHS_GATE_IDLE);
+    CHECK(call_start(T_SEL) == 0, "start pending for IDLE");
+    snap_game();
+    handshake_gate_tick();
+    CHECK(!g_dep.pending && !g_dep.resume_start && g_dep.quest_id == 0 && !g_notices, "start IDLE: cleared, no notice");
+    CHECK(game_untouched(), "start IDLE: objects untouched (no restore on the FN_START path)");
+}
+
+// Resume aborts: selector changed, in quest, or the game's FN_START refuses at resume time.
+static void test_resume_aborts(void) {
+    puts("== resume aborts / selector tick ==");
+    // Ordered quest changed before the resume tick: nothing to resume.
+    scenario(QID);
+    gate_script(RMHS_ERR_OK, RMHS_GATE_PENDING, RMHS_GATE_DONE);
+    gate_done(RMHS_OK, "verdict=OK");
+    CHECK(call_start(T_SEL) == 0, "arm pending");
+    handshake_gate_tick();
+    CHECK(g_dep.resume_start, "resume armed");
+    ST32(T_SEL + SEL_ORDERED, QID2);
+    call_sel(T_SEL);
+    CHECK(g_guest_start == 0 && g_orig_start == 0 && g_orig_sel == 1, "selector changed: no FN_START re-entry");
+    CHECK(!g_dep.resume_start && g_dep.quest_id == 0, "selector changed: state cleared");
+    CHECK(LD8(T_SEL + SEL_FLAGS) == 0x01, "selector changed: flags untouched");
+
+    // In quest by the time of the resume tick (e.g. late join started something): nothing to resume.
+    scenario(QID);
+    gate_script(RMHS_ERR_OK, RMHS_GATE_PENDING, RMHS_GATE_DONE);
+    gate_done(RMHS_OK, "verdict=OK");
+    CHECK(call_start(T_SEL) == 0, "arm pending (in-quest abort)");
+    handshake_gate_tick();
+    ST32(T_SQ + SQ_ACTIVE, 1);
+    call_sel(T_SEL);
+    CHECK(g_guest_start == 0 && g_orig_start == 0 && g_orig_sel == 1, "in quest at resume: no re-entry");
+    CHECK(!g_dep.resume_start && g_dep.quest_id == 0 && LD8(T_SEL + SEL_FLAGS) == 0x01, "in quest at resume: cleared");
+
+    // Invalid selector pointer at the resume tick: disarmed without touching anything.
+    scenario(QID);
+    gate_script(RMHS_ERR_OK, RMHS_GATE_PENDING, RMHS_GATE_DONE);
+    gate_done(RMHS_OK, "verdict=OK");
+    CHECK(call_start(T_SEL) == 0, "arm pending (bad sel at resume)");
+    handshake_gate_tick();
+    snap_game();
+    call_sel(0);
+    CHECK(g_guest_start == 0 && g_orig_start == 0 && g_orig_sel == 1, "bad sel at resume: no re-entry");
+    CHECK(!g_dep.resume_start && g_dep.quest_id == 0 && game_untouched(), "bad sel at resume: cleared, untouched");
+
+    // The game refuses FN_START at resume time (returns 0): flags are not set and the approval is dropped.
+    scenario(QID);
+    gate_script(RMHS_ERR_OK, RMHS_GATE_PENDING, RMHS_GATE_DONE);
+    gate_done(RMHS_OK, "verdict=OK");
+    CHECK(call_start(T_SEL) == 0, "arm pending (refuse at resume)");
+    handshake_gate_tick();
+    g_fn_start_ret = 0;
+    call_sel(T_SEL);
+    CHECK(g_guest_start == 1 && g_orig_start == 1 && g_orig_sel == 1, "resume refused: re-entry ran the original");
+    CHECK(LD8(T_SEL + SEL_FLAGS) == 0x01, "resume refused: READY|DEPART not set (0x%02x)", LD8(T_SEL + SEL_FLAGS));
+    CHECK(!g_dep.resume_start && !g_dep.approved_start && !g_dep.approved_depart && g_dep.quest_id == 0,
+          "resume refused: approval dropped");
+    call_depart();  // a later 0x8c02a4 without approval must query, not pass through
+    CHECK(gate_fake.begins == 2, "resume refused: later 0x8c02a4 re-queries");
+
+    // DEGRADE at tick time: notice then resume; selector tick runs the original update when nothing is armed.
+    scenario(QID);
+    call_sel(T_SEL);
+    CHECK(g_orig_sel == 1 && g_guest_start == 0 && g_orig_start == 0, "idle selector tick: plain pass-through");
+}
+
+// A new confirm for another quest replaces the pending gate's quest (host begin is called again).
+static void test_other_quest_resets_pending(void) {
+    puts("== another quest while pending ==");
+    scenario(QID);
+    gate_script(RMHS_ERR_OK, RMHS_GATE_PENDING, RMHS_GATE_PENDING);
+    CHECK(call_start(T_SEL) == 0 && g_dep.quest_id == QID, "first quest pending");
+    ST32(T_SEL + SEL_ORDERED, QID2);
+    CHECK(call_start(T_SEL) == 0, "other quest pending: cancel");
+    CHECK(gate_fake.begins == 2 && gate_fake.quest == QID2, "other quest: a new gate runs for the new quest");
+    CHECK(g_dep.pending && g_dep.quest_id == QID2 && g_dep.from_start, "other quest: state replaced");
+
+    // Fallback pending on QID, then the area calls 0x8c02a4 for QID2: it is not "pending same quest" -> new gate.
+    scenario(QID);
+    gate_script(RMHS_ERR_OK, RMHS_GATE_PENDING, RMHS_GATE_PENDING);
+    ST8(T_SEL + SEL_FLAGS, 0x0du);
+    call_depart();
+    CHECK(g_dep.pending && g_dep.quest_id == QID && !g_dep.from_start, "fallback pending QID");
+    ST32(T_SEL + SEL_ORDERED, QID2);
+    call_depart();
+    CHECK(gate_fake.begins == 2 && gate_fake.quest == QID2 && g_dep.quest_id == QID2, "depart for another quest: new gate");
+    CHECK(g_orig_depart == 0, "depart for another quest (pending): held");
+}
+
+int main(void) {
+    // Fake guest window: covers the gate's fixed globals (0x1a38d28..0x1a99458) and the test objects (0x08000000..).
+    enum { WIN_LO = 0x01800000, WIN_SIZE = 0x06a00000 };
+    uint8_t *win = (uint8_t *)calloc(1, WIN_SIZE);
+    if (!win) {
+        printf("cannot allocate the fake guest window\n");
+        return 1;
+    }
+    g_fake_base = (uint64_t)(uintptr_t)win - (uint64_t)WIN_LO;
+
+    test_hooks_installed();
+    test_start_passthroughs();
+    test_start_pending_then_block();
+    test_start_resume_ok();
+    test_start_immediate_results();
+    test_depart_fallback_block_restore();
+    test_depart_fallback_paths();
+    test_resume_aborts();
+    test_other_quest_resets_pending();
+
+    free(win);
+    printf("handshake-gate: %d checks, %d failures\n", checks, failures);
+    return failures ? 1 : 0;
+}

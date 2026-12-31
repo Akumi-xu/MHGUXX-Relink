@@ -455,6 +455,16 @@ test-handshake-deps:
 	$(CC) -std=c99 -O2 -g -Wall -Wextra -Werror -Iruntime tests/test_handshake_deps.c runtime/mod_handshake_deps.c runtime/mod_handshake.c -o $(O)/settings-test/test-handshake-deps$(if $(filter windows,$(PLATFORM)),.exe)
 	$(O)/settings-test/test-handshake-deps$(if $(filter windows,$(PLATFORM)),.exe)
 
+# Host-only checks of the game-side B4-min depart gate glue (runtime/hle/handshake_gate.c compiled into the test):
+# stub hooks/original/guest_call + a fake guest window + a scripted gate host. Covers FN_START passthrough/pending/
+# BLOCK (returns 0, no game-object writes), the FN_SEL_UPDATE resume (READY|DEPART, re-enters FN_START) and the
+# 0x8c02a4 fallback/restore. No game dump, SDL, network or real machine.
+.PHONY: test-handshake-gate
+test-handshake-gate:
+	@mkdir -p $(O)/settings-test
+	$(CC) -std=gnu11 -O2 -g -Wall -Wextra -Werror -Iruntime tests/test_handshake_gate.c -o $(O)/settings-test/test-handshake-gate$(if $(filter windows,$(PLATFORM)),.exe)
+	$(O)/settings-test/test-handshake-gate$(if $(filter windows,$(PLATFORM)),.exe)
+
 # Host-only test of the SGSR 2 uniform layout and motion conversion (no game dump or Vulkan headers).
 .PHONY: test-sgsr2
 test-sgsr2:
@@ -643,6 +653,7 @@ ci:
 	$(MAKE) test-handshake
 	$(MAKE) test-handshake-host
 	$(MAKE) test-handshake-deps
+	$(MAKE) test-handshake-gate
 	$(MAKE) test-layering
 	$(MAKE) test-license-bundle
 	$(MAKE) test-docs-links
