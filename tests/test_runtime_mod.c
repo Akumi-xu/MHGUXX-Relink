@@ -1977,14 +1977,157 @@ static int stats_match(Rows *rows, const char *owner, const char *phase, const c
     return n;
 }
 
+// ---- minimal strict JSON validator for the exported compatibility report ----
+// The test binary has no JSON library. This validates the whole document (strings/escapes, numbers,
+// literals, nesting, commas, no trailing garbage) so schema 2 additions cannot ship invalid JSON.
+typedef struct { const char *s; size_t i; } JsonScan;
+
+static void json_ws(JsonScan *j) {
+    while (j->s[j->i] == ' ' || j->s[j->i] == '\t' || j->s[j->i] == '\n' || j->s[j->i] == '\r') j->i++;
+}
+
+static int json_string(JsonScan *j) {
+    if (j->s[j->i] != '"') return 0;
+    j->i++;
+    while (j->s[j->i] && j->s[j->i] != '"') {
+        unsigned char c = (unsigned char)j->s[j->i++];
+        if (c == '\\') {
+            char e = j->s[j->i++];
+            if (!e) return 0;
+            if (e == 'u') {
+                for (int k = 0; k < 4; k++) {
+                    char h = j->s[j->i++];
+                    if (!((h >= '0' && h <= '9') || (h >= 'a' && h <= 'f') || (h >= 'A' && h <= 'F'))) return 0;
+                }
+            } else if (!strchr("\"\\/bfnrt", e)) return 0;
+        } else if (c < 0x20) return 0;
+    }
+    if (j->s[j->i] != '"') return 0;
+    j->i++;
+    return 1;
+}
+
+static int json_number(JsonScan *j) {
+    if (j->s[j->i] == '-') j->i++;
+    if (j->s[j->i] == '0') j->i++;
+    else if (j->s[j->i] >= '1' && j->s[j->i] <= '9') {
+        while (j->s[j->i] >= '0' && j->s[j->i] <= '9') j->i++;
+    } else return 0;
+    if (j->s[j->i] == '.') {
+        j->i++;
+        if (!(j->s[j->i] >= '0' && j->s[j->i] <= '9')) return 0;
+        while (j->s[j->i] >= '0' && j->s[j->i] <= '9') j->i++;
+    }
+    if (j->s[j->i] == 'e' || j->s[j->i] == 'E') {
+        j->i++;
+        if (j->s[j->i] == '+' || j->s[j->i] == '-') j->i++;
+        if (!(j->s[j->i] >= '0' && j->s[j->i] <= '9')) return 0;
+        while (j->s[j->i] >= '0' && j->s[j->i] <= '9') j->i++;
+    }
+    return 1;
+}
+
+static int json_value(JsonScan *j, int depth) {
+    if (depth > 32) return 0;
+    json_ws(j);
+    char c = j->s[j->i];
+    if (c == '{') {
+        j->i++;
+        json_ws(j);
+        if (j->s[j->i] == '}') { j->i++; return 1; }
+        for (;;) {
+            json_ws(j);
+            if (!json_string(j)) return 0;
+            json_ws(j);
+            if (j->s[j->i] != ':') return 0;
+            j->i++;
+            if (!json_value(j, depth + 1)) return 0;
+            json_ws(j);
+            if (j->s[j->i] == ',') { j->i++; continue; }
+            if (j->s[j->i] == '}') { j->i++; return 1; }
+            return 0;
+        }
+    }
+    if (c == '[') {
+        j->i++;
+        json_ws(j);
+        if (j->s[j->i] == ']') { j->i++; return 1; }
+        for (;;) {
+            if (!json_value(j, depth + 1)) return 0;
+            json_ws(j);
+            if (j->s[j->i] == ',') { j->i++; continue; }
+            if (j->s[j->i] == ']') { j->i++; return 1; }
+            return 0;
+        }
+    }
+    if (c == '"') return json_string(j);
+    if (c == '-' || (c >= '0' && c <= '9')) return json_number(j);
+    if (!strncmp(j->s + j->i, "true", 4)) { j->i += 4; return 1; }
+    if (!strncmp(j->s + j->i, "false", 5)) { j->i += 5; return 1; }
+    if (!strncmp(j->s + j->i, "null", 4)) { j->i += 4; return 1; }
+    return 0;
+}
+
+static int json_valid(const char *s) {
+    JsonScan j = {s, 0};
+    if (!json_value(&j, 0)) return 0;
+    json_ws(&j);
+    return j.s[j.i] == 0;
+}
+
+static int contains_range(const char *s, const char *e, const char *needle) {
+    size_t n = strlen(needle);
+    for (const char *p = s; p + n <= e; ++p)
+        if (!memcmp(p, needle, n)) return 1;
+    return 0;
+}
+
+// Expected platform string (mirrors report_platform in runtime_mod_report.inc).
+static const char *expected_platform(void) {
+#if defined(__ANDROID__)
+    return "android";
+#elif defined(MHGU_OHOS)
+    return "ohos";
+#elif defined(_WIN32)
+    return "windows";
+#elif defined(__APPLE__)
+    return "macos";
+#elif defined(__linux__)
+    return "linux";
+#else
+    return "other";
+#endif
+}
+
+// Expected schema-2 host object, derived from the native capability query (never hardcodes 0x0006 or effects).
+static void expected_host_json(char *out, size_t cap) {
+    static const uint32_t ids[6] = {0x0001u, 0x0002u, 0x0003u, 0x0004u, 0x0005u, 0x0006u};
+    uint32_t s5 = 0, v5 = 0, f5 = 0;
+    CHECK(rm_host_capability_query(0x0005u, &s5, &v5, &f5) == 0);
+    size_t n = (size_t)snprintf(out, cap,
+        "\"host\":{\"api\":1,\"native_abi\":18,\"abi_min\":13,\"abi_max\":18,\"platform\":\"%s\","
+        "\"game\":\"1.4.0\",\"effects\":%s,\"capabilities\":[",
+        expected_platform(), s5 ? "true" : "false");
+    for (int i = 0; i < 6; i++) {
+        uint32_t s = 0, v = 0, f = 0;
+        CHECK(rm_host_capability_query(ids[i], &s, &v, &f) == 0);
+        n += (size_t)snprintf(out + n, cap - n, "%s{\"id\":%u,\"supported\":%u,\"version\":%u,\"flags\":%u}",
+                              i ? "," : "", ids[i], s, v, f);
+    }
+    snprintf(out + n, cap - n, "]}");
+}
+
 static char report_json[256*1024];
+static char report_json2[256*1024];
 static void save_report(void) {
     char path[1200];
     snprintf(path, sizeof path, "%s/compatibility.json", g_mods);
     rm_ui_activate("rm.manage:export-compat");
     CHECK(row_value_is(row_find(diagnostic_rows(0), "rm.manage:export-compat"), "Report saved"));
     int len = read_log_file(path, report_json, sizeof report_json);
-    CHECK(len > 0 && (size_t)len < sizeof report_json - 1 && strstr(report_json, "\"format\":\"mhguxx-rm-compat\",\"schema\":1"));
+    CHECK(len > 0 && (size_t)len < sizeof report_json - 1 &&
+          strstr(report_json, "\"format\":\"mhguxx-rm-compat\",\"schema\":2") &&
+          !strstr(report_json, "\"schema\":1") && json_valid(report_json));
 }
 
 static void test_compat_report(void) {
@@ -2018,6 +2161,36 @@ static void test_compat_report(void) {
     CHECK(strstr(report_json, "\"owner\":\"report-insn\",\"kind\":\"insn\"") && strstr(report_json, "\"offset\":\"0x67254\""));
     CHECK(strstr(report_json, "\"region\":\"other\",\"offset\":null,\"phase\":\"exclusive\",\"priority\":0,\"size\":2"));
     CHECK(strstr(report_json, "\"owner\":\"report-good\",\"type\":\"custom\",\"id\":23"));
+    // Schema 2 is additive: schema-1 keys/values above are unchanged; new sections/fields follow.
+    {
+        char host_expected[1024];
+        expected_host_json(host_expected, sizeof host_expected);
+        CHECK(strstr(report_json, host_expected) != NULL);
+        CHECK(strstr(report_json, "\"format\":\"mhguxx-rm-compat\",\"schema\":2,\"launcher\":\"test-version\",\"platform\":\"") != NULL);
+        CHECK(strstr(report_json, "\"game\":\"1.4.0\",\"api\":1,\"native_abi\":18,\"hook_stats\":false,\n\"host\"") != NULL);
+        CHECK(strstr(report_json, "\"id\":\"report-good\",\"version\":\"1.0.0\",\"kind\":\"lua\",\"state\":\"loaded\",\"batch\":\"none\",\"order\":1,\"hooks_disabled\":false,\"declared_abi\":null,\"actual_abi\":null,\"capabilities\":{\"required\":[],\"optional\":[],\"missing\":[]},\"registration\":{\"batch\":\"none\",\"accepted\":0,\"rejected\":0,\"rc\":0},\"identity\":{\"claims\":1}"));
+        CHECK(strstr(report_json, "\"id\":\"report-fail\",\"version\":\"1.0.0\",\"kind\":\"lua\",\"state\":\"failed\",\"batch\":\"none\",\"declared_abi\":null,\"actual_abi\":null,\"capabilities\":{\"required\":[],\"optional\":[],\"missing\":[]},\"registration\":{\"batch\":\"none\",\"accepted\":0,\"rejected\":0,\"rc\":0},\"reason\":\"load_failed\",\"identity\":{\"claims\":0}"));
+        // Identity is honest about B1.2b: no mapping/keys yet; live claims are unkeyed.
+        CHECK(strstr(report_json, "\"identity\":{\"mapping_version\":0,\"digest\":\"\",\"implemented\":false,\n\"entries\":[\n{\"owner\":\"report-good\",\"kind\":\"custom\",\"id\":23,\"key\":null,\"status\":\"unkeyed\"}],\n\"conflicts\":[],\n\"unresolved\":[]}"));
+        CHECK(strstr(report_json, "\"resources\":{\"effects_owners\":[],\"guest_blocks\":0,\"ldn_sockets\":[],\"claims\":1,\"instances\":0,\"stage_hooks\":0,\"content_batches\":0}"));
+        CHECK(strstr(report_json, "\"formats\":{\"content\":1,\"wid\":2},\n\"handshake\":null\n}"));
+        // hook_order: active hook + patch + instruction hook in registration (seq) order; target null when unportable.
+        const char *hs = strstr(report_json, "\"hook_order\":[");
+        const char *he = hs ? strstr(hs, "],\n\"identity\"") : NULL;
+        const char *h1 = strstr(report_json, "\"owner\":\"report-good\",\"target\":{\"region\":\"main\",\"offset\":\"0x170968\"},\"kind\":\"hook\",\"priority\":-7,\"phase\":\"before\",\"size\":4}");
+        const char *h2 = strstr(report_json, "\"owner\":\"report-good\",\"target\":null,\"kind\":\"patch\",\"priority\":0,\"phase\":\"exclusive\",\"size\":2}");
+        const char *h3 = strstr(report_json, "\"owner\":\"report-insn\",\"target\":{\"region\":\"main\",\"offset\":\"0x67254\"},\"kind\":\"insn\",\"priority\":0,\"phase\":\"after\",\"size\":4}");
+        CHECK(hs && he && h1 && h2 && h3 && h1 > hs && h2 > h1 && h3 > h2 && h3 < he);
+        unsigned long long seqs[8];
+        int nseq = 0;
+        for (const char *p = hs; hs && he && p < he && nseq < 8;) {
+            const char *q = strstr(p, "{\"seq\":");
+            if (!q || q >= he) break;
+            seqs[nseq++] = strtoull(q + 7, NULL, 10);
+            p = q + 7;
+        }
+        CHECK(nseq == 3 && seqs[0] < seqs[1] && seqs[1] < seqs[2]);
+    }
     // An occupied staging name must not damage the previous report or that file.
     put("compatibility.json.tmp", "busy");
     rm_ui_activate("rm.manage:export-compat");
@@ -2028,6 +2201,15 @@ static void test_compat_report(void) {
     runtime_mods_frame(.016f);
     save_report();
     CHECK(!strstr(report_json, "style:59271:r0") && !strstr(report_json, "\"kind\":\"patch\""));
+    {
+        const char *hs = strstr(report_json, "\"hook_order\":[");
+        const char *he = hs ? strstr(hs, "],\n\"identity\"") : NULL;
+        CHECK(hs && he);
+        CHECK(hs && he && contains_range(hs, he, "\"owner\":\"report-insn\",\"target\":{\"region\":\"main\",\"offset\":\"0x67254\"},\"kind\":\"insn\",\"priority\":0,\"phase\":\"after\",\"size\":4}"));
+        CHECK(hs && he && !contains_range(hs, he, "\"owner\":\"report-good\""));
+        CHECK(strstr(report_json, "\"identity\":{\"mapping_version\":0,\"digest\":\"\",\"implemented\":false,\n\"entries\":[\n{\"owner\":\"report-good\",\"kind\":\"custom\",\"id\":23,\"key\":null,\"status\":\"unkeyed\"}]") != NULL);
+        CHECK(strstr(report_json, "\"resources\":{\"effects_owners\":[],\"guest_blocks\":0,\"ldn_sockets\":[],\"claims\":1,\"instances\":0,\"stage_hooks\":0,\"content_batches\":0}"));
+    }
     stop();
 }
 
@@ -3603,6 +3785,148 @@ static void test_v18_manifest_capabilities(void) {
         CHECK(runtime_mods_loaded_count() == 0 && runtime_mods_failed_count() == 1);
         CHECK(g_notify_count == 0);
         CHECK(strstr(runtime_mods_last_init_error(), bad[i].needle) != NULL);
+        stop();
+    }
+}
+
+static void test_compat_report_schema2(void) {
+    printf("\n== compatibility report schema 2: host/modules/hook_order/identity/resources/batches/ABI ==\n");
+    set_env("MHGU_RM_HOOK_STATS", "0");
+    // A) Lua fixtures: live claims/instance/guest block/shutdown stage hook/hook; required+optional
+    //    capabilities; failed manifest-capability load; failed init rollback; numeric content-claim conflict.
+    mod("r2-claims", "",
+        "assert(rm.content_claim('item', 0x7001))\n"
+        "assert(rm.content_claim('custom', 23))\n"
+        "assert(rm.instance_create('custom', 23, 0))\n"
+        "assert(rm.guest_alloc(64))\n"
+        "assert(rm.on_stage('shutdown', function() end))\n"
+        "assert(rm.hook('game.hit', rm.AFTER, 5, function() end))\n");
+    mod("r2-cap", "requires_capabilities = 0x0001@1, 0x0002\noptional_capabilities = 0x0003, 0x0006\n", "");
+    mod("r2-cap-fail", "requires_capabilities = 0x0003, 0x0001@2\noptional_capabilities = 0x0004\n",
+        "rm.notify('r2-cap-fail', 'init')\n");
+    mod("r2-fail", "",
+        "assert(rm.content_claim('custom', 99))\n"
+        "assert(rm.hook('game.hit', rm.BEFORE, 0, function() end))\n"
+        "error('PRIVATE-R2')\n");
+    mod("r2-claim-a", "", "assert(rm.content_claim('item', 0x7010))\n");
+    mod("r2-claim-b", "", "assert(rm.content_claim('item', 0x7010))\n");
+    {
+        const char *ids[] = {"r2-claims", "r2-cap", "r2-cap-fail", "r2-fail", "r2-claim-a", "r2-claim-b"};
+        g_notify_count = 0;
+        start(ids, 6);
+        CHECK(runtime_mods_loaded_count() == 3 && runtime_mods_failed_count() == 3);
+        CHECK(g_notify_count == 0);  // r2-cap-fail never instantiated; failed mods wrote no notify
+        save_report();
+        // host: capabilities mirror capability_query; 0x0006 is never hardcoded (pre-U28a 0/0, after U28a 1/1).
+        char host_expected[1024];
+        expected_host_json(host_expected, sizeof host_expected);
+        CHECK(strstr(report_json, host_expected) != NULL);
+        uint32_t s3 = 0, v3 = 0, f3 = 0, s6 = 0, v6 = 0, f6 = 0;
+        CHECK(rm_host_capability_query(0x0003u, &s3, &v3, &f3) == 0);
+        CHECK(rm_host_capability_query(0x0006u, &s6, &v6, &f6) == 0);
+        int cap3_ok = s3 == 1 && v3 >= 1, cap6_ok = s6 == 1 && v6 >= 1;
+        printf("0x0006 content32.catalog: supported=%u version=%u flags=%u (report follows capability_query; U28a changes both)\n",
+               s6, v6, f6);
+        char miss[128] = "";
+        if (!cap3_ok) strncat(miss, "{\"id\":3,\"min\":1}", sizeof miss - strlen(miss) - 1);
+        if (!cap6_ok) {
+            if (*miss) strncat(miss, ",", sizeof miss - strlen(miss) - 1);
+            strncat(miss, "{\"id\":6,\"min\":1}", sizeof miss - strlen(miss) - 1);
+        }
+        char expect_cap[1024];
+        snprintf(expect_cap, sizeof expect_cap,
+                 "\"id\":\"r2-cap\",\"version\":\"1.0.0\",\"kind\":\"lua\",\"state\":\"loaded\",\"batch\":\"none\",\"order\":2,"
+                 "\"hooks_disabled\":false,\"declared_abi\":null,\"actual_abi\":null,"
+                 "\"capabilities\":{\"required\":[{\"id\":1,\"min\":1},{\"id\":2,\"min\":1}],"
+                 "\"optional\":[{\"id\":3,\"min\":1},{\"id\":6,\"min\":1}],\"missing\":[%s]},"
+                 "\"registration\":{\"batch\":\"none\",\"accepted\":0,\"rejected\":0,\"rc\":0},\"identity\":{\"claims\":0}}",
+                 miss);
+        CHECK(strstr(report_json, expect_cap) != NULL);
+        CHECK(strstr(report_json, "\"id\":\"r2-claims\",\"version\":\"1.0.0\",\"kind\":\"lua\",\"state\":\"loaded\",\"batch\":\"none\",\"order\":1,\"hooks_disabled\":false,\"declared_abi\":null,\"actual_abi\":null,\"capabilities\":{\"required\":[],\"optional\":[],\"missing\":[]},\"registration\":{\"batch\":\"none\",\"accepted\":0,\"rejected\":0,\"rc\":0},\"identity\":{\"claims\":2}}") != NULL);
+        // Failed manifest-capability module: declarations retained; missing = required then optional.
+        CHECK(strstr(report_json, "\"id\":\"r2-cap-fail\",\"version\":\"1.0.0\",\"kind\":\"lua\",\"state\":\"failed\",\"batch\":\"none\",\"declared_abi\":null,\"actual_abi\":null,\"capabilities\":{\"required\":[{\"id\":3,\"min\":1},{\"id\":1,\"min\":2}],\"optional\":[{\"id\":4,\"min\":1}],\"missing\":[{\"id\":3,\"min\":1},{\"id\":1,\"min\":2},{\"id\":4,\"min\":1}]},\"registration\":{\"batch\":\"none\",\"accepted\":0,\"rejected\":0,\"rc\":0},\"reason\":\"missing_capabilities\",\"identity\":{\"claims\":0}}") != NULL);
+        // Failed init mods: rolled-back claim/hook absent, safe reason code only (no free-form text).
+        CHECK(strstr(report_json, "\"id\":\"r2-fail\",\"version\":\"1.0.0\",\"kind\":\"lua\",\"state\":\"failed\",\"batch\":\"none\",\"declared_abi\":null,\"actual_abi\":null,\"capabilities\":{\"required\":[],\"optional\":[],\"missing\":[]},\"registration\":{\"batch\":\"none\",\"accepted\":0,\"rejected\":0,\"rc\":0},\"reason\":\"load_failed\",\"identity\":{\"claims\":0}}") != NULL);
+        CHECK(!strstr(report_json, "\"owner\":\"r2-fail\""));
+        // r2-claim-b only appears as the acting owner of the schema-1 conflict row (not as a live claim/hook).
+        {
+            const char *cb = strstr(report_json, "\"owner\":\"r2-claim-b\"");
+            CHECK(cb && !strstr(cb + 1, "\"owner\":\"r2-claim-b\""));
+        }
+        CHECK(!strstr(report_json, "\"id\":99") && !strstr(report_json, "PRIVATE-R2"));
+        // identity.entries: only live claims, sorted by kind then id, no fabricated keys/mapping.
+        CHECK(strstr(report_json, "\"identity\":{\"mapping_version\":0,\"digest\":\"\",\"implemented\":false,\n\"entries\":[\n{\"owner\":\"r2-claims\",\"kind\":\"custom\",\"id\":23,\"key\":null,\"status\":\"unkeyed\"},\n{\"owner\":\"r2-claims\",\"kind\":\"item\",\"id\":28673,\"key\":null,\"status\":\"unkeyed\"},\n{\"owner\":\"r2-claim-a\",\"kind\":\"item\",\"id\":28688,\"key\":null,\"status\":\"unkeyed\"}],\n\"conflicts\":[\n{\"class\":\"numeric\",\"kind\":\"item\",\"id\":28688,\"owners\":[\"r2-claim-a\",\"r2-claim-b\"]}],\n\"unresolved\":[]}") != NULL);
+        // Schema-1 conflicts row for the same content-claim conflict is preserved.
+        CHECK(strstr(report_json, "\"kind\":\"content_claim\",\"earlier\":\"r2-claim-a\",\"owner\":\"r2-claim-b\",\"type\":\"item\",\"id\":28688}") != NULL);
+        // hook_order: only r2-claims' live hook; the rolled-back r2-fail hook is absent.
+        const char *hs = strstr(report_json, "\"hook_order\":[");
+        const char *he = hs ? strstr(hs, "],\n\"identity\"") : NULL;
+        CHECK(hs && he);
+        CHECK(hs && he && contains_range(hs, he, "\"owner\":\"r2-claims\",\"target\":{\"region\":\"main\",\"offset\":\"0x170968\"},\"kind\":\"hook\",\"priority\":5,\"phase\":\"after\",\"size\":4}"));
+        CHECK(hs && he && !contains_range(hs, he, "\"owner\":\"r2-fail\""));
+        // resources: claims=3, instances=1, one active shutdown stage hook, one guest arena span, no pending batch.
+        CHECK(strstr(report_json, "\"resources\":{\"effects_owners\":[],\"guest_blocks\":1,\"ldn_sockets\":[],\"claims\":3,\"instances\":1,\"stage_hooks\":1,\"content_batches\":0}") != NULL);
+        // Deterministic output: exporting the same unchanged state again yields identical bytes.
+        memcpy(report_json2, report_json, strlen(report_json) + 1);
+        save_report();
+        CHECK(!strcmp(report_json, report_json2));
+        stop();
+    }
+
+    // B) Native fixture: declared vs actual ABI, capability list, and pending/registered/rejected/unavailable batches.
+    v18_fixture("v18-content", "native_abi_min = 17\nnative_abi_max = 18\noptional_capabilities = 0x0004\n");
+    {
+        const char *ids[] = {"v18"};
+        g_notify_count = 0;
+        start(ids, 1);
+        CHECK(runtime_mods_loaded_count() == 1 && runtime_mods_content_pending() && rm_host_stage() == RM_STAGE_SETUP);
+        save_report();
+        CHECK(strstr(report_json, "\"id\":\"v18\",\"version\":\"1.0.0\",\"kind\":\"native\",\"state\":\"loaded\",\"batch\":\"pending\",\"order\":1,\"hooks_disabled\":false,\"native_abi\":18,\"declared_abi\":{\"min\":17,\"max\":18},\"actual_abi\":18,\"capabilities\":{\"required\":[],\"optional\":[{\"id\":4,\"min\":1}],\"missing\":[{\"id\":4,\"min\":1}]},\"registration\":{\"batch\":\"pending\",\"accepted\":0,\"rejected\":0,\"rc\":0},\"identity\":{\"claims\":0}}") != NULL);
+        // SETUP + pending batch: setup fired, ready + shutdown stage hooks still active (2), one pending batch.
+        CHECK(strstr(report_json, "\"resources\":{\"effects_owners\":[],\"guest_blocks\":0,\"ldn_sockets\":[],\"claims\":0,\"instances\":0,\"stage_hooks\":2,\"content_batches\":1}") != NULL);
+        runtime_mods_content_drain(NULL, v18_accept_batch);
+        save_report();
+        CHECK(rm_host_stage() == RM_STAGE_READY && !runtime_mods_content_pending());
+        CHECK(strstr(report_json, "\"id\":\"v18\",\"version\":\"1.0.0\",\"kind\":\"native\",\"state\":\"loaded\",\"batch\":\"registered\",\"order\":1,\"hooks_disabled\":false,\"native_abi\":18,\"accepted_batches\":1,\"batch_rc\":0,\"notes_incomplete\":false,\"content\":[],\"declared_abi\":{\"min\":17,\"max\":18},\"actual_abi\":18,\"capabilities\":{\"required\":[],\"optional\":[{\"id\":4,\"min\":1}],\"missing\":[{\"id\":4,\"min\":1}]},\"registration\":{\"batch\":\"registered\",\"accepted\":1,\"rejected\":0,\"rc\":0},\"identity\":{\"claims\":0}}") != NULL);
+        CHECK(strstr(report_json, "\"resources\":{\"effects_owners\":[],\"guest_blocks\":0,\"ldn_sockets\":[],\"claims\":0,\"instances\":0,\"stage_hooks\":1,\"content_batches\":0}") != NULL);
+        stop();
+    }
+    v18_fixture("v18-content", "native_abi_min = 18\n");
+    {
+        const char *ids[] = {"v18"};
+        start(ids, 1);
+        CHECK(runtime_mods_content_pending());
+        runtime_mods_content_drain(NULL, v18_reject_batch);
+        save_report();
+        CHECK(strstr(report_json, "\"id\":\"v18\",\"version\":\"1.0.0\",\"kind\":\"native\",\"state\":\"loaded\",\"batch\":\"rejected\",\"order\":1,\"hooks_disabled\":false,\"native_abi\":18,\"accepted_batches\":0,\"batch_rc\":1,\"notes_incomplete\":false,\"content\":[],\"declared_abi\":{\"min\":18,\"max\":18},\"actual_abi\":18,\"capabilities\":{\"required\":[],\"optional\":[],\"missing\":[]},\"registration\":{\"batch\":\"rejected\",\"accepted\":0,\"rejected\":1,\"rc\":1},\"reason\":\"content_rejected\",\"identity\":{\"claims\":0}}") != NULL);
+        stop();
+    }
+    v18_fixture("v18-content", "");
+    {
+        const char *ids[] = {"v18"};
+        start(ids, 1);
+        runtime_mods_content_drain(NULL, NULL);
+        save_report();
+        CHECK(strstr(report_json, "\"id\":\"v18\",\"version\":\"1.0.0\",\"kind\":\"native\",\"state\":\"loaded\",\"batch\":\"unavailable\",\"order\":1,\"hooks_disabled\":false,\"native_abi\":18,\"accepted_batches\":0,\"batch_rc\":4294967295,\"notes_incomplete\":false,\"content\":[],\"declared_abi\":null,\"actual_abi\":18,\"capabilities\":{\"required\":[],\"optional\":[],\"missing\":[]},\"registration\":{\"batch\":\"unavailable\",\"accepted\":0,\"rejected\":0,\"rc\":4294967295},\"reason\":\"content_unavailable\",\"identity\":{\"claims\":0}}") != NULL);
+        stop();
+    }
+    v18_fixture("v18", "native_abi_min = 17\nnative_abi_max = 18\nrequires_capabilities = 0x0001\noptional_capabilities = 0x0004\n");
+    {
+        const char *ids[] = {"v18"};
+        start(ids, 1);
+        save_report();
+        CHECK(strstr(report_json, "\"id\":\"v18\",\"version\":\"1.0.0\",\"kind\":\"native\",\"state\":\"loaded\",\"batch\":\"none\",\"order\":1,\"hooks_disabled\":false,\"native_abi\":18,\"declared_abi\":{\"min\":17,\"max\":18},\"actual_abi\":18,\"capabilities\":{\"required\":[{\"id\":1,\"min\":1}],\"optional\":[{\"id\":4,\"min\":1}],\"missing\":[{\"id\":4,\"min\":1}]},\"registration\":{\"batch\":\"none\",\"accepted\":0,\"rejected\":0,\"rc\":0},\"identity\":{\"claims\":0}}") != NULL);
+        stop();
+    }
+    // Failed native init after registering host state: claim/hooks rolled back; declared ABI kept, actual_abi null.
+    v18_fixture("v18-fail", "native_abi_min = 18\nnative_abi_max = 18\n");
+    {
+        const char *ids[] = {"v18"};
+        start(ids, 1);
+        save_report();
+        CHECK(strstr(report_json, "\"id\":\"v18\",\"version\":\"1.0.0\",\"kind\":\"native\",\"state\":\"failed\",\"batch\":\"none\",\"declared_abi\":{\"min\":18,\"max\":18},\"actual_abi\":null,\"capabilities\":{\"required\":[],\"optional\":[],\"missing\":[]},\"registration\":{\"batch\":\"none\",\"accepted\":0,\"rejected\":0,\"rc\":0},\"reason\":\"load_failed\",\"identity\":{\"claims\":0}}") != NULL);
+        CHECK(strstr(report_json, "\"identity\":{\"mapping_version\":0,\"digest\":\"\",\"implemented\":false,\n\"entries\":[],\n\"conflicts\":[],\n\"unresolved\":[]}") != NULL);
+        CHECK(strstr(report_json, "\"resources\":{\"effects_owners\":[],\"guest_blocks\":0,\"ldn_sockets\":[],\"claims\":0,\"instances\":0,\"stage_hooks\":0,\"content_batches\":0}") != NULL);
         stop();
     }
 }
@@ -8337,6 +8661,7 @@ int main(int argc, char **argv) {
     test_v18_readiness_content_lua();
     test_v18_rollback();
     test_v18_manifest_capabilities();
+    test_compat_report_schema2();
     test_native_scene();
     test_native_origin();
     test_native();

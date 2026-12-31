@@ -215,6 +215,14 @@ typedef struct {
     char fix[112];      // suggested fix shown in logs and F1 rows
 } RmAdvisory;
 
+// Capability requirement declared in mod.ini ([mod] requires_capabilities / optional_capabilities).
+// Declared before RmKnown so the compatibility report can keep declarations after the manifest is freed.
+#define RM_MAX_CAPABILITY_REQS 16
+typedef struct {
+    uint32_t id;          // RM_CAP_* (numeric; stable, never reused)
+    uint32_t min_version; // 1 unless "0x....@N" was declared
+} RmCapabilityReq;
+
 typedef struct {
     char id[64];
     char name[64];
@@ -244,6 +252,13 @@ typedef struct {
     RmAdvisory advisories[RM_MAX_ADVISORIES];  // non-failing advisories (recommends/suggests/soft conflicts)
     int nadvisories;
     char advisory[512];    // joined advisory summary for the management panel help
+    // Declared manifest metadata retained for compatibility.json schema 2 (copied by known_manifest while
+    // the manifest is alive; zero when the manifest did not parse). Never used for dispatch decisions.
+    uint32_t declared_abi_min, declared_abi_max;  // manifest native_abi_min/max (0 = unspecified)
+    RmCapabilityReq requires_caps[RM_MAX_CAPABILITY_REQS];
+    int nrequires_caps;
+    RmCapabilityReq optional_caps[RM_MAX_CAPABILITY_REQS];
+    int noptional_caps;
 } RmKnown;
 
 #define RM_MAX_PATCH_LEN 64
@@ -7461,17 +7476,12 @@ static void init_native_api(void) {
 
 // ----------------------------------------------------------------------------- loader / manifest
 
-#define RM_MAX_CAPABILITY_REQS 16
-typedef struct {
-    uint32_t id;          // RM_CAP_* (numeric; stable, never reused)
-    uint32_t min_version; // 1 unless "0x....@N" was declared
-} RmCapabilityReq;
-
 typedef struct RmManifest {
     char id[32], name[64], version[16], kind[16], lua[128], native[128], wasm[128], aot[128], aot_x86_64[128], aot_aarch64[128], engine[16];
     char author[64], description[256], homepage[128], license[48];  // optional manifest metadata (list/panel)
     uint32_t api;
     uint32_t native_abi_min, native_abi_max;
+    int manifest_ok;  // parse_manifest succeeded: declared_abi/capabilities may be trusted for the report
     RmCapabilityReq requires_caps[RM_MAX_CAPABILITY_REQS]; int nrequires_caps;
     RmCapabilityReq optional_caps[RM_MAX_CAPABILITY_REQS]; int noptional_caps;
     uint64_t memory_max, instruction_limit;
@@ -7995,6 +8005,7 @@ static int parse_mod(const char *id, RmManifest *mf, char *err, size_t errsz) {
     snprintf(dir, sizeof dir, "%s/%s", H->dir, id);
     snprintf(path, sizeof path, "%s/mod.ini", dir);
     if (parse_manifest(path, mf, err, errsz) != 0) return -1;
+    mf->manifest_ok = 1;  // manifest parsed; later validation failures still leave declarations reportable
     if (strcmp(mf->id, id)) { snprintf(err, errsz, "manifest id '%s' does not match folder", mf->id); return -1; }
     if (strcmp(mf->kind, "lua") && strcmp(mf->kind, "native") && strcmp(mf->kind, "wasm")) {
         snprintf(err, errsz, "unknown kind '%s' (lua|native|wasm)", mf->kind);
@@ -8770,6 +8781,8 @@ static void known_manifest(RmKnown *k, RmManifest *mf) {
     k->nadvisories = 0;
     k->advisory[0] = 0;
     k->nprovides = 0;
+    k->declared_abi_min = k->declared_abi_max = 0;
+    k->nrequires_caps = k->noptional_caps = 0;
     if (k->boot_enabled) {
         k->failed = parse_mod(k->id, mf, err, sizeof err) != 0;
         if (k->failed) set_init_error(k->id, "%.300s", err);
@@ -8777,12 +8790,21 @@ static void known_manifest(RmKnown *k, RmManifest *mf) {
     } else {
         char path[PATH_MAX];
         snprintf(path, sizeof path, "%s/%s/mod.ini", H->dir, k->id);
-        parse_manifest(path, mf, err, sizeof err);
+        if (parse_manifest(path, mf, err, sizeof err) == 0) mf->manifest_ok = 1;
     }
     if (mf->name[0]) snprintf(k->name, sizeof k->name, "%s", mf->name);
     if (!strcmp(mf->kind, "native")) snprintf(k->native_file, sizeof k->native_file, "%.127s", mf->native);
     if (mf->version[0]) snprintf(k->version, sizeof k->version, "%s", mf->version);
     snprintf(k->kind, sizeof k->kind, "%s", (mf->kind[0] && !err[0]) ? mf->kind : "?");
+    // Declarations are only reported for a manifest that actually parsed; invalid manifests report null/empty.
+    if (mf->manifest_ok) {
+        k->declared_abi_min = mf->native_abi_min;
+        k->declared_abi_max = mf->native_abi_max;
+        for (int i = 0; i < mf->nrequires_caps && k->nrequires_caps < RM_MAX_CAPABILITY_REQS; i++)
+            k->requires_caps[k->nrequires_caps++] = mf->requires_caps[i];
+        for (int i = 0; i < mf->noptional_caps && k->noptional_caps < RM_MAX_CAPABILITY_REQS; i++)
+            k->optional_caps[k->noptional_caps++] = mf->optional_caps[i];
+    }
     snprintf(k->author, sizeof k->author, "%s", mf->author);
     snprintf(k->description, sizeof k->description, "%s", mf->description);
     snprintf(k->homepage, sizeof k->homepage, "%s", mf->homepage);
