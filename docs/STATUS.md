@@ -3410,3 +3410,8 @@ functions the memory test never calls.
 - 冲突：`README.md`、`README.es.md`、`README.ko.md`、`README.zh-CN.md` 与 `docs/STATUS.md`。README 保留本 fork 的中文/多语言版本与既有结构，并按上游同步 Windows 7 要求、在各语言好友章节补充最近玩家说明；README 中本 fork 已删减的 Android 设置页细节不再引入。`docs/STATUS.md` 保留本 fork 的 LF 行尾与已有同步记录，补入上游新增的 F10 角色转储、Autokick 两段、道具栏图标、最近玩家与 FSR 3.1 修复说明。
 - 同步补丁：上游只在 `settings_locale.h` 的 zh/ko/es 表加入 Autokick 两个新字符串，本 fork 的 `settings_locale_ja.h`、`settings_locale_fr.h`、`settings_locale_de.h`、`settings_locale_ru.h` 同步补上，保持 `test-settings-locale` 全语言键一致（日语用词避开字体子集没有的字形）。
 - 验证（Linux 主机，`O=obj`，无游戏文件/真机）：`make O=obj -j12` 构建通过；`make O=obj test-fsr` 通过（memory / schedule）；`make O=obj ci` 通过（含 docs-links、effects、runtime-mod 双后端 2650/0、settings-locale 全语言与 bundled fonts 6）；服务端 Go 原版与联邦 Go `go test ./...` 通过。未做 Windows/Android/OHOS/实机验证。
+
+## 上游同步 2026-12-31（第二批：Late join 怪物再次攻击发布任务者）
+
+- 合并 `upstream/master`（`morerokk/MHGURecomp`）`7d086447`（Late join: monsters go for the hunter who posted the quest again）；仅改 `runtime/hle/latejoin.c` 与 `docs/STATUS.md`，`latejoin.c` 自动合并并与上游逐字节一致。备份分支 `backup/pre-upstream-2026-12-31b`（同步前创建）。
+- 内容：Late join 开启时，发布任务者的任务记录会回到 “recruiting”，游戏把未处于 “departed” 的猎人当作不在任务中，导致怪物只攻击其他玩家、发布者独自时甚至无人被攻击。现在发布者在任务开放期间也计为在任务中（`0x3e29f4` 对自己的 slot 返回 true），并在任务中关闭 Late join 时把记录恢复为 “departed”。上游记录：`docs/STATUS.md` 中 `Monsters ignored whoever had posted the quest` 段，验证帧数 `0.25.2 0/71` → 修复后 `22/17` 等。
