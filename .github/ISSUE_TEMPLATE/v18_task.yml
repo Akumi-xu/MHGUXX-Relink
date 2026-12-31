@@ -4,12 +4,12 @@ body:
   - type: markdown
     attributes:
       value: |
-        Thanks for helping with V18! Read [docs/RUNTIME-MODS-ABI-V18-HELP-WANTED.md](https://github.com/MHRelink/MHGUXX-Relink/blob/master/docs/RUNTIME-MODS-ABI-V18-HELP-WANTED.md) first (current state, work items W1–W12, red lines). You do not need to wait for a maintainer to start; this issue is for coordination so two people do not write the same patch.
+        Thanks for helping with V18! Read [docs/RUNTIME-MODS-ABI-V18-HELP-WANTED.md](https://github.com/MHRelink/MHGUXX-Relink/blob/master/docs/RUNTIME-MODS-ABI-V18-HELP-WANTED.md) first (current state, work items W1–W13 / real-device V1–V11, red lines). You do not need to wait for a maintainer to start; this issue is for coordination so two people do not write the same patch.
   - type: dropdown
     id: item
     attributes:
       label: Work item
-      description: Pick the closest one (W1–W12) or describe a new one below.
+      description: Pick the closest one (W1–W13) or describe a new one below. W13 = real-device verification (list V1–V11 in HELP-WANTED §2.1).
       options:
         - "W1 — B4-min: RMHS_MODE_JOIN (join another hunter's quest) hook"
         - "W2 — B4-min: per-item failure UX / F1 panel / MHGU_RM_HANDSHAKE_LOG"
@@ -23,6 +23,7 @@ body:
         - "W10 — live re-test of U29 icon slots / WPN9 modules / mhgu_register_icon_v2"
         - "W11 — tooling / SDK helpers / compatibility report consumers"
         - "W12 — localization (Thai completion, native review, other languages)"
+        - "W13 — real-device / real-game verification (V1–V11 in HELP-WANTED §2.1)"
         - "New item / not listed"
     validations:
       required: true
@@ -31,7 +32,7 @@ body:
     attributes:
       label: Scope and plan
       description: What exactly do you want to do (sub-items are fine), which files/areas, and how you plan to verify it (offline test target / real platform)?
-      placeholder: e.g. W12 — translate the remaining Thai long help paragraphs; verify with make test-settings-locale.
+      placeholder: e.g. W13/V7 — test PR #108 native stage services in real game on Windows/Android (V1–V11 list in HELP-WANTED §2.1); or W12 — translate the remaining Thai long help paragraphs.
     validations:
       required: true
   - type: input

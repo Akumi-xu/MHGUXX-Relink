@@ -1,6 +1,6 @@
 # Native ABI V18 开发协作与认领指南 / V18 Help Wanted
 
-> 截至 **2027-01-01**（master `88c9c6c1` 之后；测试计数以 [STATUS](RUNTIME-MODS-STATUS.md) 顶部为准）。
+> 截至 **2027-01-01**（含 PR #108/#109 与触控修复 `1d5177f1`；测试计数以 [STATUS](RUNTIME-MODS-STATUS.md) 顶部为准）。
 > 相关文档：[V18 RFC](RUNTIME-MODS-ABI-V18-RFC.md)（范围/契约/开放问题）、[身份规则](RUNTIME-MODS-ABI-V18-IDENTITY.md)、
 > [握手门禁](RUNTIME-MODS-ABI-V18-HANDSHAKE.md)、[Native ABI 政策](RUNTIME-MODS-NATIVE-ABI-POLICY.md)、[路线图](RUNTIME-MODS-ROADMAP.md)。
 > 议题与进展记录：[issue #85](https://github.com/MHRelink/MHGUXX-Relink/issues/85)。
@@ -23,9 +23,12 @@ V18 不是维护者闭门项目：设计、实现、离线测试、平台实机�
 | **B4-min 核心** 握手协议库（wire format/判定/聚合/缓存） | 已交付，离线 | [HANDSHAKE](RUNTIME-MODS-ABI-V18-HANDSHAKE.md)、[证据](evidence/2026-12-31-abi-v18-b4min-core.md) |
 | **B4-min 接线 Slice 1** HELLO UDP 47360 / 开关 / `handshake` 报告 / 身份快照 | 已交付，假传输 | [证据](evidence/2026-12-31-abi-v18-b4min-wiring.md) |
 | **B4-min Slice 2a/2b/2c** `online` 声明与 D/F 构建、QUERY/ANSWER 门禁状态机、出发/中途加入拦截、`last_gate` | 已交付，仅离线 | [证据](evidence/2026-12-31-abi-v18-b4min-gate.md)、[门禁模型测试证据](evidence/2026-12-31-abi-v18-b4min-gate.md) |
+| **PR #108** native stage services（`rmod_stage_v1`，4 个可选导出） | 已交付，Windows 离线/示例测试；Linux 离线 `make ci` | [API](RUNTIME-MODS-API.md)、PR #108、[待实机 V7](#21-待实机验证清单维护者已实现等待认领) |
+| **PR #109** F1 浮点滑块/精确输入/单项复位 | 已交付，Windows 离线预览/ImGui 测试 | [证据](evidence/2027-01-01-f1-float-controls.md)、[待实机 V8](#21-待实机验证清单维护者已实现等待认领) |
+| 触控菜单滑动转十字键修复 `1d5177f1`（XTH 署名） | 已交付，Linux 离线 `test-touch` | `docs/TOUCH-CONTROLS.md`、[待实机 V11](#21-待实机验证清单维护者已实现等待认领) |
 | 门禁胶水层无头模型测试 `tests/test_handshake_gate.c`（326 checks） | 已交付 | 同上 |
 
-**门禁口径没变**：B4-min 的五条门禁（① HELLO/QUERY/ANSWER 与门禁/UX，② T14 双实例网络验证，③ 旧端混房不发送 v2 数据验证，④ 开关与真实回滚演练，⑤ 依赖身份映射）**未全部达成**；**B2 格式 v2（U28b/WID3/存档 v4/WPN10 等）仍不得启用**。v18 表与导出（**69 项**）未增删；`RmHostApi` 仍 1016 B（v17 前缀 992 B 不动）。
+**门禁口径没变**：B4-min 的五条门禁（① HELLO/QUERY/ANSWER 与门禁/UX，② T14 双实例网络验证，③ 旧端混房不发送 v2 数据验证，④ 开关与真实回滚演练，⑤ 依赖身份映射）**未全部达成**；**B2 格式 v2（U28b/WID3/存档 v4/WPN10 等）仍不得启用**。v18 表与导出 **73 项**（PR #108 新增 4 个 stage 独立导出；`RmHostApi` 仍 1016 B，v17 前缀 992 B 不动）。
 
 ## 2. 可认领的工作项
 
@@ -45,14 +48,34 @@ V18 不是维护者闭门项目：设计、实现、离线测试、平台实机�
 | **W10** | 未实机项回归：真实游戏内 U29 图标绘制（128..65535 槽、房间/列表/工坊/手册/装备栏名称内联图标）、WPN9 旧模块、`mhgu_register_icon_v2` 外部 Rust/C 插件 | GU Rust + 真实游戏 | 需要实机 | 截图/日志证据；更新证据与 STATUS | **是** |
 | **W11** | 工具链 / SDK：RM-Tools 后续（V18 检查增强、新能力/格式）、SDK 帮助头/示例、`compatibility.json` 消费者（校验/展示脚本）、文档迁移 | 见 [MHGUXX-RM-Tools](https://github.com/MHRelink/MHGUXX-RM-Tools)、`sdk/runtime-mod/` | 视具体项 | 单测/示例可编译；`rmod_check` 不误报 | 否 |
 | **W12** | **本地化**：泰文补全（长帮助段落）与母语审校、繁中/梗体/日/韩/德/法/俄/西审校、README/FAQ 其它语种 | `runtime/settings_locale*.h`、`README.*.md`、`FAQ.*.md` | 见 [LOCALIZATION](LOCALIZATION.md) | `make test-settings-locale`、`test_bundled_fonts` 通过；字体覆盖检查 | 否 |
+| **W13** | **实机测试认领（验收）**：在真实游戏/真实平台验证已合入但未实机的交付（清单见 §2.1 **V1–V11**），按 V 编号细分认领；只测不改代码也可以，发现 bug 另开 issue/PR 修复 | 各平台构建 + 真实游戏/真实存档；证据写 `docs/evidence/YYYY-MM-DD-*.md` | 需要自己的正版游戏副本与对应平台机器（Windows / Android / OHOS）；无需先写代码 | 逐项记录平台/版本/步骤/结果/日志或截图；通过后更新对应证据/STATUS 的"未实机"标注；失败项给出复现步骤 | **是** |
 
 > 想做但不在表里的（例如新 SDK 能力、`map` 72 槽另开 issue、其它 U30/U31 细节）请先在 issue #85 描述场景和验证方法，避免撞车与 ABI 漂移。
 
+### 2.1 待实机验证清单（维护者已实现，等待认领）
+
+**离线/假宿主/模型测试通过 ≠ 实机通过。** 以下都是维护者已合入但**尚未在真实游戏/全部目标平台实机验证**的交付，现按 **V1–V11** 派发认领；认领时在 issue #85 写 `W13 + V编号 + 你有的平台` 即可，可以只领一条或拆成子项。实机验证建议同时覆盖：Windows x64、Android ARM64、OHOS 中你有的平台；至少一种真实游戏流程，并把证据放 `docs/evidence/`。
+
+| 编号 | 待验证交付 | 具体要验证什么 | 需要平台 | 现有限制（为何还没实机） |
+| --- | --- | --- | --- | --- |
+| **V1** | **B1.1 V18 基础**：v18 表 1016 B、能力查询、生命周期/就绪、环境/manifest 入口 | 真实游戏启动时同时加载一个 v17 与一个 v18 模组：日志显示各自 ABI；`rm.capability` 返回正确；`pre_register/register/setup/ready/shutdown` 顺序与 `rm.on_stage` 回调；失败初始化不重复注册/不回退 ABI；`rm_mod_ready/state` 可查询 | Windows / Android / OHOS 任一或全部 | 只有离线 ABI 夹具与假宿主测试 |
+| **V2** | **B1.2 / B1.2b**：`compatibility.json` schema 2、身份映射/`logical_key`/预留/冲突、`handshake` 对象 | 真实游戏加载多模组后检查 `compatibility.json`：`host/capabilities/modules/identity/resources/formats/handshake` 字段完整且为真实状态；映射版本/摘要重启后沿用；改内容触发冲突/预留；禁用握手时 `handshake.enabled=false` 且空 peers；未初始化/关闭后仍 `null` | Windows / Android / OHOS | 只有离线报告/身份测试与假传输 |
+| **V3** | **U28a**：catalog-only 8 类 32-bit 内容 ID（`0x0006 content32.catalog`=1/1） | 真实游戏模组注册 `>0xffff` 的 catalog-only 内容（如 quest/item 变体），查询/跨模组读取/报告显示正确；guest 绑定类仍按原范围拒绝；旧 v17 行为不变 | Windows / Android / OHOS | 只有离线 `test-runtime-mod` 覆盖 |
+| **V4** | **U29** u16 私有图标槽 128..65535（`0x0004 icon16`=1/1，`mhgu_register_icon_v2`，WPN9 冻结） | 真实游戏绘制 256/300/65535 槽图标：装备栏、房间/成员列表、工坊、手册、交易/公会等；旧外部 WPN9 模块不崩溃、仍显示 u8 图标；外部 Rust/C 插件调 `mhgu_register_icon_v2` 与 zz 槽冲突处理；确认图标不落存档/网络 | Windows / Android / OHOS；旧外部 WPN9 模块环境 | 只有离线 `test-gu-content`/`test-runtime-mod`，未实机绘制 |
+| **V5** | **U32 follow-up**：effects owner 计数/按 owner 撤回/`resources.effects_owners`（含 Windows `EFFEKSEER=1`） | 非 `EFFEKSEER` 构建：模组失败初始化/卸载/热重载后 `effects_owners` 计数归零且不影响其它 owner；`EFFEKSEER=1` 构建：真实 GPU 渲染下撤回停止播放/取消 in-flight staged/释放 client、committed resident 由 hot22 回收、CDD 双插件共存、无残留/崩溃/泄漏 | Windows（`EFFEKSEER=1` 必须）、Android/OHOS（能编 `EFFEKSEER=1` 时） | 只有 Linux C++ mailbox 状态机与假 ops 测试；Windows EFFEKSEER=1/GPU 排空未实机 |
+| **V6** | **B4-min 接线/gate**：HELLO/QUERY/ANSWER、`FN_START`/`0x8c02a4`/XTH `phase=8` 拦截、`last_gate`、开关回滚 | 真实游戏：出发 `BLOCK` 后仍可移动/换任务，`OK` 经 `0x5b7b94` 正常进图；XTH `mode=midjoin` 中途加入被门禁/放行；`MHGU_RM_HANDSHAKE=0` 真实回滚；T14 双实例 Windows 原生 LDN、Ryu/room crossplay、真实旧端混房不发送 v2 数据；保存 `last_gate`/日志证据 | 两台 Windows 实例 / Android / OHOS + 真实游戏 | 只有 Linux 无头模型/假传输；改到 `FN_START` 后未再实机；B4-min 门禁未达成 |
+| **V7** | **PR #108 native stage services**（`rmod_stage_v1`：`translate/check_arc/scene_key/arrive`） | 真实游戏中：`translate` 平移 MOD+地面/墙 SBC 后打包进图，检查站立/行走高度与阻挡墙位置；`check_arc` 读取真实 v06 ARC 目录并报告 MRL/MOD 早期/晚期/缺失/歧义；`scene_key` 读/条件写场景扇叶角度且过期 expected 返回 1 不写；`arrive` 自定义村庄入场镜头/FOV 往返（自定义→商业→自定义）；Android/OHOS 也测 | Windows / Android / OHOS（部分仅 Windows 示例测过） | PR 作者在 Windows 做了离线预览与本地测试；Linux 只跑了示例 C 测试/`make ci`，未覆盖移动端与真实联机场景 |
+| **V8** | **PR #109 F1 浮点控件**（滑块/精确输入/单项复位） | 真实游戏 F1：有界 float 显示滑块；鼠标拖动按 min/step 对齐且两端可达；点击数值/确认键打开键盘精确输入（范围内有限值、步长间值、非法输入拒绝）；回转箭头只复位该项且悬停显示默认值；方向键/手柄/触屏 ± 仍工作；窄屏/不同分辨率/Android/OHOS 触摸；Save/Discard 行为与重启持久化 | Windows / Android / OHOS（多分辨率） | PR 作者只跑了 Windows 2560×1600 离线预览和 ImGui 测试；未跑完整 Linux CI/移动端/OHOS |
+| **V9** | **多语言扩展**：繁體中文/梗体中文/泰文 + 随包 Noto Sans Thai | 真实游戏设置里 Language 列表显示名称与字形；`MHGU_LOCALE`/系统语言自动选择（zh-TW/HK/MO→繁中、th→泰文、zh-CN→简中）；切换后 F1 全部界面即时更新；泰文渲染/换行/长帮助回退英文；繁體中文台湾用语、梗体中文显示；系统字体回退与三平台打包字体存在性 | Windows / Android / OHOS | 只有离线表/字体覆盖/设置测试；未实机渲染、换行、输入法/字体加载与母语审校 |
+| **V10** | **上游同步**（`0c5d36fe` + `840e356f`）：Ahtal-Ka 延迟加入、>2.7 MB subsdk 加载、插件循环/XTH fallback | 我们 fork 合并后实机验证：Ahtal-Ka 延迟加入（`AhtalInfo` 120B/`say_ahtal`/`hear_ahtal`）流程；>2.7 MB subsdk 能加载且插件循环/`g_plugin_end` 不误判；XTH `late_quest/late_hunters` fallback 不回归 | Windows（上游只给 Windows 验证）；Linux/Android/OHOS 复测更好 | 合并后只跑离线 `make ci`/`make -j6`；上游验证不能代表 fork 定制（XTH fallback/插件循环） |
+| **V11** | **触控菜单滑动转十字键修复 `1d5177f1`**（XTH 署名） | Android/OHOS 真机：游戏菜单/暂停/物品袋/商店打开时空白区滑动（或未知菜单）以 0.075 屏高/70ms 脉冲/130ms 间隔移动十字键光标，不再只转相机；菜单内点按/直接选中仍正常；关闭菜单/抬手/关闭触控不残留脉冲；不同分辨率/浮点左摇杆/右侧按钮同时按 | Android ARM64 / OHOS 触摸设备 | 只有 Linux `test-touch` 与完整 `make ci` 离线通过，未上真机 |
+
 ## 3. 怎么认领（不用等分配）
 
-1. **选一项**：上面表格里挑一个你最熟的（或拆出其中一小块，例如只做 W2 的日志、只做 W12 的日文审校）。
+1. **选一项**：上面表格里挑一个你最熟的（或拆出其中一小块，例如只做 W2 的日志、只做 W12 的日文审校，或 **W13 里的一条 V 编号实机测试**）。
 2. **在 issue 留一句话**：在 [#85](https://github.com/MHRelink/MHGUXX-Relink/issues/85) 评论，或新开 issue 用模板
-   **「V18 task claim」**（`.github/ISSUE_TEMPLATE/v18_task.yml`）：写编号（如 `W1`）、你的范围/平台、打算怎么验证、预计 PR 数。
+   **「V18 task claim」**（`.github/ISSUE_TEMPLATE/v18_task.yml`）：写编号（如 `W1` 或 `W13/V7`）、你的范围/平台、打算怎么验证、预计 PR 数。
+   **只做实机测试也欢迎**：写清平台（Windows x64/Android/OHOS）、游戏版本/存档备份状态、能测的 V 编号和大概时间窗；不需要先写代码。
    维护者会确认并避免重复认领；多人做同一块时按子项拆开。
 3. **建分支**：`feat/abi-v18-<topic>`、`fix/abi-v18-<topic>`、`test/abi-v18-<topic>`、`docs/<topic>`、`l10n/<lang>`。
 4. **小 PR**：一个 PR 一个主题；不要顺手改无关格式/重排；不改 ABI/导出/存档/网络格式（要改先在 issue 讨论并更新 RFC）。
@@ -110,8 +133,8 @@ make leak-runtime-mod
 ## 6. 红线与口径（所有 PR 适用）
 
 - **ABI 冻结**：v13 944 B、v17 992 B 视图与偏移不变；v18 = v17 前缀 + 3 指针（1016 B）；`RmHostApi` 只允许末尾追加并升版本。
-- **导出不随意增删**：当前 **69** 项（Windows CI `tools/check_host_symbols.py` 核对）；新导出需单独 RFC/issue 结论。报告 `compatibility.json` schema 保持 **2**（加法扩展）。
-- **未实机不宣称**：只做了 Linux 无头/假宿主/模型的，写“仅离线/未实机”；实机截图/日志放 `docs/evidence/`。
+- **导出不随意增删**：当前 **73** 项（Windows CI `tools/check_host_symbols.py` 核对）；新导出需单独 RFC/issue 结论。报告 `compatibility.json` schema 保持 **2**（加法扩展）。
+- **未实机不宣称**：只做了 Linux 无头/假宿主/模型的，写“仅离线/未实机”；实机截图/日志/报告放 `docs/evidence/`，并写清平台、游戏版本、操作步骤与结果；未通过实机的项（§2.1 V1–V11）保持“待实机”标注，**离线测试不能替代实机验收**。
 - **B2 门禁**：B4-min 五条门禁未达成前，不启用格式 v2（WID3/存档 v4/WPN10/u16 icon 进存档或网络等）；U29 的 u16 图标槽只在定义 JSON/注册期，不落存档/网络。
 - **兼容旧端**：旧模组零重编；WPN9 `register_icon(u8)`/`Weapon.icon: u8` 布局不动；旧端无握手保留旧组合、不发它无法解码的数据；离线单人不等握手。
 - **副作用后不换 ABI**：失败初始化留下宿主状态（hooks/claims/instances/stage hooks/内容批次/控制器/effects owner）就不回退旧 ABI。
@@ -126,7 +149,7 @@ make leak-runtime-mod
 - [ ] 新逻辑有离线测试；测试是确定性、无网络/无真实游戏依赖；有泄漏风险时跑 valgrind。
 - [ ] 未改 ABI/导出/报告 schema/存档/网络格式；若改了，有 issue/RFC 共识并更新政策与守卫测试。
 - [ ] 文档同步：STATUS 顶部、证据文件、相关 RFC/COMPAT/HANDSHAKE/IDENTITY/API/ROADMAP；`docs-links` 0 断链。
-- [ ] 如实标注“仅离线/假传输/未实机”的边界；未实机项列入验证矩阵。
+- [ ] 如实标注“仅离线/假传输/未实机”的边界；未实机项列入验证矩阵；有实机的附平台/结果/证据，没有的明确写“待 W13/V编号 认领验证”。
 
 ## 8. 沟通与节奏
 
