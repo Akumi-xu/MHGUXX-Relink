@@ -47,7 +47,7 @@
 | 报告 | `identity`：`mapping_version`/`digest`/`implemented`（文件缺失也 true；unavailable=false+降级）/`entries`（映射 entry 含无 claim 项 + 未被 `id`/`legacy_ids` 覆盖的 unkeyed claim；有效 `active`/`disabled`/`orphan`；固定 `(kind,id,owner)` 排序）/`conflicts`（numeric 后 identity；预留 owners `[mapping-owner,requester]`）/`unresolved:[]`；顶层 `conflicts` 新 identity 行与预留 `content_claim` 的 `reserved:true,key`；`resources.claims` 仍是活动 claim 数 | `runtime/runtime_mod_report.inc`（`report_identity`、`report_conflicts`、`report_identity_snapshot`） |
 | 生命周期 | `runtime_mods_shutdown` 释放内存映射（文件保留）；`runtime_mods_scan`/drop-in 忽略 `.identity`；`RuntimeMods` 计数器/导出/ABI 不变 | `runtime/runtime_mod.c`（init/shutdown）、`runtime/runtime_mod_identity.inc` |
 | 构建 | 真实构建复用既有 `$(O)/updater/sha256.o`（`RT_OBJ`）；`test-runtime-mod`/`bench-runtime-mod` 链接 `$(O)/updater/sha256.o`；`$(O)/rt/runtime_mod.o` 依赖新增 `runtime/runtime_mod_identity.inc` | `Makefile` |
-| 测试 | 新增 `test_identity_mapping`（A–J 共 10 组场景、约 25 个子场景，**228 断言**）+ 更新 `test_compat_report`/`test_compat_report_schema2`（空映射 `implemented:true` + `[]` digest）；独立 SHA-256 重算 digest/content_hash、文件字节精确比对、独立 `json_valid`/digest 校验 | `tests/test_runtime_mod.c`（2942 → **3170 checks**） |
+| 测试 | 新增 `test_identity_mapping`（A–J 共 10 组场景、约 25 个子场景；合并后净增 **187 项运行时检查**）+ 更新 `test_compat_report`/`test_compat_report_schema2`（空映射 `implemented:true` + `[]` digest）；独立 SHA-256 重算 digest/content_hash、文件字节精确比对、独立 `json_valid`/digest 校验 | `tests/test_runtime_mod.c`（2942 → **3170 checks**） |
 | 文档 | [IDENTITY](../RUNTIME-MODS-ABI-V18-IDENTITY.md)（§2 已实现契约/§4 identity/§5 状态/§7 开放问题）、[COMPAT](../RUNTIME-MODS-COMPAT.md)、[API §5.3.3/§11.7/§11.9](../RUNTIME-MODS-API.md)、[RFC](../RUNTIME-MODS-ABI-V18-RFC.md)、[ROADMAP](../RUNTIME-MODS-ROADMAP.md)、[STATUS](../RUNTIME-MODS-STATUS.md)、[evidence/README](README.md)、[docs/README](../README.md) | 见 §7 |
 
 ### 2.2 未交付（诚实边界）
@@ -137,9 +137,9 @@
 
 | 检查 | 结果 |
 | --- | --- |
-| `make test-runtime-mod`（LuaJIT） | 通过：**3170 checks, 0 failures**（B1.2 报告基线 2942，**+228** 断言，全部来自 `test_identity_mapping`；`test_compat_report`/`test_compat_report_schema2` 仅更新期望值、断言数不变）；含 `test_identity_mapping`、`test_compat_report*`、`test_u28a_catalog_content32`、全部既有 U28a/registry/native/WASM 用例 |
+| `make test-runtime-mod`（LuaJIT） | 通过：**3170 checks, 0 failures**（合并基线 **2983** = 2865 + 报告 77 + U28a 41，**+187** 净增；新增 `test_identity_mapping` + 更新 `test_compat_report`/`test_compat_report_schema2` 期望；望值、断言数不变）；含 `test_identity_mapping`、`test_compat_report*`、`test_u28a_catalog_content32`、全部既有 U28a/registry/native/WASM 用例 |
 | `make RM_LUA=lua54 test-runtime-mod`（Lua 5.4） | 通过：**3170 checks, 0 failures**（由 `make ci` 运行；见 §4 末 CI 记录） |
-| `make leak-runtime-mod`（valgrind） | 通过：正常 **3170/0**；skip-WASM **2726/0**（2 次运行均 0 failures）；`ERROR SUMMARY: 0 errors from 0 contexts`；`definitely/indirectly/possibly lost: 0 bytes`；`still reachable: 3,845 bytes in 8 blocks`（与基线相同）。映射加载/保存/回滚/解析/报告快照路径均无泄漏 |
+| `make leak-runtime-mod`（valgrind） | 通过：正常 **3170/0**（基线 2983 + 187）；skip-WASM **2726/0**（基线 2539 + 187；2 次运行均 0 failures）；`ERROR SUMMARY: 0 errors from 0 contexts`；`definitely/indirectly/possibly lost: 0 bytes`；`still reachable: 3,845 bytes in 8 blocks`（与基线相同）。映射加载/保存/回滚/解析/报告快照路径均无泄漏 |
 | `make ci`（含 `test-runtime-mod` ×2 后端、`test-docs-links` 等） | 通过（本地 Linux 无头；`CI_EXIT=0`，`.work/ci.log`）：native-abi v18 1016/v17 992/v13 944、layering、license-bundle、docs-links（见下）、audio-pack、rmod-sdk、effects、xianjue-fx、sdk-helpers、`test-runtime-mod` LuaJIT+Lua54 各 3170/0、mod-shaders、touch-buttons、settings-locale、roomkind。**非远端 CI**（Actions 当前禁用；Windows CI 未跑） |
 | `python3 tools/check_docs_links.py` | 通过：`docs-links: 122 files, 0 broken`（新增本证据 + 文档更新；B1.2 报告基线 120） |
 | `git diff --check` | 通过（无输出） |
