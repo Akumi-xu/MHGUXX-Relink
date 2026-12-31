@@ -89,7 +89,8 @@ static void pj_emit(unsigned op){
 static void pj_stop(const char*why){
     LOG("[party272] stopped %s phase=%u owner=%u newcomer=%u members=%x; return to town before retry\n",why,pj.phase,pj.owner,pj.newcomer,pj.members);
     if(pj.phase&&pj.phase!=99)pj_emit(PJ_ABORT);pj.phase=99;atomic_store(&lj_display,15);
-    latejoin_xth_reset();
+    latejoin_xth_host_leave(pj.newcomer);
+    latejoin_xth_guest_leave();
 }
 static bool pj_select(unsigned peer){
     if(peer>3||!pj_peers[peer].ip||plat_now_ns()-pj_peers[peer].seen>15000000000ull)return false;

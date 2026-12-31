@@ -285,6 +285,14 @@ void latejoin_xth_host_join(uint32_t slot, uint32_t quest, uint32_t started_with
     g_xth_hosts |= 1u << slot;
     LOG("[latejoin] XTH fallback host: slot %u, quest %u, started with %u\n", slot, quest, g_xth_host_started);
 }
+void latejoin_xth_host_leave(uint32_t slot) {
+    if (slot > 3) return;
+    g_xth_hosts &= ~(1u << slot);
+    if (!g_xth_hosts) {
+        g_xth_host_quest = 0;
+        g_xth_host_started = 0;
+    }
+}
 void latejoin_xth_guest_join(uint32_t host_slot, uint32_t quest, uint32_t started_with) {
     if (host_slot > 3 || !quest) return;
     g_xth_guest = (int)host_slot;
@@ -304,24 +312,26 @@ void latejoin_xth_guest_join(uint32_t host_slot, uint32_t quest, uint32_t starte
     g_rebuild = 0;
     LOG("[latejoin] XTH fallback guest: slot %u, quest %u\n", host_slot, quest);
 }
+void latejoin_xth_guest_leave(void) {
+    if (g_xth_guest < 0) return;
+    g_came_to = -1;
+    g_came_quest = 0;
+    g_came_at = 0;
+    g_came_with = 0;
+    g_started_with = 0;
+    g_had_late = false;
+    g_stage_at = 0;
+    g_stage_from = 0;
+    g_stage_done = false;
+    g_behind = 0;
+    g_xth_guest = -1;
+    g_xth_guest_started = 0;
+}
 void latejoin_xth_reset(void) {
     g_xth_hosts = 0;
     g_xth_host_quest = 0;
     g_xth_host_started = 0;
-    if (g_xth_guest >= 0) {
-        g_came_to = -1;
-        g_came_quest = 0;
-        g_came_at = 0;
-        g_came_with = 0;
-        g_started_with = 0;
-        g_had_late = false;
-        g_stage_at = 0;
-        g_stage_from = 0;
-        g_stage_done = false;
-        g_behind = 0;
-    }
-    g_xth_guest = -1;
-    g_xth_guest_started = 0;
+    latejoin_xth_guest_leave();
 }
 static bool can(uint32_t i, Hello *out) {
     if (i > 3 || !active()) return false;

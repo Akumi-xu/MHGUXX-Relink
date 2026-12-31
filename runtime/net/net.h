@@ -182,7 +182,9 @@ void latejoin_udp_received(uint32_t src_ip, const void *data, uint32_t len);  //
 bool latejoin_open_quest(void);  // another hunter in the hub has an open Late Join quest (UI thread)
 // XTH mid-join fallback: feed the Late Join state exchange with the sidecar admission's players.
 void latejoin_xth_host_join(uint32_t slot, uint32_t quest, uint32_t started_with);
+void latejoin_xth_host_leave(uint32_t slot);
 void latejoin_xth_guest_join(uint32_t host_slot, uint32_t quest, uint32_t started_with);
+void latejoin_xth_guest_leave(void);
 void latejoin_xth_reset(void);
 #define LATEJOIN_UDP_PORT 47319     // the emulators' Late Join plugin's port (crossplay)
 
