@@ -16,6 +16,7 @@ typedef struct {
 } CamRecord;
 
 void camjit_init(void);  // hooks (only with [Upscaler] FSR = On)
+void camjit_watch_scene(void);  // optional scene filters also use the unjittered projection
 // Renderer: jitter on or off from the next capture on, the 3D render size and the Halton sequence's length.
 void camjit_set(bool on, uint32_t render_w, uint32_t render_h, uint32_t phases);
 void camjit_capture_only(bool on);   // record camera captures without applying the jitter (XEG + framegen)

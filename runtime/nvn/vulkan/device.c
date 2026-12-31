@@ -319,7 +319,7 @@ static void create_device(void) {
     vkEnumerateDeviceExtensionProperties(g_vk.phys, NULL, &ne, NULL);
     VkExtensionProperties *ep = calloc(ne, sizeof *ep);
     vkEnumerateDeviceExtensionProperties(g_vk.phys, NULL, &ne, ep);
-    const char *ext[16];
+    const char *ext[20];
     uint32_t n_ext = 0;
     ext[n_ext++] = VK_KHR_SWAPCHAIN_EXTENSION_NAME;
     bool no_astc = vk_compat("MHGU_VK_NO_ASTC"), no_border = vk_compat("MHGU_VK_NO_CUSTOM_BORDER");
@@ -361,6 +361,10 @@ static void create_device(void) {
         g_vk.no_mirror_clamp = !has_ext(ep, ne, VK_KHR_SAMPLER_MIRROR_CLAMP_TO_EDGE_EXTENSION_NAME);
         if (!g_vk.no_mirror_clamp) ext[n_ext++] = VK_KHR_SAMPLER_MIRROR_CLAMP_TO_EDGE_EXTENSION_NAME;
     }
+    bool query_ext = !g_vk.api11 && !vk_compat("MHGU_VK_NO_RAY_QUERY") &&
+        has_ext(ep, ne, VK_KHR_RAY_QUERY_EXTENSION_NAME) &&
+        has_ext(ep, ne, VK_KHR_ACCELERATION_STRUCTURE_EXTENSION_NAME) &&
+        has_ext(ep, ne, VK_KHR_DEFERRED_HOST_OPERATIONS_EXTENSION_NAME);
     free(ep);
 
     // optional features: whatever the GPU has of what the backend can use
@@ -375,7 +379,15 @@ static void create_device(void) {
                                                      .pNext = f12_have.pNext};
     VkPhysicalDeviceFeatures2 have = {.sType = VK_STRUCTURE_TYPE_PHYSICAL_DEVICE_FEATURES_2,
                                       .pNext = g_vk.api11 ? (void *)&s16_have : (void *)&f11_have};
+    VkPhysicalDeviceRayQueryFeaturesKHR rq = {.sType = VK_STRUCTURE_TYPE_PHYSICAL_DEVICE_RAY_QUERY_FEATURES_KHR};
+    VkPhysicalDeviceAccelerationStructureFeaturesKHR accel = {
+        .sType = VK_STRUCTURE_TYPE_PHYSICAL_DEVICE_ACCELERATION_STRUCTURE_FEATURES_KHR, .pNext = &rq};
+    if (query_ext) {
+        rq.pNext = have.pNext;
+        have.pNext = &accel;
+    }
     vkGetPhysicalDeviceFeatures2(g_vk.phys, &have);
+    g_vk.ray_query = query_ext && rq.rayQuery && accel.accelerationStructure && f12_have.bufferDeviceAddress;
     // No shaderInt64 (Intel Gen11, issue #535): a shader with 64-bit integers isn't valid there, so the translator does
     // without them whatever the setting (MHGU_VK_NO_INT64=0 still wins). MHGU_VK_FAKE_NO_INT64=1: as on such a GPU.
     if (getenv("MHGU_VK_FAKE_NO_INT64") && atoi(getenv("MHGU_VK_FAKE_NO_INT64"))) have.features.shaderInt64 = VK_FALSE;
@@ -500,9 +512,31 @@ static void create_device(void) {
     float prio = 1.0f;
     VkDeviceQueueCreateInfo qi = {.sType = VK_STRUCTURE_TYPE_DEVICE_QUEUE_CREATE_INFO, .queueFamilyIndex = g_vk.qfam,
                                   .queueCount = 1, .pQueuePriorities = &prio};
+    uint32_t base_extensions = n_ext;
+    if (g_vk.ray_query) {
+        ext[n_ext++] = VK_KHR_DEFERRED_HOST_OPERATIONS_EXTENSION_NAME;
+        ext[n_ext++] = VK_KHR_ACCELERATION_STRUCTURE_EXTENSION_NAME;
+        ext[n_ext++] = VK_KHR_RAY_QUERY_EXTENSION_NAME;
+        f12.bufferDeviceAddress = VK_TRUE;
+        rq.pNext = f.pNext;
+        accel = (VkPhysicalDeviceAccelerationStructureFeaturesKHR){
+            .sType = VK_STRUCTURE_TYPE_PHYSICAL_DEVICE_ACCELERATION_STRUCTURE_FEATURES_KHR,
+            .pNext = &rq, .accelerationStructure = VK_TRUE};
+        f.pNext = &accel;
+    }
     VkDeviceCreateInfo di = {.sType = VK_STRUCTURE_TYPE_DEVICE_CREATE_INFO, .pNext = &f, .queueCreateInfoCount = 1,
                              .pQueueCreateInfos = &qi, .enabledExtensionCount = n_ext, .ppEnabledExtensionNames = ext};
-    VK_CHECK(vkCreateDevice(g_vk.phys, &di, NULL, &g_vk.dev));
+    VkResult created = vkCreateDevice(g_vk.phys, &di, NULL, &g_vk.dev);
+    if (created != VK_SUCCESS && g_vk.ray_query) {
+        LOG("[vk] optional ray query device rejected (%d), retrying without it\n", (int)created);
+        f.pNext = rq.pNext;
+        f12.bufferDeviceAddress = VK_FALSE;
+        di.enabledExtensionCount = base_extensions;
+        g_vk.ray_query = false;
+        created = vkCreateDevice(g_vk.phys, &di, NULL, &g_vk.dev);
+    }
+    VK_CHECK(created);
+    LOG("[vk] VK_KHR_ray_query: %s\n", g_vk.ray_query ? "available" : "unavailable");
 #ifdef VK_NO_PROTOTYPES
     vk_globals_resolve_device(g_vk.dev);
 #endif
@@ -539,6 +573,7 @@ static void create_device(void) {
 
     VmaAllocatorCreateInfo ai = {.physicalDevice = g_vk.phys, .device = g_vk.dev, .instance = g_vk.inst,
                                  .vulkanApiVersion = g_vk.api11 ? VK_API_VERSION_1_1 : VK_API_VERSION_1_2};
+    if (g_vk.ray_query) ai.flags |= VMA_ALLOCATOR_CREATE_BUFFER_DEVICE_ADDRESS_BIT;
     VK_CHECK(vmaCreateAllocator(&ai, &g_vk.vma));
     vk_steps_init(vk_compat("MHGU_GPU_STEPS"));
 

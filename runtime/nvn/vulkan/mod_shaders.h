@@ -14,3 +14,9 @@ void rm_shader_load(const char *id, const char *directory);
 bool rm_shader_enabled(void);
 const RmShader *rm_shader_find(int stage, uint64_t hash);
 char *rm_shader_wrap(const char *stock, const RmShader *edit);
+
+// A matched pair is owned by one mod for the life of the renderer.
+typedef struct {
+    const char *owner, *half, *mix, *normal;
+} RmSceneFilter;
+const RmSceneFilter *rm_scene_filter(void);

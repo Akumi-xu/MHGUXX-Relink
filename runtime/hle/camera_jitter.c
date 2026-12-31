@@ -1,6 +1,6 @@
 // The main 3D camera for the FSR upscaler (runtime/nvn/vulkan/fsr.c): its matrices, captured per frame for the
 // camera motion vectors, and the sub-pixel jitter (a Halton sequence) put into its projection, which FSR needs to
-// rebuild detail from several frames. Only with [Upscaler] FSR = On (or the test option below).
+// rebuild detail from several frames. A scene filter may also request capture without jitter.
 //
 // The game's camera (an sCamera / uCamera object: +0x30 far, +0x34 near, +0x38 aspect, +0x3c vertical field of view
 // in degrees, +0x40 eye, +0x50 up, +0x60 target) gets its matrices from two small functions:
@@ -234,6 +234,13 @@ void camjit_init(void) {
 #else
     if (!g_config.fsr && !g_test) return;
 #endif
+    camjit_watch_scene();
+}
+
+void camjit_watch_scene(void) {
+    // Never replace a port/plug-in detour, or reinstall the FSR hooks.
+    if (fnhook_get(FN_LOOKAT) || fnhook_get(FN_PROJECTION) ||
+        fnhook_get(FN_EVENT_LOOKAT) || fnhook_get(FN_EVENT_PROJECTION)) return;
     g_rw = g_render_size[0], g_rh = g_render_size[1];
     fnhook_set(FN_LOOKAT, hle_register("camjit:lookat", lookat));
     fnhook_set(FN_PROJECTION, hle_register("camjit:projection", projection));

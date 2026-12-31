@@ -1,0 +1,276 @@
+// Optional Runtime Mod filter with a shared normal prepass, between the 3D scene and the game's post chain.
+// Optional color snapshot for full-resolution lighting. Never sample the active output.
+#pragma once
+#include "../../camera_jitter.h"
+
+static VkPipeline fullscreen_pipeline(VkRenderPass rp, VkPipelineLayout layout, VkShaderModule frag, bool composite);
+
+typedef struct {
+    float projection[4]; // inverse x/y focal lengths, near and far
+    float values[20]; // scene_20 and scene_22 use the fourth components of up and sun
+    float up[4], sun[4];  // world directions in view coordinates (+y down, +z forward)
+} SceneConstants;
+_Static_assert(sizeof(SceneConstants) == 128, "match the portable Vulkan push constant budget");
+
+typedef struct {
+    VkImage image;
+    VmaAllocation mem;
+    VkImageView view;
+    VkFormat format;
+    uint32_t w, h;
+} SceneTarget;
+
+static struct {
+    bool failed;
+    VkDescriptorSetLayout ds;
+    VkPipelineLayout layout;
+    VkPipeline normal, half, mix[4];
+    VkRenderPass half_rp, mix_rp[4];
+    SceneTarget normals, irradiance, snapshot;
+    bool read_color;
+} sf;
+
+#include "scene_ray_query.h"
+
+static VkPipeline scene_filter_pipeline(VkRenderPass rp, const char *src, bool composite, bool rt) {
+    static const char version[] = "#version 450\n";
+    static const char query[] =
+        "#extension GL_EXT_ray_query : require\n"
+        "#define RELINK_RAY_QUERY 1\n"
+        "layout(set=0,binding=2) uniform accelerationStructureEXT sceneAS;\n";
+    static const char original[] = "layout(set=0,binding=2) uniform sampler2D sceneColor;\n";
+    // The normal pipeline itself and legacy two-pass mods never read binding 3.
+    static const char normal[] = "layout(set=0,binding=3) uniform sampler2D sceneNormals;\n";
+    static const char prefix[] =
+        "layout(set=0,binding=0) uniform sampler2D inputImage;\n"
+        "layout(set=0,binding=1) uniform sampler2D sceneDepth;\n"
+        "layout(push_constant) uniform Scene { vec4 projection; vec4 p; vec4 q; vec4 r; vec4 s; vec4 t; vec4 up; vec4 sun; } scene;\n"
+        "layout(location=0) out vec4 result;\n"
+        "#line 1 1\n";
+    static const char suffix[] = "\nvoid main() { result = relink_filter(ivec2(gl_FragCoord.xy)); }\n";
+    size_t n = sizeof version + sizeof query + sizeof original + sizeof normal + sizeof prefix + strlen(src) + sizeof suffix;
+    char *glsl = malloc(n);
+    if (!glsl) return VK_NULL_HANDLE;
+    snprintf(glsl, n, "%s%s%s%s%s%s", rt ? "#version 460\n" : version, rt ? query : composite && sf.read_color ? original : "",
+             sf.normal ? normal : "", prefix, src, suffix);
+    size_t words;
+    uint32_t *spv = vk_glsl_to_spirv(glsl, STAGE_FRAGMENT, composite ? "scene.mix" : src == rm_scene_filter()->normal ? "scene.normal" : "scene.half", &words);
+    free(glsl);
+    if (!spv) return VK_NULL_HANDLE;
+    VkBindingInfo b[5];
+    int count = vk_reflect(spv, words, b, 5);
+    if (count < 0 || count > 4) { free(spv); return VK_NULL_HANDLE; }
+    unsigned used = 0;
+    for (int i = 0; i < count; ++i) {
+        bool accel = rt && b[i].binding == 2 && b[i].type == VK_DESCRIPTOR_TYPE_ACCELERATION_STRUCTURE_KHR;
+        bool sampler = (b[i].binding <= (composite && sf.read_color ? 2u : 1u) ||
+                        (sf.normal && b[i].binding == 3)) && b[i].type == VK_DESCRIPTOR_TYPE_COMBINED_IMAGE_SAMPLER;
+        if (b[i].set || (!accel && !sampler) ||
+            (used & (1u << b[i].binding))) {
+            free(spv);
+            return VK_NULL_HANDLE;
+        }
+        used |= 1u << b[i].binding;
+    }
+    if (rt && !(used & 4u)) { free(spv); return VK_NULL_HANDLE; }
+    VkShaderModule fs = vk_module(spv, words);
+    free(spv);
+    if (!fs) return VK_NULL_HANDLE;
+    VkPipeline pipe = fullscreen_pipeline(rp, rt ? srq.layout : sf.layout, fs, composite);
+    vkDestroyShaderModule(g_vk.dev, fs, NULL);
+    return pipe;
+}
+
+static const VkFormat half_format = VK_FORMAT_R16G16B16A16_SFLOAT;
+
+static bool scene_filter_init(const RmSceneFilter *rule) {
+    VkFormatProperties props;
+    vkGetPhysicalDeviceFormatProperties(g_vk.phys, half_format, &props);
+    VkFormatFeatureFlags features = VK_FORMAT_FEATURE_COLOR_ATTACHMENT_BIT | VK_FORMAT_FEATURE_SAMPLED_IMAGE_BIT;
+    if ((props.optimalTilingFeatures & features) != features) return false;
+    sf.read_color = strstr(rule->mix, "sceneColor") != NULL;
+    VkDescriptorSetLayoutBinding bindings[] = {
+        {0, VK_DESCRIPTOR_TYPE_COMBINED_IMAGE_SAMPLER, 1, VK_SHADER_STAGE_FRAGMENT_BIT, NULL},
+        {1, VK_DESCRIPTOR_TYPE_COMBINED_IMAGE_SAMPLER, 1, VK_SHADER_STAGE_FRAGMENT_BIT, NULL},
+        {2, VK_DESCRIPTOR_TYPE_COMBINED_IMAGE_SAMPLER, 1, VK_SHADER_STAGE_FRAGMENT_BIT, NULL},
+        {3, VK_DESCRIPTOR_TYPE_COMBINED_IMAGE_SAMPLER, 1, VK_SHADER_STAGE_FRAGMENT_BIT, NULL}};
+    VkDescriptorSetLayoutCreateInfo di = {.sType = VK_STRUCTURE_TYPE_DESCRIPTOR_SET_LAYOUT_CREATE_INFO,
+        .bindingCount = rule->normal ? 4 : (sf.read_color ? 3 : 2), .pBindings = bindings};
+    if (vkCreateDescriptorSetLayout(g_vk.dev, &di, NULL, &sf.ds) != VK_SUCCESS) return false;
+    VkPushConstantRange pc = {VK_SHADER_STAGE_FRAGMENT_BIT, 0, sizeof(SceneConstants)};
+    VkPipelineLayoutCreateInfo li = {.sType = VK_STRUCTURE_TYPE_PIPELINE_LAYOUT_CREATE_INFO, .setLayoutCount = 1,
+        .pSetLayouts = &sf.ds, .pushConstantRangeCount = 1, .pPushConstantRanges = &pc};
+    if (vkCreatePipelineLayout(g_vk.dev, &li, NULL, &sf.layout) != VK_SUCCESS) return false;
+    sf.half_rp = vk_render_pass(&half_format, 1, VK_FORMAT_UNDEFINED, 1);
+    if (rule->normal) {
+        sf.normal = scene_filter_pipeline(sf.half_rp, rule->normal, false, false);
+        if (!sf.normal) return false;
+    }
+    sf.half = scene_filter_pipeline(sf.half_rp, rule->half, false, false);
+    return sf.half != VK_NULL_HANDLE;
+}
+
+static bool scene_filter_target_size(SceneTarget *target, VkFormat format, uint32_t w, uint32_t h, bool copy) {
+    if (target->view && target->w == w && target->h == h && target->format == format) return true;
+    VkImageCreateInfo ci = {.sType = VK_STRUCTURE_TYPE_IMAGE_CREATE_INFO, .imageType = VK_IMAGE_TYPE_2D,
+        .format = format, .extent = {w,h,1}, .mipLevels = 1, .arrayLayers = 1,
+        .samples = VK_SAMPLE_COUNT_1_BIT, .tiling = VK_IMAGE_TILING_OPTIMAL,
+        .usage = VK_IMAGE_USAGE_SAMPLED_BIT | (copy ? VK_IMAGE_USAGE_TRANSFER_DST_BIT : VK_IMAGE_USAGE_COLOR_ATTACHMENT_BIT)};
+    VmaAllocationCreateInfo ai = {.usage = VMA_MEMORY_USAGE_AUTO_PREFER_DEVICE};
+    VkImage img;
+    VmaAllocation mem;
+    if (vmaCreateImage(g_vk.vma, &ci, &ai, &img, &mem, NULL) != VK_SUCCESS) return false;
+    VkImageViewCreateInfo vi = {.sType = VK_STRUCTURE_TYPE_IMAGE_VIEW_CREATE_INFO, .image = img,
+        .viewType = VK_IMAGE_VIEW_TYPE_2D, .format = ci.format, .subresourceRange = {VK_IMAGE_ASPECT_COLOR_BIT, 0, 1, 0, 1}};
+    VkImageView view;
+    if (vkCreateImageView(g_vk.dev, &vi, NULL, &view) != VK_SUCCESS) {
+        vmaDestroyImage(g_vk.vma, img, mem);
+        return false;
+    }
+    if (target->view) vk_defer_view(target->view);
+    if (target->image) vk_defer_image(target->image, target->mem);
+    *target = (SceneTarget){img, mem, view, format, w, h};
+    vk_image_init_layout(vk_cmd(), img, VK_IMAGE_ASPECT_COLOR_BIT);
+    return true;
+}
+
+static void scene_filter_pass(VkRenderPass rp, VkPipeline pipe, VkImageView in, VkImageView depth, VkImageView out,
+                              uint32_t w, uint32_t h, const SceneConstants *args) {
+    VkCommandBuffer cb = vk_cmd();
+    bool rt = pipe == srq.half;
+    VkPipelineLayout layout = rt ? srq.layout : sf.layout;
+    VkDescriptorSet set = vk_alloc_set(rt ? srq.ds : sf.ds);
+    VkDescriptorImageInfo images[] = {{vk_default_sampler(false), in, VK_IMAGE_LAYOUT_GENERAL},
+                                      {vk_default_sampler(false), depth, VK_IMAGE_LAYOUT_GENERAL}};
+    VkWriteDescriptorSet wr[4];
+    unsigned count = 2;
+    for (unsigned i = 0; i < 2; i++)
+        wr[i] = (VkWriteDescriptorSet){.sType = VK_STRUCTURE_TYPE_WRITE_DESCRIPTOR_SET, .dstSet = set, .dstBinding = i,
+            .descriptorCount = 1, .descriptorType = VK_DESCRIPTOR_TYPE_COMBINED_IMAGE_SAMPLER, .pImageInfo = images+i};
+    VkWriteDescriptorSetAccelerationStructureKHR as = {
+        .sType = VK_STRUCTURE_TYPE_WRITE_DESCRIPTOR_SET_ACCELERATION_STRUCTURE_KHR,
+        .accelerationStructureCount = 1, .pAccelerationStructures = &srq.top.handle};
+    if (rt) wr[count++] = (VkWriteDescriptorSet){.sType = VK_STRUCTURE_TYPE_WRITE_DESCRIPTOR_SET, .pNext = &as,
+        .dstSet = set, .dstBinding = 2, .descriptorCount = 1, .descriptorType = VK_DESCRIPTOR_TYPE_ACCELERATION_STRUCTURE_KHR};
+    bool original = sf.read_color && in == sf.irradiance.view;
+    VkDescriptorImageInfo snapshot = {images[0].sampler, sf.snapshot.view, VK_IMAGE_LAYOUT_GENERAL};
+    if (original) wr[count++] = (VkWriteDescriptorSet){.sType = VK_STRUCTURE_TYPE_WRITE_DESCRIPTOR_SET,
+        .dstSet = set, .dstBinding = 2, .descriptorCount = 1, .descriptorType = VK_DESCRIPTOR_TYPE_COMBINED_IMAGE_SAMPLER,
+        .pImageInfo = &snapshot};
+    VkDescriptorImageInfo normal = {images[0].sampler, sf.normals.view, VK_IMAGE_LAYOUT_GENERAL};
+    if (sf.normal && pipe != sf.normal) wr[count++] = (VkWriteDescriptorSet){.sType = VK_STRUCTURE_TYPE_WRITE_DESCRIPTOR_SET,
+        .dstSet = set, .dstBinding = 3, .descriptorCount = 1, .descriptorType = VK_DESCRIPTOR_TYPE_COMBINED_IMAGE_SAMPLER,
+        .pImageInfo = &normal};
+    vkUpdateDescriptorSets(g_vk.dev, count, wr, 0, NULL);
+    VkRect2D scissor = {{0,0}, {w,h}};
+    VkViewport vp = {0,0,(float)w,(float)h,0,1};
+    VkRenderPassBeginInfo bi = {.sType = VK_STRUCTURE_TYPE_RENDER_PASS_BEGIN_INFO, .renderPass = rp,
+        .framebuffer = vk_framebuffer(rp, &out, 1, w, h), .renderArea = scissor};
+    vkCmdBeginRenderPass(cb, &bi, VK_SUBPASS_CONTENTS_INLINE);
+    vkCmdBindPipeline(cb, VK_PIPELINE_BIND_POINT_GRAPHICS, pipe);
+    vkCmdSetViewport(cb, 0, 1, &vp);
+    vkCmdSetScissor(cb, 0, 1, &scissor);
+    vkCmdBindDescriptorSets(cb, VK_PIPELINE_BIND_POINT_GRAPHICS, layout, 0, 1, &set, 0, NULL);
+    vkCmdPushConstants(cb, layout, VK_SHADER_STAGE_FRAGMENT_BIT, 0, sizeof *args, args);
+    vkCmdDraw(cb, 3, 1, 0, 0);
+    vkCmdEndRenderPass(cb);
+}
+
+static bool scene_filter_draw(VkFormat fmt, VkImage image, VkImageView color, VkImageView depth, uint32_t w, uint32_t h) {
+    static uint64_t last = UINT64_MAX;
+    const RmSceneFilter *rule = rm_scene_filter();
+    uint64_t frame = g_present_count;
+    SceneConstants args;
+    float settings[RM_SCENE_PARAMS];
+    CamRecord cam;
+    if (!rule || sf.failed || last == frame || vk_exiting() || !rm_render_scene_options(settings) ||
+        !camjit_latest(&cam) || frame > cam.present + 1 || !(cam.near > 0 && cam.far > cam.near) ||
+        !(cam.proj[0] > 0 && cam.proj[5] > 0)) return false;
+    memcpy(args.values, settings, sizeof args.values);
+    args.projection[0] = 1.f / cam.proj[0];
+    args.projection[1] = 1.f / cam.proj[5];
+    args.projection[2] = cam.near;
+    args.projection[3] = cam.far;
+    // Transform the same world-space light as the camera turns. The game uses Y up.
+    float angle = fmodf(settings[21], 360.f) * (3.14159265f / 180.f);
+    float x = 0.80f*cosf(angle) + 0.49f*sinf(angle);
+    float z = 0.80f*sinf(angle) - 0.49f*cosf(angle);
+    for (unsigned i = 0; i < 3; ++i) {
+        float sign = i == 0 ? 1.f : -1.f;
+        args.up[i] = sign * cam.view[4+i];
+        args.sun[i] = sign * (x*cam.view[i] + 0.75f*cam.view[4+i] + z*cam.view[8+i]);
+    }
+    args.up[3] = settings[20];
+    // Two independent comparison checkboxes share the existing selector.
+    // The second comparison takes priority when both are checked.
+    args.sun[3] = settings[25] > 0.5f ? 2.0f : settings[22];
+    // Preflight all pipelines and targets before touching scene colour.
+    if (!sf.half && !scene_filter_init(rule)) goto failed;
+    VkRenderPass rp = vk_render_pass(&fmt, 1, VK_FORMAT_UNDEFINED, 1);
+    unsigned i = 0;
+    while (i < 4 && sf.mix_rp[i] && sf.mix_rp[i] != rp) i++;
+    if (i == 4) goto failed;
+    if (!sf.mix_rp[i]) {
+        sf.mix_rp[i] = rp;
+        sf.mix[i] = scene_filter_pipeline(rp, rule->mix, true, false);
+        if (!sf.mix[i]) goto failed;
+    }
+    if (sf.read_color && !image) return false;
+    if (!scene_filter_target_size(&sf.irradiance, half_format, (w+1)/2, (h+1)/2, false)) goto failed;
+    if (sf.normal && !scene_filter_target_size(&sf.normals, half_format, (w+1)/2, (h+1)/2, false)) goto failed;
+    if (sf.read_color && !scene_filter_target_size(&sf.snapshot, fmt, w, h, true)) goto failed;
+    // The ordinary pipeline stays usable after any optional RT initialization failure.
+    bool requested = args.values[7] > 0.5f && strstr(rule->half, "RELINK_RAY_QUERY");
+    bool rt = requested;
+    if (rt && !srq.tried) {
+        srq.tried = true;
+        if (g_vk.ray_query && scene_query_init())
+            srq.half = scene_filter_pipeline(sf.half_rp, rule->half, false, true);
+        if (!srq.half) {
+            scene_query_discard();
+            LOG("[shader-mod] ray query unavailable, using screen-space lighting\n");
+        }
+    }
+    rt = rt && srq.half;
+    if (requested && !rt) args.values[7] = 0;
+    if (rt) scene_query_build(depth, args.projection);
+    if (srq.active != rt) {
+        srq.active = rt;
+        LOG("[shader-mod] scene ray query %s\n", rt ? "active (depth mesh BLAS + TLAS)" : "off");
+    }
+    // Keep the original texels for full-res material detail, including on the split comparison.
+    SceneTarget *half = &sf.irradiance;
+    // Reuse phase-local slots to stay within the portable 128-byte push limit.
+    if (sf.normal) {
+        SceneConstants pre = args;
+        pre.values[19] = settings[23];
+        scene_filter_pass(sf.half_rp, sf.normal, color, depth, sf.normals.view, half->w, half->h, &pre);
+        vk_full_barrier(vk_cmd());
+    }
+    scene_filter_pass(sf.half_rp, rt ? srq.half : sf.half, color, depth, half->view, half->w, half->h, &args);
+    if (sf.read_color) {
+        VkCommandBuffer cb = vk_cmd();
+        VkImageCopy region = {.srcSubresource = {VK_IMAGE_ASPECT_COLOR_BIT, 0, 0, 1},
+            .dstSubresource = {VK_IMAGE_ASPECT_COLOR_BIT, 0, 0, 1}, .extent = {w, h, 1}};
+        vk_full_barrier(cb);
+        vkCmdCopyImage(cb, image, VK_IMAGE_LAYOUT_GENERAL, sf.snapshot.image, VK_IMAGE_LAYOUT_GENERAL, 1, &region);
+        vk_full_barrier(cb);
+    }
+    if (sf.normal) args.values[8] = settings[24];
+    scene_filter_pass(rp, sf.mix[i], half->view, depth, color, w, h, &args);
+    if (last == UINT64_MAX)
+        LOG("[shader-mod] %s scene filter applied %ux%u -> %ux%u -> RGB, camera %g..%g, FOV %g, format %d, snapshot %d, normals %d\n",
+            rule->owner, w, h, half->w, half->h, cam.near, cam.far, cam.fovy, fmt, sf.read_color, sf.normal != VK_NULL_HANDLE);
+    static int log_camera = -1;
+    if (log_camera < 0) log_camera = !!getenv("MHGU_SCENE_CAMERA_LOG");
+    if (log_camera && (last == UINT64_MAX || frame % 120 == 0))
+        LOG("[shader-mod] up %.2f %.2f %.2f sun %.2f %.2f %.2f right %.2f %.2f %.2f\n",
+            args.up[0], args.up[1], args.up[2], args.sun[0], args.sun[1], args.sun[2],
+            cam.view[0],cam.view[4],cam.view[8]);
+    last = frame;
+    return true;
+failed:
+    sf.failed = true;
+    LOG("[shader-mod] %s scene filter unavailable, keeping original colour\n", rule->owner);
+    return false;
+}

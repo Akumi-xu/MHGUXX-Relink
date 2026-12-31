@@ -49,6 +49,7 @@ typedef struct {
     // importing one stops the game from starting)
     PFN_vkGetSemaphoreCounterValue get_semaphore_counter;
     PFN_vkWaitSemaphores wait_semaphores;
+    bool ray_query;           // optional scene filter path on Vulkan 1.2+
     bool api11;                // a device below Vulkan 1.2 (or MHGU_VK11=1): no 1.2 structures, SPIR-V 1.3, no FSR
     bool fences;               // no timeline semaphores (always with api11): exec.c numbers submissions with fences
     bool no_poll;              // (with fences) never ask the driver whether work is done: a thread waits (exec.c)

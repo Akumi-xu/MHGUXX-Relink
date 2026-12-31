@@ -304,6 +304,7 @@ static int l_setting(lua_State *L, int kind) {
     lua_pushinteger(L, slot + 1);
     return 1;
 }
+static int l_reset_settings(lua_State *L) { rm_host_reset_settings(lua_mod(L)); return 0; }
 static int l_setting_bool(lua_State *L) { return l_setting(L, RM_SET_BOOL); }
 static int l_setting_int(lua_State *L) { return l_setting(L, RM_SET_INT); }
 static int l_setting_choice(lua_State *L) { return l_setting(L, RM_SET_CHOICE); }
@@ -3070,6 +3071,7 @@ static void open_libs(lua_State *L, const char *mod_dir) {
         {"config_get_choice", l_config_get_choice},
         {"config_get_text", l_config_get_text},
         {"config_get_float", l_config_get_float},
+        {"reset_settings", l_reset_settings},
         {"setting_bool", l_setting_bool},
         {"setting_int", l_setting_int},
         {"setting_choice", l_setting_choice},
