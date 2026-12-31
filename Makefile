@@ -638,6 +638,7 @@ ci:
 	$(MAKE) test-settings-locale
 	$(MAKE) test-settings
 	$(MAKE) test-midjoin
+	$(MAKE) test-latejoin-xth
 	$(MAKE) test-roomkind
 
 .PHONY: test-layering
@@ -1275,6 +1276,13 @@ test-midjoin:
 	@mkdir -p $(O)/settings-test
 	$(CC) -std=c11 -O2 -Wall -Wextra -Iruntime tests/test_midjoin.c -o $(O)/settings-test/test-midjoin$(if $(filter windows,$(PLATFORM)),.exe)
 	$(O)/settings-test/test-midjoin$(if $(filter windows,$(PLATFORM)),.exe)
+
+# XTH fallback's pure host/guest state lifecycle (runtime/hle/latejoin_xth.h).
+.PHONY: test-latejoin-xth
+test-latejoin-xth:
+	@mkdir -p $(O)/settings-test
+	$(CC) -std=c11 -O2 -Wall -Wextra -Iruntime tests/test_latejoin_xth.c -o $(O)/settings-test/test-latejoin-xth$(if $(filter windows,$(PLATFORM)),.exe)
+	$(O)/settings-test/test-latejoin-xth$(if $(filter windows,$(PLATFORM)),.exe)
 
 # On-screen touch controls' pure logic (runtime/touch.c): no SDL or game files required.
 .PHONY: test-touch

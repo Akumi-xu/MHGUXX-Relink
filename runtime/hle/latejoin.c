@@ -29,6 +29,7 @@
 #include "../config.h"
 #include "../hle.h"
 #include "../mods.h"
+#include "latejoin_xth.h"
 #include "../net/net.h"
 #include "../settings_locale.h"
 
@@ -235,11 +236,7 @@ static uint64_t g_departed;        // when our quest began
 static volatile int g_any_open;     // another hunter has an open Late Join quest (read from the UI thread)
 // XTH live-join fallback: state (faints, objectives, boxes, stage) goes through the same F_AUX messages even when
 // LateJoin is off/closed, so the sidecar admission can carry the native quest state.
-static uint32_t g_xth_hosts;       // host: slots admitted through the XTH sidecar (a bit each)
-static uint32_t g_xth_host_quest;  // host: quest id for those slots
-static uint32_t g_xth_host_started;  // host: hunters at the original quest start
-static int g_xth_guest = -1;       // guest: owner slot, -1 none
-static uint32_t g_xth_guest_started;
+static LatejoinXth g_xth = {.guest = -1};
 static int g_drawn = -1, g_ribbons;  // while the board is drawn: the next row with a ribbon; which of them are open (a bit each)
 
 static bool sane(uint32_t a) { return a >= 0x10000 && !(a & 3); }
@@ -273,34 +270,22 @@ static uint32_t call5(Cpu *c, uint32_t fn, uint32_t a0, uint32_t a1, uint32_t a2
 
 // ---- who can do this
 static bool active(void) { return config_live_late_join() && ldn_net_up(); }
-static uint32_t late_quest(void) { return g_own_quest ? g_own_quest : g_xth_host_quest; }
-static uint32_t late_hunters(void) { return g_started_with ? g_started_with : g_xth_host_started; }
+static uint32_t late_quest(void) { return g_own_quest ? g_own_quest : g_xth.host_quest; }
+static uint32_t late_hunters(void) { return g_started_with ? g_started_with : g_xth.host_started; }
 
 void latejoin_xth_host_join(uint32_t slot, uint32_t quest, uint32_t started_with) {
-    if (slot > 3 || !quest) return;
-    if (!g_xth_hosts) {
-        g_xth_host_quest = quest;
-        g_xth_host_started = started_with <= 4 ? started_with : 0;
-    }
-    g_xth_hosts |= 1u << slot;
-    LOG("[latejoin] XTH fallback host: slot %u, quest %u, started with %u\n", slot, quest, g_xth_host_started);
+    latejoin_xth_state_host_join(&g_xth, slot, quest, started_with);
+    if (slot <= 3 && quest)
+        LOG("[latejoin] XTH fallback host: slot %u, quest %u, started with %u\n", slot, quest, g_xth.host_started);
 }
-void latejoin_xth_host_leave(uint32_t slot) {
-    if (slot > 3) return;
-    g_xth_hosts &= ~(1u << slot);
-    if (!g_xth_hosts) {
-        g_xth_host_quest = 0;
-        g_xth_host_started = 0;
-    }
-}
+void latejoin_xth_host_leave(uint32_t slot) { latejoin_xth_state_host_leave(&g_xth, slot); }
 void latejoin_xth_guest_join(uint32_t host_slot, uint32_t quest, uint32_t started_with) {
     if (host_slot > 3 || !quest) return;
-    g_xth_guest = (int)host_slot;
-    g_xth_guest_started = started_with <= 4 ? started_with : 0;
+    latejoin_xth_state_guest_join(&g_xth, host_slot, started_with);
     g_came_to = (int)host_slot;
     g_came_quest = 0;  // adopt the host's QuestInfo id
     g_came_at = plat_now_ns();
-    g_came_with = (uint32_t)g_xth_guest_started;
+    g_came_with = g_xth.guest_started;
     g_started_with = 0;
     g_had_late = true;
     g_info_at[host_slot] = 0;
@@ -313,7 +298,7 @@ void latejoin_xth_guest_join(uint32_t host_slot, uint32_t quest, uint32_t starte
     LOG("[latejoin] XTH fallback guest: slot %u, quest %u\n", host_slot, quest);
 }
 void latejoin_xth_guest_leave(void) {
-    if (g_xth_guest < 0) return;
+    if (g_xth.guest < 0) return;
     g_came_to = -1;
     g_came_quest = 0;
     g_came_at = 0;
@@ -324,14 +309,11 @@ void latejoin_xth_guest_leave(void) {
     g_stage_from = 0;
     g_stage_done = false;
     g_behind = 0;
-    g_xth_guest = -1;
-    g_xth_guest_started = 0;
+    latejoin_xth_state_guest_leave(&g_xth);
 }
 void latejoin_xth_reset(void) {
-    g_xth_hosts = 0;
-    g_xth_host_quest = 0;
-    g_xth_host_started = 0;
-    latejoin_xth_guest_leave();
+    if (g_xth.guest >= 0) latejoin_xth_guest_leave();
+    latejoin_xth_state_reset(&g_xth);
 }
 static bool can(uint32_t i, Hello *out) {
     if (i > 3 || !active()) return false;
@@ -536,7 +518,7 @@ static void say_quest(uint64_t now) {  // the host of the quest we are in
     static uint64_t last, until;
     static QuestInfo was;
     static BoxInfo was_b;
-    bool xth = g_xth_hosts != 0;
+    bool xth = g_xth.hosts != 0;
     uint32_t me = own(), r = record(me), q = global(G_SQUEST), p = global(G_SPLAYER);
     uint32_t quest = late_quest();
     if (me > 3 || !r || !quest || !in_quest() || LD8(q + SQ_STATE) != 2 || (!g_start_at && !g_late && !xth)) { until = 0; return; }
@@ -621,7 +603,7 @@ static void hear_quest(Cpu *c, uint64_t now) {
     if (!last_info(g_came_to, &m, now, &age)) return;
     if (!g_came_quest) g_came_quest = m.quest;  // (not told yet when we were let in)
     if (m.quest != g_came_quest) return;
-    if (g_xth_guest >= 0 && m.hunters && m.hunters <= 4) g_started_with = m.hunters, g_had_late = true;
+    if (g_xth.guest >= 0 && m.hunters && m.hunters <= 4) g_started_with = m.hunters, g_had_late = true;
     hear_box(c, q);
     hear_stage(now);
     bool more = m.faints[0] > LD8(q + SQ_FAINTS), used = m.free_faint == 1 && !LD8(q + SQ_FREE_FAINT), other[3];
@@ -679,11 +661,7 @@ static void left(uint32_t i) {  // that player is out of the quest: out of every
     }
     g_own_places &= ~(0x00010100u << i);
     g_late &= ~(1u << i);
-    g_xth_hosts &= ~(1u << i);
-    if (!g_xth_hosts) {
-        g_xth_host_quest = 0;
-        g_xth_host_started = 0;
-    }
+    latejoin_xth_state_host_leave(&g_xth, i);
 }
 
 // Signed up for a quest that has departed and is open (not at the gate yet): its start was sent again for somebody else.
@@ -1215,9 +1193,9 @@ void latejoin_tick(Cpu *c) {
             memset(g_spawn_at, 0, sizeof g_spawn_at), memset(g_again, 0, sizeof g_again);
         }
         was = false;
-        if (g_xth_hosts) say_quest(plat_now_ns());
-        if (g_xth_guest >= 0) {
-            g_came_to = g_xth_guest;
+        if (g_xth.hosts) say_quest(plat_now_ns());
+        if (g_xth.guest >= 0) {
+            g_came_to = g_xth.guest;
             if (!g_came_at) g_came_at = plat_now_ns();
             g_had_late = true;
             hear_quest(c, plat_now_ns());
