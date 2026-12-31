@@ -56,6 +56,35 @@ int rmod_init(void) {
     row.level = 4;
     REQUIRE(!catalog(RM_INSTANCE_UPDATE) && !catalog(RM_INSTANCE_GET) && row.level == 4);
     REQUIRE(!catalog(RM_INSTANCE_COUNT) && row.count == 2 && !catalog(RM_INSTANCE_DELETE));
+    // U28a over the WASM catalog: catalog-only kinds allocate/query/meta/instance with full u32 IDs; >0xffff is
+    // rejected for guest-bound kinds; the 0xffffffff alloc boundary does not wrap.
+    __builtin_strcpy(row.kind, "custom");
+    row.first = 0x10000u; row.last = 0x10001u; row.json[0] = 'w'; row.json[1] = '3'; row.json[2] = 0;
+    REQUIRE(!catalog(RM_CONTENT_ALLOC) && row.id == 0x10000u);
+    REQUIRE(!catalog(RM_CONTENT_META));
+    REQUIRE(!catalog(RM_CONTENT_GET) && row.id == 0x10000u && row.json[0] == 'w' && row.json[1] == '3' && row.json[2] == 0);
+    REQUIRE(!catalog(RM_CONTENT_ALLOC) && row.id == 0x10001u);
+    row.content_id = 0x10001u; row.level = 2; row.json[0] = 0;
+    REQUIRE(!catalog(RM_INSTANCE_CREATE));
+    uint32_t uid = row.id;
+    row.level = 0;
+    REQUIRE(!catalog(RM_INSTANCE_GET) && row.id == uid && row.content_id == 0x10001u && row.level == 2u);
+    REQUIRE(!catalog(RM_INSTANCE_DELETE));
+    __builtin_strcpy(row.kind, "custom");
+    row.op = RM_CONTENT_ALLOC; row.first = 0xffffffffu; row.last = 0xffffffffu;
+    REQUIRE(!catalog(RM_CONTENT_ALLOC) && row.id == 0xffffffffu);
+    REQUIRE(catalog(RM_CONTENT_ALLOC) == -1);  // last == hi already claimed: exhausted, no u32 wrap
+    row.op = RM_CONTENT_CLAIM;
+    __builtin_strcpy(row.kind, "weapon_piece"); row.id = 0x10000u;
+    REQUIRE(catalog(RM_CONTENT_CLAIM) == -1);
+    __builtin_strcpy(row.kind, "style_id"); row.id = 0x10000u;
+    REQUIRE(catalog(RM_CONTENT_CLAIM) == -1);
+    __builtin_strcpy(row.kind, "icon_slot"); row.id = 256u;
+    REQUIRE(catalog(RM_CONTENT_CLAIM) == -1);
+    __builtin_strcpy(row.kind, "model_id"); row.id = 0x10000u;
+    REQUIRE(catalog(RM_CONTENT_CLAIM) == -1);
+    __builtin_strcpy(row.kind, "weapon_type"); row.id = 0x10000u;
+    REQUIRE(catalog(RM_CONTENT_CLAIM) == -1);
     char key[65];
     REQUIRE(rm_shared_list_count() > 0 && rm_shared_list_at(0, key, sizeof key) > 0);
     REQUIRE(rm_shared_delete(RM_STR("monster_test")) == 1);

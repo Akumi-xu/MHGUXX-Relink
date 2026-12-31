@@ -6,7 +6,8 @@
 
 > **2026-12-31 更新**：V18 已按 issue #85 协商结果定稿（方案 B，先落 B1.1）：`RM_NATIVE_API_VERSION=18`、
 > `sizeof(RmHostApi)=1016`（v17 前缀 992 B + 追加 `capability_query`/`lifecycle_register`/`environment_get` 三指针），
-> 并新增能力查询、生命周期阶段/就绪、环境查询与 manifest 能力协商。**v17 992 B 与 v13 944 B 视图/偏移保持冻结**。
+> 并新增能力查询、生命周期阶段/就绪、环境查询与 manifest 能力协商；**U28a（catalog-only 32-bit 内容 ID，2026-12-31）**
+> 独立交付且**不改 ABI/表布局/导出数**（`0x0006 content32.catalog` 改为 1/1）。**v17 992 B 与 v13 944 B 视图/偏移保持冻结**。
 > 精确布局、能力 ID、协商矩阵与失败用例见本文「**V18 表（2026-12-31，B1.1）**」节与
 > [`RUNTIME-MODS-ABI-V18-RFC.md`](RUNTIME-MODS-ABI-V18-RFC.md)；验收边界见
 > [`evidence/2026-12-31-abi-v18-b1.md`](evidence/2026-12-31-abi-v18-b1.md)。
@@ -132,7 +133,7 @@ typedef struct RmCapabilityQueryV1 {
 | `0x0003` | `RM_CAP_CONTENT32_V1` | `0 / 0 / 0` | U28b 占位（>0xffff 内容 ID；未实现） |
 | `0x0004` | `RM_CAP_ICON16_V1` | `0 / 0 / 0` | U29 占位（u16 图标槽/WPN9 v2；未实现） |
 | `0x0005` | `RM_CAP_RENDER_EFFECTS_V1` | 动态：宿主导出 `rm_native_effects_v1` 时 `1 / 1 / 0x1`（experimental）；否则 `0 / 0 / 0` | 区分普通版与启用 Effekseer 的 build；**不表示资源库此刻可用** |
-| `0x0006` | `RM_CAP_CONTENT32_CATALOG_V1` | `0 / 0 / 0`（B1.1 **不宣告**；预留/提案） | U28a（catalog-only 32-bit ID）的能力信号预留；与 `0x0003 content32`（U28b 格式 v2）区分；详见 [IDENTITY](RUNTIME-MODS-ABI-V18-IDENTITY.md) |
+| `0x0006` | `RM_CAP_CONTENT32_CATALOG_V1` | `1 / 1 / 0`（U28a 起宣告） | U28a：8 个 catalog-only kind（item/equipment/trait/monster/quest/map/recipe/custom）的 host 侧 u32 内容 ID；guest 绑定类仍 u16/u8 并拒绝 >0xffff；与 `0x0003 content32`（U28b 格式 v2，0/0）区分；详见 [U28a 证据](evidence/2026-12-31-u28a-content32.md) |
 | 其它/未知/0 | — | `0 / 0 / 0`（返回 0 已应答） | 未知能力按不可用处理；不报错、不拒绝宿主 |
 
 - 能力回答“接口是否存在/版本/是否实验性”，不回答“资源/子系统此刻是否可用”（资源状态由就绪查询/子系统报告；
@@ -231,8 +232,9 @@ optional 时运行时允许（按 required 判定），`rmod_check` 仅 warning�
 降级。旧模组/旧宿主忽略未知键；需硬依赖 v18 能力的模组仍应声明 `native_abi_min = 18`（旧宿主不识别能力键，会按
 旧协商加载）。
 `rmod_check.py`：结构性问题（空/非法 token/非法版本/重复/超 16）报 **error**；未知能力 ID、保留/预留占位
-`0x0003`/`0x0004`/`0x0006`、`@min_version` 高于本宿主能力版本、同 ID 同现 required/optional 报 **warning only**
-（不报 error）；warning 文本如 `needs reserved capability 0x0006 (content32.catalog) @1, this host provides v0 (...)`。
+`0x0003`/`0x0004`、`@min_version` 高于本宿主能力版本、同 ID 同现 required/optional 报 **warning only**
+（不报 error）；warning 文本如 `needs reserved capability 0x0003 (content32) @1, this host provides v0 (...)` 或
+`needs capability 0x0006 (content32.catalog) @2, this host provides v1 (...)`（`0x0006` 自 U28a 起为 v1，`@1`/无版本不告警）。
 
 ### 协商矩阵与失败用例
 

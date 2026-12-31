@@ -1435,6 +1435,144 @@ static const char *LUA_REG_EXTRAS_READER =
     "end)\n"
     "if not ok then rm.notify('regextra', 'error=' .. tostring(err)) end\n";
 
+// U28a: 8 catalog-only kinds use host-side u32 IDs (0x100..0xffffffff; custom 1..0xffffffff). Every claim keeps the
+// full value through content_meta / content_meta_get / content_list / instance_*; guest-bound kinds keep their
+// u16/u8 ranges and still reject >0xffff (or >255 for icon_slot) with a range error. mhgu.lua explicit metadata
+// content_id is aligned to 0x100..0xffffffff while its auto range stays the legacy 0x7000..0xffff.
+static const char *LUA_U28A_CATALOG =
+    "local mhgu = assert(load(rm.asset_read('lib/mhgu.lua')))()\n"
+    "local function m(kind, id) return '{\"id\":\"u28a:' .. kind .. '\",\"n\":' .. string.format('%d', id) .. '}' end\n"
+    "local raw = {\n"
+    "  { 'item', 0x12345678 }, { 'item', 0xfffffffe },\n"
+    "  { 'equipment', 0x10001 },\n"
+    "  { 'trait', 0x80000000 },\n"
+    "  { 'monster', 0xdeadbeef },\n"
+    "  { 'quest', 0x7fffffff },\n"
+    "  { 'map', 0x10001 },\n"
+    "  { 'recipe', 0xfffffffd },\n"
+    "  { 'custom', 0xffff0000 }, { 'custom', 0xfffffffe }, { 'custom', 0x12345678 },\n"
+    "}\n"
+    "for _, v in ipairs(raw) do\n"
+    "  assert(rm.content_claim(v[1], v[2]), 'claim ' .. v[1] .. ' ' .. string.format('0x%x', v[2]))\n"
+    "  assert(rm.content_meta(v[1], v[2], m(v[1], v[2])), 'meta ' .. v[1])\n"
+    "end\n"
+    "-- Auto allocation uses the full catalog u32 range and returns the exact ID.\n"
+    "assert(rm.content_alloc('trait', 0x10000000, 0x10000002) == 0x10000000)\n"
+    "assert(rm.content_alloc('trait', 0x10000000, 0x10000002) == 0x10000001)\n"
+    "assert(rm.content_alloc('trait', 0x10000000, 0x10000002) == 0x10000002)\n"
+    "local ex1, exerr = rm.content_alloc('trait', 0x10000000, 0x10000002)\n"
+    "assert(ex1 == nil and exerr:find('exhausted', 1, true), tostring(exerr))\n"
+    "for _, id in ipairs({ 0x10000000, 0x10000001, 0x10000002 }) do assert(rm.content_meta('trait', id, m('trait', id))) end\n"
+    "-- 0xffffffff is a valid catalog ID; allocating the last u32 value must not wrap, and a repeat reports exhausted.\n"
+    "assert(rm.content_alloc('custom', 0xffffffff, 0xffffffff) == 0xffffffff)\n"
+    "assert(rm.content_meta('custom', 0xffffffff, '{\"id\":\"u28a:custom:max\"}'))\n"
+    "local ex2, exerr2 = rm.content_alloc('custom', 0xffffffff, 0xffffffff)\n"
+    "assert(ex2 == nil and exerr2:find('exhausted', 1, true), tostring(exerr2))\n"
+    "-- mhgu.lua explicit content_id limit is aligned to u32: item/equipment/recipe >0xffff.\n"
+    "mhgu.item('u28a:mhgu_item', { name='U28A Item', content_id=0x10000 })\n"
+    "mhgu.equipment('u28a:mhgu_equip', { name='U28A Equip', content_id=0x12345678 })\n"
+    "mhgu.recipe('u28a:mhgu_recipe', { kind='shop', content_id=0xabcd1234, item='u28a:mhgu_item', price=10 })\n"
+    "mhgu.finalize()\n"
+    "-- content_list / content_meta_get return every full u32 ID (no 16-bit truncation); same numeric ID in\n"
+    "-- different kinds stays a separate namespace.\n"
+    "local expected = { item={0x10000,0x12345678,0xfffffffe}, equipment={0x10001,0x12345678}, trait={0x80000000,0x10000000,0x10000001,0x10000002}, monster={0xdeadbeef}, quest={0x7fffffff}, map={0x10001}, recipe={0xfffffffd,0xabcd1234}, custom={0xffff0000,0xfffffffe,0x12345678,0xffffffff} }\n"
+    "for kind, ids in pairs(expected) do\n"
+    "  local rows = rm.content_list(kind)\n"
+    "  assert(#rows == #ids, kind .. ' count=' .. tostring(#rows))\n"
+    "  for _, id in ipairs(ids) do\n"
+    "    local row\n"
+    "    for _, r in ipairs(rows) do if r.id == id then row = r end end\n"
+    "    assert(row and row.owner == 'registry-u28a', kind .. ' list ' .. string.format('0x%x', id))\n"
+    "    local meta, owner = rm.content_meta_get(kind, id)\n"
+    "    assert(meta and owner == 'registry-u28a', kind .. ' get ' .. string.format('0x%x', id))\n"
+    "    if id == 0x10000 and kind == 'item' then assert(meta:find('\"content_id\":65536', 1, true) and meta:find('\"id\":\"u28a:mhgu_item\"', 1, true), meta)\n"
+    "    elseif id == 0x12345678 and kind == 'equipment' then assert(meta:find('\"content_id\":305419896', 1, true) and meta:find('\"id\":\"u28a:mhgu_equip\"', 1, true), meta)\n"
+    "    elseif id == 0xabcd1234 and kind == 'recipe' then assert(meta:find('\"content_id\":2882343476', 1, true) and meta:find('\"id\":\"u28a:mhgu_recipe\"', 1, true), meta)\n"
+    "    elseif id == 0xffffffff and kind == 'custom' then assert(meta == '{\"id\":\"u28a:custom:max\"}', meta)\n"
+    "    else assert(meta == m(kind, id), meta) end\n"
+    "  end\n"
+    "end\n"
+    "local dup, duperr = rm.content_claim('item', 0x12345678)\n"
+    "assert(dup == nil and duperr:find('already claimed', 1, true) and duperr:find('0x12345678', 1, true), tostring(duperr))\n"
+    "-- Instances accept catalog content IDs >0xffff and return the full u32 content_id (0xffffffff included).\n"
+    "local i1 = assert(rm.instance_create('item', 0xfffffffe, 2, '{\"u28a\":\"item\"}'))\n"
+    "local g1 = assert(rm.instance_get(i1))\n"
+    "assert(g1.kind == 'item' and g1.content_id == 0xfffffffe and g1.level == 2 and g1.meta == '{\"u28a\":\"item\"}' and g1.owner == 'registry-u28a')\n"
+    "local i2 = assert(rm.instance_create('custom', 0xffffffff, 1))\n"
+    "local i3 = assert(rm.instance_create('trait', 0x10000002, 0, '{}'))\n"
+    "local g2 = assert(rm.instance_get(i2)); assert(g2.kind == 'custom' and g2.content_id == 0xffffffff and g2.level == 1)\n"
+    "local cl = rm.instance_list('custom'); assert(#cl == 1 and cl[1].id == i2 and cl[1].content_id == 0xffffffff)\n"
+    "local il = rm.instance_list('item'); assert(#il == 1 and il[1].id == i1 and il[1].content_id == 0xfffffffe)\n"
+    "local tl = rm.instance_list('trait'); assert(#tl == 1 and tl[1].id == i3 and tl[1].content_id == 0x10000002)\n"
+    "-- Guest-bound kinds: valid u16/u8 limits and the 0xffff sentinel still work; >0xffff / >255 is rejected.\n"
+    "assert(rm.content_claim('weapon_piece', 0x7f80) and rm.content_claim('weapon_piece', 0xffff))\n"
+    "assert(rm.content_meta('weapon_piece', 0xffff, '{\"id\":\"u28a:wp:ffff\"}'))\n"
+    "assert(rm.content_claim('style_id', 0xffff) and rm.content_claim('model_id', 0xffff) and rm.content_claim('weapon_type', 0xffff) and rm.content_claim('icon_slot', 255))\n"
+    "local function claim_err(kind, id)\n"
+    "  local ok, err = rm.content_claim(kind, id)\n"
+    "  assert(ok == nil and type(err) == 'string' and err:find('outside', 1, true), kind .. ' accepted 0x' .. string.format('%x', id) .. ': ' .. tostring(err))\n"
+    "  return err\n"
+    "end\n"
+    "local e1 = claim_err('weapon_piece', 0x10000); assert(e1:find('65535', 1, true), e1)\n"
+    "claim_err('weapon', 0x10000); claim_err('style_id', 0x10000); claim_err('style', 0x10000)\n"
+    "claim_err('model_id', 0x10000); claim_err('weapon_type', 0x10000); claim_err('icon_slot', 256); claim_err('icon_slot', 0x10000)\n"
+    "for _, k in ipairs({ 'weapon_piece', 'style_id', 'model_id', 'weapon_type', 'icon_slot' }) do\n"
+    "  local id, err = rm.content_alloc(k, 0x10000, 0x10001)\n"
+    "  assert(id == nil and type(err) == 'string' and err:find('empty range', 1, true), k .. ' alloc: ' .. tostring(err))\n"
+    "end\n"
+    "local m1, m2 = rm.content_meta_get('weapon_piece', 0x10000); assert(m1 == nil and m2 == nil)\n"
+    "local cm, cmerr = rm.content_meta('weapon_piece', 0x10000, '{}')\n"
+    "assert(cm == nil and cmerr:find('invalid args', 1, true), tostring(cmerr))\n"
+    "local ic1, ie1 = rm.instance_create('weapon_piece', 0x10000, 0)\n"
+    "assert(ic1 == nil and ie1:find('invalid kind/content', 1, true), tostring(ie1))\n"
+    "local ic2, ie2 = rm.instance_create('style_id', 0x10000, 0)\n"
+    "assert(ic2 == nil and ie2:find('invalid kind/content', 1, true), tostring(ie2))\n"
+    "local ic3, ie3 = rm.instance_create('icon_slot', 256, 0)\n"
+    "assert(ic3 == nil and ie3:find('invalid kind/content', 1, true), tostring(ie3))\n"
+    "-- Catalog IDs still work for instances; values outside u32 / unclaimed catalog IDs are rejected.\n"
+    "local i4 = assert(rm.instance_create('map', 0x10001, 0)); assert(rm.instance_get(i4).content_id == 0x10001)\n"
+    "local a1, ae1 = rm.content_claim('item', -1); assert(a1 == nil and ae1:find('0..0xffffffff', 1, true), tostring(ae1))\n"
+    "local a2, ae2 = rm.content_claim('item', 0x100000000); assert(a2 == nil and ae2:find('0..0xffffffff', 1, true), tostring(ae2))\n"
+    "local al, ale = rm.content_alloc('item', 0, 0x100000000); assert(al == nil and ale:find('0..0xffffffff', 1, true), tostring(ale))\n"
+    "local am, ame = rm.content_meta('item', 0x100000000, '{}'); assert(am == nil and ame:find('0..0xffffffff', 1, true), tostring(ame))\n"
+    "local ag, age = rm.content_meta_get('item', 0x100000000); assert(ag == nil and age:find('0..0xffffffff', 1, true), tostring(age))\n"
+    "local ii, iie = rm.instance_create('item', 0x100000000, 0); assert(ii == nil and iie:find('0..0xffffffff', 1, true), tostring(iie))\n"
+    "local iu, iue = rm.instance_create('item', 0x10001, 0); assert(iu == nil and iue:find('not registered', 1, true), tostring(iue))\n"
+    "rm.guest_write_u32(0x12010080, 1)\n"
+    "rm.notify('u28a-complete', 'ok')\n";
+
+// U28a conflict/release with >0xffff IDs: A owns item 0x12345678; B's same-kind claim conflicts (first claim wins,
+// full ID in the error) while the same numeric ID in equipment is a separate namespace; after A unloads B claims it.
+static const char *LUA_U28A_CLAIM_A =
+    "assert(rm.content_claim('item', 0x12345678))\n"
+    "assert(rm.content_meta('item', 0x12345678, '{\"id\":\"u28a:a\"}'))\n";
+
+static const char *LUA_U28A_CLAIM_B =
+    "local ok, err = rm.content_claim('item', 0x12345678)\n"
+    "if ok then\n"
+    "  assert(rm.content_meta('item', 0x12345678, '{\"id\":\"u28a:b\"}'))\n"
+    "  rm.guest_write_u32(0x12010090, 1)\n"
+    "else\n"
+    "  assert(type(err) == 'string' and err:find('already claimed', 1, true) and err:find('0x12345678', 1, true), tostring(err))\n"
+    "  local meta, owner = rm.content_meta_get('item', 0x12345678)\n"
+    "  assert(meta == '{\"id\":\"u28a:a\"}' and owner == 'u28a-claim-a', tostring(meta) .. '/' .. tostring(owner))\n"
+    "  rm.guest_write_u32(0x12010090, 2)\n"
+    "end\n"
+    "assert(rm.content_claim('equipment', 0x12345678))\n"
+    "assert(rm.content_meta('equipment', 0x12345678, '{\"id\":\"u28a:b:equip\"}'))\n"
+    "rm.notify('u28a-claim-b', 'ok')\n";
+
+// mhgu.lua metadata content_id upper bound: 0x100000000 is rejected, 0xffffffff is accepted.
+static const char *LUA_U28A_BAD =
+    "local mhgu = assert(load(rm.asset_read('lib/mhgu.lua')))()\n"
+    "mhgu.item('u28a:bad', { name='Too Big', content_id=0x100000000 })\n"
+    "mhgu.finalize()\n";
+
+static const char *LUA_U28A_MHGU_MAX =
+    "local mhgu = assert(load(rm.asset_read('lib/mhgu.lua')))()\n"
+    "mhgu.item('u28a:max', { name='Max Item', content_id=0xffffffff })\n"
+    "mhgu.finalize()\n";
+
 static const char *LUA_REG_ARTS =
     "local mhgu = assert(load(rm.asset_read('lib/mhgu.lua')))()\n"
     "mhgu.style('arts:style', {name='ArtsTwo', base='valor', apply=false, kinds={7}, art_slots=2})\n"
@@ -3247,11 +3385,12 @@ static void test_v18_capabilities_env(void) {
     CHECK(rm_host_capability_query(RM_CAP_ENVIRONMENT_V1, &sup, &ver, &flags) == 0 && sup == 1 && ver == 1 && flags == 0);
     CHECK(rm_host_capability_query(RM_CAP_CONTENT32_V1, &sup, &ver, &flags) == 0 && sup == 0 && ver == 0 && flags == 0);
     CHECK(rm_host_capability_query(RM_CAP_ICON16_V1, &sup, &ver, &flags) == 0 && sup == 0 && ver == 0 && flags == 0);
+    CHECK(rm_host_capability_query(RM_CAP_CONTENT32_CATALOG_V1, &sup, &ver, &flags) == 0 && sup == 1 && ver == 1 && flags == 0);
     // default build (no EFFEKSEER export): render.effects unsupported; a host exporting rm_native_effects_v1 answers 1/1/flags=1.
     CHECK(rm_host_capability_query(RM_CAP_RENDER_EFFECTS_V1, &sup, &ver, &flags) == 0 && sup == 0 && ver == 0 && flags == 0);
     CHECK(rm_host_capability_query(0x9999u, &sup, &ver, &flags) == 0 && sup == 0 && ver == 0 && flags == 0);
     CHECK(rm_host_capability_query(0u, &sup, &ver, &flags) == 0 && sup == 0 && ver == 0 && flags == 0);
-    // The native fixture validates capability_query (all five IDs, unknown, invalid size/version/flags/NULL -> -1)
+    // The native fixture validates capability_query (six known IDs, unknown, invalid size/version/flags/NULL -> -1)
     // and environment_get (client/0, invalid size/version/NULL -> -1) from inside rmod_init.
     v18_fixture("v18", "");
     {
@@ -3265,13 +3404,15 @@ static void test_v18_capabilities_env(void) {
         CHECK(rm_host_stage() == RM_STAGE_READY);
         stop();
     }
-    // Lua rm.capability / rm.capability_flags: 1/1 + 1/1 + 0/0 placeholders, unknown and invalid args answer 0 (no error).
+    // Lua rm.capability / rm.capability_flags: 1/1 + 1/1 + 1/1 (0x0006 U28a) + 0/0 placeholders (0x0003/0x0004),
+    // unknown and invalid args answer 0 (no error).
     mod("cap-lua", "",
         "assert(rm.capability(0x0001) == 1 and rm.capability_flags(0x0001) == 0, 'lifecycle')\n"
         "assert(rm.capability(0x0002) == 1 and rm.capability_flags(0x0002) == 0, 'environment')\n"
         "assert(rm.capability(0x0003) == 0 and rm.capability_flags(0x0003) == 0, 'content32')\n"
         "assert(rm.capability(0x0004) == 0 and rm.capability_flags(0x0004) == 0, 'icon16')\n"
         "assert(rm.capability(0x0005) == 0 and rm.capability_flags(0x0005) == 0, 'effects')\n"
+        "assert(rm.capability(0x0006) == 1 and rm.capability_flags(0x0006) == 0, 'content32.catalog')\n"
         "assert(rm.capability(0x9999) == 0 and rm.capability_flags(0x9999) == 0, 'unknown')\n"
         "assert(rm.capability(0) == 0 and rm.capability_flags(0) == 0, 'zero')\n"
         "assert(rm.capability(-1) == 0 and rm.capability('x') == 0 and rm.capability() == 0, 'invalid')\n"
@@ -3670,6 +3811,27 @@ static void test_v18_manifest_capabilities(void) {
         g_notify_count = 0;
         start(ids, 1);
         CHECK(runtime_mods_loaded_count() == 1 && g_notify_count == 1 && !strcmp(g_notice_text, "init"));
+        stop();
+    }
+    // U28a: 0x0006 content32.catalog is advertised at v1, so @1 is satisfied and @2 is a missing required capability.
+    mod("cap-catalog", "requires_capabilities = 0x0006@1\n", "rm.notify('cap-catalog', 'init')\n");
+    {
+        const char *ids[] = {"cap-catalog"};
+        g_notify_count = 0;
+        start(ids, 1);
+        printf("cap-catalog: loaded=%d failed=%d err=%s\n", runtime_mods_loaded_count(), runtime_mods_failed_count(),
+               runtime_mods_last_init_error());
+        CHECK(runtime_mods_loaded_count() == 1 && runtime_mods_failed_count() == 0);
+        CHECK(g_notify_count == 1 && !strcmp(g_notice_title, "cap-catalog") && !strcmp(g_notice_text, "init"));
+        stop();
+    }
+    mod("cap-catalog-bad", "requires_capabilities = 0x0006@2\n", "rm.notify('cap-catalog-bad', 'init')\n");
+    {
+        const char *ids[] = {"cap-catalog-bad"};
+        g_notify_count = 0;
+        start(ids, 1);
+        CHECK(runtime_mods_loaded_count() == 0 && runtime_mods_failed_count() == 1 && g_notify_count == 0);
+        CHECK(strstr(runtime_mods_last_init_error(), "missing required capabilities: 0x0006@2") != NULL);
         stop();
     }
     // Missing required capabilities fail before instantiation (init never runs); error lists missing tokens in order.
@@ -5999,6 +6161,117 @@ static void test_mhgu_audio_pack(void) {
     CHECK(runtime_mods_loaded_count() == 0 && runtime_mods_failed_count() == 1);
     CHECK(strstr(runtime_mods_last_init_error(), "audio target") != NULL);
     CHECK(strstr(runtime_mods_last_init_error(), "duplicated") != NULL);
+    stop();
+}
+
+static void test_u28a_catalog_content32(void) {
+    printf("\n== U28a catalog-only 32-bit content IDs: 8 kinds claim/meta/list/alloc/instances, guest-bound rejects, conflict/release, mhgu limit ==\n");
+    setup_fake_player();
+    g_notify_count = 0; g_notice_title[0] = 0; g_notice_text[0] = 0;
+    ST32(0x12010080u, 0);
+    mod("registry-u28a", "", LUA_U28A_CATALOG);
+    put_file("registry-u28a/lib/content.lua", "sdk/runtime-mod/lib/content.lua");
+    put_file("registry-u28a/lib/registry.lua", "sdk/runtime-mod/lib/registry.lua");
+    put_file("registry-u28a/lib/mhgu.lua", "sdk/runtime-mod/lib/mhgu.lua");
+    const char *ids[] = {"registry-u28a"};
+    start(ids, 1);
+    printf("u28a: loaded=%d failed=%d err=%s notices=%d/%s/%s errors=%d mark=%u\n", runtime_mods_loaded_count(),
+           runtime_mods_failed_count(), runtime_mods_last_init_error(), g_notify_count, g_notice_title, g_notice_text,
+           runtime_mods_error_count("registry-u28a"), LD32(0x12010080u));
+    CHECK(runtime_mods_loaded_count() == 1 && runtime_mods_failed_count() == 0);
+    CHECK(g_notify_count == 1 && !strcmp(g_notice_title, "u28a-complete") && !strcmp(g_notice_text, "ok"));
+    CHECK(runtime_mods_error_count("registry-u28a") == 0 && LD32(0x12010080u) == 1u);
+    // Host-side cross-check (no 0xffff cap): full u32 IDs survive meta get/count/at; a 16-bit-truncated lookup misses.
+    const char *owner = NULL, *json = NULL;
+    uint32_t atid = 0;
+    json = rm_host_content_meta_get("item", 0x10000u, &owner);
+    CHECK(json && strstr(json, "\"content_id\":65536") && owner && !strcmp(owner, "registry-u28a"));
+    json = rm_host_content_meta_get("item", 0xfffffffeu, &owner);
+    CHECK(json && strstr(json, "\"id\":\"u28a:item\"") && strstr(json, "\"n\":4294967294"));
+    json = rm_host_content_meta_get("equipment", 0x12345678u, &owner);
+    CHECK(json && strstr(json, "\"content_id\":305419896") && strstr(json, "\"id\":\"u28a:mhgu_equip\""));
+    json = rm_host_content_meta_get("recipe", 0xabcd1234u, &owner);
+    CHECK(json && strstr(json, "\"content_id\":2882343476") && strstr(json, "\"id\":\"u28a:mhgu_recipe\""));
+    json = rm_host_content_meta_get("custom", 0xffffffffu, &owner);
+    CHECK(json && strstr(json, "u28a:custom:max"));
+    CHECK(rm_host_content_meta_get("item", 0xfffeu, &owner) == NULL);
+    CHECK(rm_host_content_meta_get("item", 0x1234u, &owner) == NULL);
+    CHECK(rm_host_content_meta_count("item") == 3 && rm_host_content_meta_count("equipment") == 2 &&
+          rm_host_content_meta_count("trait") == 4 && rm_host_content_meta_count("custom") == 4);
+    CHECK(rm_host_content_meta_at("custom", 3, &atid, &owner, &json) == 1 && atid == 0xffffffffu && json &&
+          strstr(json, "u28a:custom:max"));
+    CHECK(rm_host_content_meta_at("trait", 3, &atid, &owner, &json) == 1 && atid == 0x10000002u);
+    // Guest-bound kinds still reject >0xffff / >255 at the host helper; 0xffff stays a valid explicit ID.
+    CHECK(rm_host_content_meta_get("weapon_piece", 0x10000u, &owner) == NULL);
+    CHECK(rm_host_content_meta_get("style_id", 0x10000u, &owner) == NULL);
+    CHECK(rm_host_content_meta_get("model_id", 0x10000u, &owner) == NULL);
+    CHECK(rm_host_content_meta_get("weapon_type", 0x10000u, &owner) == NULL);
+    CHECK(rm_host_content_meta_get("icon_slot", 256u, &owner) == NULL);
+    json = rm_host_content_meta_get("weapon_piece", 0xffffu, &owner);
+    CHECK(json && strstr(json, "u28a:wp:ffff") && owner && !strcmp(owner, "registry-u28a"));
+    stop();
+    // Conflict/used checks with >0xffff IDs: A owns item 0x12345678; B conflicts on item (full ID in error) but the
+    // same numeric ID in equipment is a separate namespace; after A unloads, B claims item 0x12345678.
+    ST32(0x12010090u, 0);
+    mod("u28a-claim-a", "", LUA_U28A_CLAIM_A);
+    mod("u28a-claim-b", "", LUA_U28A_CLAIM_B);
+    const char *ab[] = {"u28a-claim-a", "u28a-claim-b"};
+    g_notify_count = 0; g_notice_title[0] = 0; g_notice_text[0] = 0;
+    start(ab, 2);
+    printf("u28a claim a+b: loaded=%d failed=%d err=%s notices=%d/%s/%s conflicts=%d claimB=%u errors=%d/%d\n",
+           runtime_mods_loaded_count(), runtime_mods_failed_count(), runtime_mods_last_init_error(), g_notify_count,
+           g_notice_title, g_notice_text, runtime_mods_conflicts_count(RM_CONFLICT_CONTENT_CLAIM), LD32(0x12010090u),
+           runtime_mods_error_count("u28a-claim-a"), runtime_mods_error_count("u28a-claim-b"));
+    CHECK(runtime_mods_loaded_count() == 2 && runtime_mods_failed_count() == 0);
+    CHECK(g_notify_count == 1 && !strcmp(g_notice_title, "u28a-claim-b") && !strcmp(g_notice_text, "ok"));
+    CHECK(runtime_mods_conflicts_count(RM_CONFLICT_CONTENT_CLAIM) >= 1);
+    CHECK(LD32(0x12010090u) == 2u);
+    json = rm_host_content_meta_get("item", 0x12345678u, &owner);
+    CHECK(json && !strcmp(json, "{\"id\":\"u28a:a\"}") && owner && !strcmp(owner, "u28a-claim-a"));
+    json = rm_host_content_meta_get("equipment", 0x12345678u, &owner);
+    CHECK(json && strstr(json, "u28a:b:equip") && owner && !strcmp(owner, "u28a-claim-b"));
+    stop();
+    ST32(0x12010090u, 0);
+    g_notify_count = 0; g_notice_title[0] = 0; g_notice_text[0] = 0;
+    const char *b[] = {"u28a-claim-b"};
+    start(b, 1);
+    printf("u28a claim b alone: loaded=%d failed=%d err=%s notices=%d/%s/%s conflicts=%d claimB=%u errors=%d\n",
+           runtime_mods_loaded_count(), runtime_mods_failed_count(), runtime_mods_last_init_error(), g_notify_count,
+           g_notice_title, g_notice_text, runtime_mods_conflicts_count(RM_CONFLICT_CONTENT_CLAIM), LD32(0x12010090u),
+           runtime_mods_error_count("u28a-claim-b"));
+    CHECK(runtime_mods_loaded_count() == 1 && runtime_mods_failed_count() == 0);
+    CHECK(g_notify_count == 1 && !strcmp(g_notice_title, "u28a-claim-b") && !strcmp(g_notice_text, "ok"));
+    CHECK(runtime_mods_conflicts_count(RM_CONFLICT_CONTENT_CLAIM) == 0);
+    CHECK(LD32(0x12010090u) == 1u);
+    json = rm_host_content_meta_get("item", 0x12345678u, &owner);
+    CHECK(json && !strcmp(json, "{\"id\":\"u28a:b\"}") && owner && !strcmp(owner, "u28a-claim-b"));
+    stop();
+    // mhgu.lua metadata content_id bound: 0x100000000 rejected, 0xffffffff accepted (and survives meta retrieval).
+    mod("u28a-bad", "", LUA_U28A_BAD);
+    put_file("u28a-bad/lib/content.lua", "sdk/runtime-mod/lib/content.lua");
+    put_file("u28a-bad/lib/registry.lua", "sdk/runtime-mod/lib/registry.lua");
+    put_file("u28a-bad/lib/mhgu.lua", "sdk/runtime-mod/lib/mhgu.lua");
+    const char *bad[] = {"u28a-bad"};
+    start(bad, 1);
+    printf("u28a bad: loaded=%d failed=%d err=%s\n", runtime_mods_loaded_count(), runtime_mods_failed_count(),
+           runtime_mods_last_init_error());
+    CHECK(runtime_mods_loaded_count() == 0 && runtime_mods_failed_count() == 1);
+    CHECK(strstr(runtime_mods_last_init_error(), "content_id must be 0x100..0xffffffff") != NULL);
+    stop();
+    mod("u28a-mhgu-max", "", LUA_U28A_MHGU_MAX);
+    put_file("u28a-mhgu-max/lib/content.lua", "sdk/runtime-mod/lib/content.lua");
+    put_file("u28a-mhgu-max/lib/registry.lua", "sdk/runtime-mod/lib/registry.lua");
+    put_file("u28a-mhgu-max/lib/mhgu.lua", "sdk/runtime-mod/lib/mhgu.lua");
+    const char *maxids[] = {"u28a-mhgu-max"};
+    start(maxids, 1);
+    printf("u28a mhgu max: loaded=%d failed=%d err=%s errors=%d\n", runtime_mods_loaded_count(),
+           runtime_mods_failed_count(), runtime_mods_last_init_error(), runtime_mods_error_count("u28a-mhgu-max"));
+    CHECK(runtime_mods_loaded_count() == 1 && runtime_mods_failed_count() == 0);
+    CHECK(runtime_mods_error_count("u28a-mhgu-max") == 0);
+    json = rm_host_content_meta_get("item", 0xffffffffu, &owner);
+    CHECK(json && strstr(json, "\"content_id\":4294967295") && strstr(json, "\"id\":\"u28a:max\"") && owner &&
+          !strcmp(owner, "u28a-mhgu-max"));
+    CHECK(rm_host_content_meta_get("item", 0x10000u, &owner) == NULL);
     stop();
 }
 
@@ -8692,6 +8965,7 @@ int main(int argc, char **argv) {
     test_shader_script_api();
     test_mhgu_content_ids();
     test_mhgu_range_limits();
+    test_u28a_catalog_content32();
     test_mhgu_audio_pack();
     test_mhgu_on_hit();
     test_mhgu_content_meta();

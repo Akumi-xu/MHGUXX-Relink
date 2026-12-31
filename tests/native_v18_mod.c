@@ -73,6 +73,8 @@ static int check_queries(const RmHostApi *api) {
     if (api->capability_query(api, &q) != 0 || q.supported != 0 || q.capability_version != 0 || q.flags != 0) return 0;
     q = (RmCapabilityQueryV1){sizeof q, RM_NATIVE_CAPABILITY_V1, RM_CAP_ICON16_V1, 0, 0, 0};
     if (api->capability_query(api, &q) != 0 || q.supported != 0 || q.capability_version != 0 || q.flags != 0) return 0;
+    q = (RmCapabilityQueryV1){sizeof q, RM_NATIVE_CAPABILITY_V1, RM_CAP_CONTENT32_CATALOG_V1, 0, 0, 0};
+    if (api->capability_query(api, &q) != 0 || q.supported != 1 || q.capability_version != 1 || q.flags != 0) return 0;
     int have_fx = rm_native_lookup(api, "rm_native_effects_v1") != NULL;
     q = (RmCapabilityQueryV1){sizeof q, RM_NATIVE_CAPABILITY_V1, RM_CAP_RENDER_EFFECTS_V1, 0, 0, 0};
     if (api->capability_query(api, &q) != 0 || q.supported != (uint32_t)have_fx ||

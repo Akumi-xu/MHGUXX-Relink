@@ -129,7 +129,8 @@ _Static_assert(sizeof(RmModStateV1) == 144 && offsetof(RmModStateV1, size) == 0 
                offsetof(RmModStateV1, stage) == 12 && offsetof(RmModStateV1, reason) == 16, "mod state v1 ABI (144 B)");
 _Static_assert(RM_CAP_LIFECYCLE_V1 == 0x0001u && RM_CAP_ENVIRONMENT_V1 == 0x0002u &&
                RM_CAP_CONTENT32_V1 == 0x0003u && RM_CAP_ICON16_V1 == 0x0004u &&
-               RM_CAP_RENDER_EFFECTS_V1 == 0x0005u && RM_CAP_FLAG_EXPERIMENTAL == 0x1u, "v18 capability IDs/flags");
+               RM_CAP_RENDER_EFFECTS_V1 == 0x0005u && RM_CAP_CONTENT32_CATALOG_V1 == 0x0006u &&
+               RM_CAP_FLAG_EXPERIMENTAL == 0x1u, "v18 capability IDs/flags");
 _Static_assert(RM_STAGE_PRE_REGISTER == 0 && RM_STAGE_REGISTER == 1 && RM_STAGE_SETUP == 2 &&
                RM_STAGE_READY == 3 && RM_STAGE_SHUTDOWN == 4, "lifecycle stage values");
 _Static_assert(RM_ENV_CLIENT == 1u && RM_ENV_SERVER == 2u, "environment mode values");

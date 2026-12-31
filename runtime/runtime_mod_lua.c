@@ -2704,13 +2704,16 @@ static int l_register_content(lua_State *L) {
 }
 
 // Cross-mod content ID claims: rm.content_claim(kind, id) -> true | nil, err;
-// rm.content_alloc(kind, first, last) -> id | nil, err. Kinds: weapon_piece/weapon (0x100..0xffff),
-// icon_slot/icon (128..255), style_id/style (10..65535), model_id/model (0..65535).
+// rm.content_alloc(kind, first, last) -> id | nil, err. Guest-bound kinds keep their u16/u8 ranges:
+// weapon_piece/weapon (0x100..0xffff), icon_slot/icon (128..255), style_id/style (10..65535),
+// model_id/model (0..65535), weapon_type (16..65535). U28a catalog-only kinds accept the full u32 space:
+// item/equipment/trait/monster/quest/map/recipe (0x100..0xffffffff), custom (1..0xffffffff); the host range
+// check is authoritative, so guest-bound kinds still reject >0xffff (or >255 for icon_slot) with a range error.
 static int l_content_claim(lua_State *L) {
     RmMod *m = lua_mod(L);
     const char *kind = luaL_checkstring(L, 1);
     lua_Integer id = 0;
-    if (!arg_int(L, 2, &id) || id < 0 || id > 0xffff) return api_err(L, "content_claim: id must be 0..65535");
+    if (!arg_int(L, 2, &id) || id < 0 || id > 0xffffffffLL) return api_err(L, "content_claim: id must be 0..0xffffffff");
     if (rm_host_content_claim(m, kind, (uint32_t)id) != 1) {
         lua_pushnil(L); lua_pushstring(L, rm_host_last_error()); return 2;
     }
@@ -2720,8 +2723,8 @@ static int l_content_alloc(lua_State *L) {
     RmMod *m = lua_mod(L);
     const char *kind = luaL_checkstring(L, 1);
     lua_Integer first = 0, last = 0;
-    if (!arg_int(L, 2, &first) || !arg_int(L, 3, &last) || first < 0 || last < 0 || first > 0xffff || last > 0xffff)
-        return api_err(L, "content_alloc: first/last must be 0..65535");
+    if (!arg_int(L, 2, &first) || !arg_int(L, 3, &last) || first < 0 || last < 0 || first > 0xffffffffLL || last > 0xffffffffLL)
+        return api_err(L, "content_alloc: first/last must be 0..0xffffffff");
     uint32_t out = 0;
     if (rm_host_content_alloc(m, kind, (uint32_t)first, (uint32_t)last, &out) != 0) {
         lua_pushnil(L); lua_pushstring(L, rm_host_last_error()); return 2;
@@ -2734,7 +2737,7 @@ static int l_content_meta(lua_State *L) {
     RmMod *m = lua_mod(L);
     const char *kind = luaL_checkstring(L, 1);
     lua_Integer id = 0;
-    if (!arg_int(L, 2, &id) || id < 0 || id > 0xffff) return api_err(L, "content_meta: id must be 0..65535");
+    if (!arg_int(L, 2, &id) || id < 0 || id > 0xffffffffLL) return api_err(L, "content_meta: id must be 0..0xffffffff");
     size_t len = 0; const char *json = luaL_checklstring(L, 3, &len);
     if (memchr(json, 0, len)) return api_err(L, "content_meta: embedded NUL");
     if (rm_host_content_meta_set(m, kind, (uint32_t)id, json) != 0) return api_err(L, "%s", rm_host_last_error());
@@ -2743,7 +2746,7 @@ static int l_content_meta(lua_State *L) {
 static int l_content_meta_get(lua_State *L) {
     const char *kind = luaL_checkstring(L, 1);
     lua_Integer id = 0;
-    if (!arg_int(L, 2, &id) || id < 0 || id > 0xffff) return api_err(L, "content_meta_get: id must be 0..65535");
+    if (!arg_int(L, 2, &id) || id < 0 || id > 0xffffffffLL) return api_err(L, "content_meta_get: id must be 0..0xffffffff");
     const char *owner = NULL;
     const char *json = rm_host_content_meta_get(kind, (uint32_t)id, &owner);
     if (!json) { lua_pushnil(L); lua_pushnil(L); return 2; }
@@ -2769,6 +2772,7 @@ static int l_content_list(lua_State *L) {
 // P2.1 global equipment/content instances: rm.instance_create(kind, content_id, level, json?) -> id | nil, err;
 // rm.instance_get(id) -> {id, kind, content_id, level, owner, meta} | nil; rm.instance_list([kind]) -> array;
 // rm.instance_update(id, level, json?) -> true | nil, err; rm.instance_delete(id) -> true | nil, err.
+// content_id follows the kind's claim range (U28a catalog-only u32; guest-bound kinds still u16/u8).
 static void push_instance(lua_State *L, uint32_t id, const char *kind, uint32_t cid, uint32_t level, const char *owner, const char *json) {
     lua_createtable(L, 0, 6);
     lua_pushinteger(L, (lua_Integer)id); lua_setfield(L, -2, "id");
@@ -2782,7 +2786,7 @@ static int l_instance_create(lua_State *L) {
     RmMod *m = lua_mod(L);
     const char *kind = luaL_checkstring(L, 1);
     lua_Integer cid = 0, level = 1;
-    if (!arg_int(L, 2, &cid) || cid < 0 || cid > 0xffff) return api_err(L, "instance_create: content_id must be 0..65535");
+    if (!arg_int(L, 2, &cid) || cid < 0 || cid > 0xffffffffLL) return api_err(L, "instance_create: content_id must be 0..0xffffffff");
     if (lua_gettop(L) >= 3 && !lua_isnil(L, 3) && (!arg_int(L, 3, &level) || level < 0 || level > 32))
         return api_err(L, "instance_create: level must be 0..32");
     const char *json = lua_gettop(L) >= 4 && !lua_isnil(L, 4) ? luaL_checkstring(L, 4) : NULL;

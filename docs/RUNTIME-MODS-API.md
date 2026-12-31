@@ -14,7 +14,7 @@
 > - **待实机**：已实现且离线/回放通过，但缺逐屏或实际操作验收；清单见 STATUS“仍需实机”与 [P2-HELP-WANTED.md](P2-HELP-WANTED.md) §1–§4（狩技/换装/工房菜单逐屏、战灰操作、贴身挥击、狩技条、狩猎中的实际扣血、交易与图标逐屏显示/恢复、存档往返、真实任务/场景、新编码 Opus 与 15.arc 语音；Windows/Android/OHOS 由项目方/贡献者验收）。
 > - **未实现**（边界，勿按已支持开发）：自定义武器模型网格与对 VB/IB 内容的实质修改/上传（dirty/GPU 同步；`rm.nvn_draw` 只提供读取与安全同字节写回，已实机）；Forge 侧共享状态写入适配器；Prowler/猫的装备、风格与成长 API；全局游戏语言表替换；默认（非 `native=true`）注册路径的 GU 原生菜单注入。各节明列的其它接口限制（旧 `guest_call`/`call_point`/`rm_native_call_v1` 仅 ≤8 个 u32；Opus 仅接受游戏自有容器格式等）继续有效；任意栈参数/完整 VFP/SIMD/多返回请用 §M5-12 的 raw 全帧层（`rm.guest_call_raw`/`rm.call_point_raw`/`rm_native_guest_call_raw_v1`）与 hook 调用帧扩展（`rm.call_arg` 4..4099、`rm.call_arg_vfp`/`rm.call_result_vfp`、`rm_native_call_frame_v1`）。
 >
-> 证据引用：可入库的实机证据统一在 `docs/evidence/`（索引 [evidence/README.md](evidence/README.md)）；文中早期 `.work/p5-real/...` 为当时工作区日志（未入库，仅作历史记录）。STATUS 顶部快照时点为 run224/`1.0-preview`（59 导出）；其后合并的 PR #71–#75 补充了 WASM LDN 端点/状态、hook 与 LDN 诊断、`rm_native_net_ldn_status_v1`，随后新增只读任务队员查询 `rm_native_quest_party_v1`（PR #76）与按猎人风格分发 Hook 的 `rm_native_style_query_v1`/`rm_native_style_filter_v1`（PR #77），随后又新增 raw 全帧调用与 hook 调用帧导出 `rm_native_guest_call_raw_v1`/`rm_native_call_frame_v1`（§M5-12）以及离线村庄查询和切换（§5.3.8），当前导出 **67** 项。**2026-12-31 V18 B1.1**：Native ABI 升到 **18**（`RmHostApi` 1016 B；新增 `rm_mod_ready_v1`/`rm_mod_state_v1` 两项独立导出 → 共 **69** 项），新增能力查询/生命周期/就绪/环境/manifest 能力协商与三端入口，详见 §11；**2026-12-31 B1.2 报告部分**：`compatibility.json` schema 2（诊断输出，无 ABI/导出版本变化，§11.9）。ABI/格式后续阶段（B1.2b/B4-min/B2/B3/B4）状态见 §11.7。导出清单见 `tools/check_host_symbols.py` 与 §M5-6、§M5-12、§5.3.8（RMS1），验收状态仍以 STATUS/证据为准。若本文与 STATUS/代码/测试不一致，改本文并保留上述状态用词。
+> 证据引用：可入库的实机证据统一在 `docs/evidence/`（索引 [evidence/README.md](evidence/README.md)）；文中早期 `.work/p5-real/...` 为当时工作区日志（未入库，仅作历史记录）。STATUS 顶部快照时点为 run224/`1.0-preview`（59 导出）；其后合并的 PR #71–#75 补充了 WASM LDN 端点/状态、hook 与 LDN 诊断、`rm_native_net_ldn_status_v1`，随后新增只读任务队员查询 `rm_native_quest_party_v1`（PR #76）与按猎人风格分发 Hook 的 `rm_native_style_query_v1`/`rm_native_style_filter_v1`（PR #77），随后又新增 raw 全帧调用与 hook 调用帧导出 `rm_native_guest_call_raw_v1`/`rm_native_call_frame_v1`（§M5-12）以及离线村庄查询和切换（§5.3.8），当前导出 **67** 项。**2026-12-31 V18 B1.1**：Native ABI 升到 **18**（`RmHostApi` 1016 B；新增 `rm_mod_ready_v1`/`rm_mod_state_v1` 两项独立导出 → 共 **69** 项），新增能力查询/生命周期/就绪/环境/manifest 能力协商与三端入口，详见 §11；**2026-12-31 U28a**：8 个 catalog-only kind 的 host 侧 32-bit 内容 ID 落地（不改 ABI/导出数；`0x0006 content32.catalog` = 1/1；§5.3.1/§11.2/§11.7），见 [证据](evidence/2026-12-31-u28a-content32.md)；**2026-12-31 B1.2 报告部分**：`compatibility.json` schema 2（诊断输出，无 ABI/导出版本变化，§11.9）。ABI/格式后续阶段（B1.2b/B4-min/B2/B3/B4）状态见 §11.7。导出清单见 `tools/check_host_symbols.py` 与 §M5-6、§M5-12、§5.3.8（RMS1），验收状态仍以 STATUS/证据为准。若本文与 STATUS/代码/测试不一致，改本文并保留上述状态用词。
 ## 目录
 
 1. [Runtime Mod 作者入门（Lua / WASM / native）](#1-runtime-mod-作者入门lua--wasm--native) — 原 `RUNTIME-MOD-AUTHORING.md`
@@ -534,19 +534,26 @@ rm.content_claim(kind, id)              -- true，或 nil, err（已被其他/�
 rm.content_alloc(kind, first, last)     -- 最低空闲 id，或 nil, err（区间耗尽/非法）
 ```
 
-- `kind`：`weapon_piece`/`weapon`（0x100..0xffff）、`icon_slot`/`icon`（128..255）、`style_id`/`style`（10..65535）、
-  `model_id`/`model`（0..65535）、`weapon_type`（16..65535）、`custom`（1..65535）；P2.3 内容目录：`item`、`equipment`、`trait`/`effect`、`monster`、`quest`、`map`、`recipe`
-  （各自 0x100..0xffff，按 kind 独立命名空间；`mhgu` 自动段 **0x7000..0xffff**；`weapon_piece` 自动段 **0x7f00..0xfffe**）。
+- `kind`：guest 绑定类保持 u16/u8 范围：`weapon_piece`/`weapon`（0x100..0xffff）、`icon_slot`/`icon`（128..255）、
+  `style_id`/`style`（10..65535）、`model_id`/`model`（0..65535）、`weapon_type`（16..65535）。U28a 后 8 个
+  **catalog-only** 类使用 host 侧完整 u32 范围：`item`、`equipment`、`trait`/`effect`、`monster`、`quest`、`map`、`recipe`
+  （各自 0x100..0xffffffff）、`custom`（1..0xffffffff），按 kind 独立命名空间；`0xffff` 仍是合法的显式/旧号（不重映射）。
+  `mhgu` 目录自动段仍为 **0x7000..0xffff**（旧 u16 号段与首号不变；>0xffff 必须显式 `content_id`）；`weapon_piece` 自动段
+  **0x7f00..0xfffe**。宿主 `rm.content_alloc` 按 kind 范围分配，catalog-only 可分配至 0xffffffff（到 `last` 即停，不回绕）。
 - 占号表由宿主 `RmHost` 维护（`runtime_mod.c`：`RmClaim`），同一 ID 对任何模组（包括同一模组）只允许一次；模组
   `rollback_mod`/卸载/shutdown 时自动释放（`rm_host_claims_release`）。`mhgu.weapon` 的 `data_id`/`icon_slot` 自动使用它；
   低层 `content.register_weapon` 仍不强制占号（保持旧行为）。旧宿主没有这两个函数时 `mhgu` 回退到模组内分配器。
 - 测试：`tests/test_runtime_mod.c::test_mhgu_content_ids` 覆盖跨模组显式冲突报错（`... 0x7f40 already claimed by mod
-  registry-id-a`）、卸载后释放、跨模组自动分配（0x7f00/0x7f01）、重载后重用；无头 `make ci` **1689 checks**（含 `test-runtime-pcm`/`test-mod-shaders`）、leak 正常 **1689/0** / skip-WASM 1410/0（valgrind 0/0；run213）。
+  registry-id-a`）、卸载后释放、跨模组自动分配（0x7f00/0x7f01）、重载后重用；`test_u28a_catalog_content32` 覆盖 8 个
+  catalog-only 类的 >0xffff 占号/元数据/列表/实例/自动分配/冲突与释放、guest 绑定类 >0xffff 拒绝、`mhgu.lua` 上限与
+  0x10000/0x12345678/0xfffffffe 全 u32 保留；无头 `make ci`（2026-12-31 U28a 后 `test-runtime-mod` **2906** 双后端；含 `test-runtime-pcm`/`test-mod-shaders`）、
+  `make leak-runtime-mod` 见证据。
 - **编号空间与上限（2026-12-30 核对；详见 `docs/evidence/2026-12-30-registry-limits.md`）**：
-  - `content_kind` 的 `lo/hi` **不变**：所有 `hi` 已到 u16（65535）或 guest 上限（`icon_slot` 255、`style_id` 65535、`weapon_type` 65535）；`weapon_piece`/`icon_slot`/`style_id`/`model_id`/`weapon_type` 是 guest 侧 ID/u16 或 u8，`item`/`equipment`/`trait`/`monster`/`quest`/`map`/`recipe`/`custom` 是 RM catalog-only 命名空间（`content_id` 只写 `content_meta`，guest 不消费；native 行使用独立 `row.id`/`quest_id`）。
+  - `content_kind` 的 guest 绑定类范围**不变**：`weapon_piece` 0x100..0xffff、`style_id` 10..0xffff、`weapon_type` 16..0xffff、`icon_slot` 128..255、`model_id` 0..0xffff；U28a 只把 8 个 RM catalog-only 类的 `hi` 抬到 `0xffffffff`（`item`/`equipment`/`trait`/`monster`/`quest`/`map`/`recipe` 0x100..0xffffffff，`custom` 1..0xffffffff）。这些 `content_id` 只写 `content_meta`，guest 不消费；native 行使用独立 `row.id`/`quest_id`。
   - 自动分配段扩展：`mhgu` 武器 `0x7f00..0xfffe`（33,023 槽；`0xffff` 仅显式；自动号超过 ~0x9c3f 后可能与旧 `mhgu-mods` 项目高位号段 40000+ 重叠，guest 注册时同表冲突会拒绝，显式 `data_id` 优先）；metadata catalog `0x7000..0x7fff → 0x7000..0xffff`（每 kind 36,864 槽，既有首号 0x7000/0x7f00 不变）。`content_alloc` 线性扫描，极端大量 claim 时成本上升（后续可加位图/哈希索引）。
   - `icon_slot` 128..255 为 **硬上限**（guest `register_icon(u8)`、`ICONS` u8、`Option<u8>`、`u8::try_from`；0..127 原生图集，128 私有槽）→ 保留 128..255 并文档化；>255 需 guest JSON/registry/icon map/`draw` 全改 u16 + WPN9 旧服务兼容，未实现。
-  - **32-bit ID 路径（U28）未实现；V18 B1 只留占位**：内部 `RmClaim.id`/`RmInstance.content_id` 仍是 u16（ABI 结构 `RmCatalogV1`/`RmNativeInstanceV1` 字段已是 u32，但 guest 武器/防具/道具/风格/怪物/地图/图标字段与存档/WID2 网络均为 u16/u8；quest 已是 u32）。按 issue #85 结论：**U28a**（8 个 catalog-only kind：item/equipment/trait/monster/quest/map/recipe/custom 的 host 侧 u32，不动公共 ABI/guest 格式）作为**独立 PR**与 B1 并行/紧随，**本 B1 PR 未包含**（U28a 能力信号提案：新增 `0x0006 content32.catalog`，`0x0003` 留给 U28b；见 [IDENTITY](RUNTIME-MODS-ABI-V18-IDENTITY.md)）；**U28b**（guest ID 类 >0xffff、WID3/存档 v4（提案；当前 `VERSION=2`/`PARAMETERS_VERSION=3` 已占用））等具体案例再立项，B1 能力表保留 `0x0003 content32` 占位（0/0）。不改 `RmCatalogV1`/v17 布局；详见 §11.7 与 [RFC](RUNTIME-MODS-ABI-V18-RFC.md)。
+  - **U28a 已实现（host 内部 u32；公共 ABI 不变）**：`RmClaim.id`/`RmInstance.content_id` 现为 `uint32_t`；`content_kind()` 对 8 个 catalog-only 类返回 `0x100..0xffffffff`（`custom` 1..0xffffffff）；`content_claim_used/add/find`、自动分配/`content_alloc`（到 `0xffffffff` 不回绕）、`content_query_get`（不再硬编码 `id > 0xffff`）、meta/at/count、instance create/get/at 都保留完整 u32；guest 绑定类仍按上表范围拒绝 >0xffff / >255 并给出范围错误；`content_query_get` 对 guest 类 >0xffff 仍返回 0。公共结构 `RmNativeContentClaimV1.id`/`RmCatalogV1.id/content_id/first/last`/`RmNativeContentQueryV1`/`RmNativeInstanceV1.create/get` 原本就是 u32，v18 表仍 **1016 B**、导出数仍 **69**、`RmCatalogV1` 仍 8296 B、v17 992 B/v13 944 B 不变。能力信号为 **`0x0006 content32.catalog` = `1 / 1 / 0`**（U28a 起宣告）；`0x0003 content32` 继续 0/0 留给 U28b。Lua `rm.content_claim/content_alloc/content_meta/content_meta_get/instance_create` 参数上界改为 `0..0xffffffff`（guest 类由宿主范围校验拒绝）；`mhgu.lua` 显式 metadata `content_id` 改为 `0x100..0xffffffff`（auto 段仍 `0x7000..0xffff`）。详见 [证据](evidence/2026-12-31-u28a-content32.md)。
+  - **U28b 未实现（延后）**：guest 绑定类（`weapon_piece`/`style_id`/`model_id`/`weapon_type`/`icon_slot`）与 guest 表/存档/WID2/TAG 仍是 u16/u8；>0xffff 需格式 v2（WID3/新 `mAttr` 编码/存档 v4（提案；当前 `VERSION=2`/`PARAMETERS_VERSION=3` 已占用）/WPN10 或独立导出）。等具体案例再立项；`0x0003 content32` 保持 0/0 占位；`map` 72 槽另开 issue、不并入 V18。详见 §11.7 与 [RFC](RUNTIME-MODS-ABI-V18-RFC.md)。
 
 #### 5.3.3 全局内容元数据（P2，跨模组）：`rm.content_meta` / `rm.content_meta_get` / `rm.content_list`
 
@@ -558,6 +565,8 @@ rm.content_list(kind)                    -- { {id=..., owner=..., meta=...}, ...
 
 - 宿主 `RmClaim` 的 `json` 字段保存归属模组的 JSON 描述（≤8192B）；跨模组/跨 Lua 状态可查，用于原生注册表/交易/UI/其他模组解析
   其他模组注册的内容；模组回滚/卸载/shutdown 自动释放（`rm_host_claims_release`）。
+- U28a 起 `rm.content_meta`/`content_meta_get`/`content_list` 的 `id` 跟随 kind 范围：catalog-only 类可到 `0xffffffff`（`content_list` 返回
+  完整 u32 `id`，不截断）；guest 绑定类仍受 u16/u8 上限约束（`content_meta_get` 越界返回 nil；`content_meta` 报 `invalid args`）。
 - `mhgu` 对每个武器在 `finalize()` 后自动写 `weapon_piece` 元数据：
   `{"id":"<ns:path>","name":"...","piece_id":N,"kind":K,"base_id":B,"icon_slot":S|null,"style":"<style id>"|null,"obtain_box":true|false,"box_level":L}`；
   日志 `mhgu: content meta set for weapon_piece 0x...`。
@@ -602,8 +611,8 @@ rm.content_list(kind)                    -- { {id=..., owner=..., meta=...}, ...
 #### 5.3.4 P2.3 内容目录 ID：`item`/`equipment`/`trait`/`monster`/`quest`/`map`/`recipe`
 
 - `mhgu.item()/equipment()/effect()/trait()/monster()/quest()/map()/recipe()` 现在除校验/保留元数据外，还会：
-  - 为每个条目分配/占号 `content_id`（显式 `content_id=0x100..0xffff` 经 `content_claim` 全局占号；省略时从 `0x7000..0xffff` 按 kind
-    自动分配；`trait`/`effect` 共用 trait 命名空间；每 kind 独立命名空间）；
+  - 为每个条目分配/占号 `content_id`（U28a：显式 `content_id=0x100..0xffffffff` 经 `content_claim` 全局占号，>0xffff 的 catalog ID
+    必须显式；省略时仍从 `0x7000..0xffff` 按 kind 自动分配（旧 u16 自动段不变）；`trait`/`effect` 共用 trait 命名空间；每 kind 独立命名空间）；
   - 写对应 `content_meta`：`{"id":"ns:path","name":"...","kind":"item|equipment|...","content_id":N[, "recipe_kind":"shop",
     "item":"<id>","target":"<id>","materials":[...]][, catalog 字段]}`；`rm.content_list(kind)` 可跨模组枚举；卸载自动释放。
 - **目录字段校验/导出**（`validate_meta_fields`）：数值字段 `base_id` 0..65535、`rarity`/`grade`/`rank` 0..10、`price` 0..99999999、
@@ -634,7 +643,7 @@ rm.content_list(kind)                    -- { {id=..., owner=..., meta=...}, ...
   - `box`：boolean 或 `{level=1..32}`；`shop`：boolean 或 `{price,rank,stock}`（≥0）；`forge`：boolean 或 `{materials={{item,qty}...}, price}`
     （`item` 为命名空间 ID 或数字 item id，`qty>=1`）；`upgrade`/`derive`：boolean 或表；`notes` 字符串。
   - `weapon_piece` meta 新增 `"obtain":{...}`（box/shop/forge/upgrade/derive 摘要），供交易/UI/其他模组读取（`rm.content_list("weapon_piece")`）。
-- **`mhgu.recipe`**：`kind=shop|forge|upgrade|derive`；可选 `content_id`（0x7020 等全局 recipe ID）、`target`（命名空间内容 ID，如武器/装备）、
+- **`mhgu.recipe`**：`kind=shop|forge|upgrade|derive`；可选 `content_id`（0x7020 等全局 recipe ID；U28a 后可到 0xffffffff）、`target`（命名空间内容 ID，如武器/装备）、
   `item`（命名空间或数字 item ID）、`price`（≥0）、`materials={{item,qty}...}`；写 `recipe` 元数据
   `{id,name,kind,content_id,recipe_kind,target,item,price,materials}`。
 - 无头 `test_mhgu_trade_catalog`：`registry-trade`（weapon 0x7f60，obtain box/shop/forge/upgrade/derive + 两条 recipe 0x7020/0x7021）
@@ -647,6 +656,7 @@ rm.content_list(kind)                    -- { {id=..., owner=..., meta=...}, ...
 
 - 独立导出（`runtime/mod_native_content.h`；无需 `RmHostApi`，dlsym/GetProcAddress）：`RmNativeContentQueryV1 { size, version=1,
   meta_get(kind,id,owner,json), meta_count(kind), meta_at(kind,index,&id,owner,json) }`；只读查询 `RmClaim` 元数据目录；字符串截断安全。
+  U28a 后 `id` 为完整 u32（此前 `meta_get` 对 `id > 0xffff` 直接返回 0；catalog-only 类现可查 >0xffff，guest 绑定类越界仍返回 0）。
 - 写路径（v1，传 `api`）：`rm_native_content_claim_v1(api, {kind,id(0=自动),json,out_id})` 与 `rm_native_content_meta_set_v1(api,
   kind,id,json)`；与 Lua 共用 `RmClaim`（显式/自动/冲突/释放），metadata 失败回滚；native 模组可直接注册并描述自己的武器/风格/内容 ID。
 - 测试：`tests/native_content_mod.c` + `test_native_content_query`（Lua 注册 `nativemeta:blade` 0x7f70，native fixture 经 dlsym 读到
@@ -665,8 +675,8 @@ rm.instance_delete(id)                              -- true | nil, err（仅属�
 mhgu.give(weapon_id, {level=1..32, meta=json?})     -- 为已 finalize 的武器创建 weapon_piece 实例并返回实例 id
 ```
 
-- 宿主 `RmInstance`（`runtime_mod.c`）：自动递增实例 ID（shutdown 重置）、属主模组、kind、content_id、level、JSON 属性；内容必须已由 `RmClaim`
-  占号（保证实例引用有效）；跨模组可读/可枚举，但 update/delete 仅属主；模组回滚/卸载/shutdown 自动释放（`rm_host_instances_release`）。
+- 宿主 `RmInstance`（`runtime_mod.c`）：自动递增实例 ID（shutdown 重置）、属主模组、kind、content_id（U28a 起 `uint32_t`，catalog-only 可 >0xffff）、
+  level、JSON 属性；内容必须已由 `RmClaim` 占号（保证实例引用有效）；跨模组可读/可枚举，但 update/delete 仅属主；模组回滚/卸载/shutdown 自动释放（`rm_host_instances_release`）。
 - `mhgu.give` 默认 meta 为 `{"weapon":"<id>","level":L}`；实例不写存档，属于运行时全局实例表（存档获取仍走 `obtain.box`/`save_custom_weapon.py`）。
 - native 侧（P2.1）：独立导出 `rm_native_instance_v1`（`runtime/mod_native_content.h`，version 1 `RmNativeInstanceV1{size,version,create,get,count,at,update,remove}`）
   与 Lua 共用同一实例表；create/update/remove 传 `api`，get/count/at 只读；native fixture 通过 dlsym 创建/查询/更新/删除并将卸载释放交给 Lua 侧检查。
@@ -738,9 +748,9 @@ Native 和 WASM 不经过 Lua。旧名 `rm.forge_content`、`rm_native_forge_con
 
 **RM 目录与实例**：WASM `rm_catalog_v1(&row)`、Native `rm_native_catalog_v1(api,&row)` 和 Lua §5.3.1/§5.3.3 共用目录。用 [RmCatalogV1](../runtime/mod_native_content.h) 清零后设 `size=sizeof row`、`op`、`kind`，字符串须以 NUL 结束。成功返回 0，失败或未找到返回 -1。
 
-- `kind="custom"`（1..65535）供模组定义自己的数据，三端共享占号规则，跨模组重号会拒绝。Lua 示例：`assert(rm.content_claim("custom", 23)); assert(rm.content_meta("custom", 23, '{}'))`。它不是新的 GU 表或 `register_content` 顶层字段。
+- `kind="custom"`（U28a：1..0xffffffff；`0xffff`/旧值保持有效）供模组定义自己的数据，三端共享占号规则，跨模组重号会拒绝。Lua 示例：`assert(rm.content_claim("custom", 23)); assert(rm.content_meta("custom", 23, '{}'))`。它不是新的 GU 表或 `register_content` 顶层字段。
 - `RM_CONTENT_CLAIM` 占指定 `id`，`RM_CONTENT_ALLOC` 取闭区间 `first..last` 最低空号，结果写回 `id`。`RM_CONTENT_META` 只允许占号方写 `json`（≤8192 字节）。`GET` 按 ID 读取，`COUNT/AT` 仅枚举带元数据的项。
-- `RM_INSTANCE_CREATE` 对已占号的 `content_id` 新建实例，返回实例 `id`。`UPDATE/DELETE` 只允许实例所有者调用；`level` 为 0..32，`json` ≤4096 字节。`GET/COUNT/AT` 可跨模组读取，实例 `COUNT/AT` 的 `kind` 留空表示全部种类。占号表与实例表都是动态向量，不设条数上限（旧 `65536` 实例上限已移除）；实例 `id` 为 `u32` 单调递增，`content_id` 仍受各 kind 的 `u16` 范围约束，内存不足时返回错误。
+- `RM_INSTANCE_CREATE` 对已占号的 `content_id` 新建实例，返回实例 `id`。`UPDATE/DELETE` 只允许实例所有者调用；`level` 为 0..32，`json` ≤4096 字节。`GET/COUNT/AT` 可跨模组读取，实例 `COUNT/AT` 的 `kind` 留空表示全部种类。占号表与实例表都是动态向量，不设条数上限（旧 `65536` 实例上限已移除）；实例 `id` 为 `u32` 单调递增；`content_id` 受各 kind 的占号范围约束（U28a：catalog-only 类 `0x100..0xffffffff` / `custom` `1..0xffffffff`；guest 绑定类仍为 u16/u8 上限），内存不足时返回错误。
 - `COUNT` 写回 `count`；`AT` 按从 0 开始的 `index` 读，返回的 `kind` 可能改变。目录和实例是运行时数据，不等同于游戏装备箱或扩展存档。
 
 
@@ -974,7 +984,7 @@ mhgu.finalize()
 5. **图标**：详情/大预览/右侧列表/队伍/通用 `0x76ea38` 列表行已覆盖（run90/95/96/97/98/105）；**公会卡装备行**由 `0x7A41A0` AFTER hook 覆盖（run139/140，run141 回归）；装备箱/商店/工房/管理行的 Relink 私有槽已做 ARM 回放，仍需逐屏实测。
 6. **多模组全局注册**：命名空间/类型注册项（`registry.lua`）仍是模组内；**数字 ID** 已由宿主 `RmClaim` 表
    （`rm.content_claim`/`rm.content_alloc`）跨模组占号/分配（weapon_piece 0x100..0xffff、icon_slot 128..255、
-   style_id 10..65535、model_id；以及 §5.3.1 的 weapon_type 16..65535、custom 1..65535）。**全局装备/内容实例**已落地：`rm.instance_*`/`mhgu.give` + native `rm_native_instance_v1`，
+   style_id 10..65535、model_id；以及 §5.3.1 的 weapon_type 16..65535；**U28a 后 catalog-only 8 类可到 `0xffffffff`**，`custom` 1..0xffffffff，guest 绑定类仍 u16/u8）。**全局装备/内容实例**已落地：`rm.instance_*`/`mhgu.give` + native `rm_native_instance_v1`，
    `obtain.box` 自动创建默认实例并写入 `obtain.json`。这与 Relink 角色扩展记录是两条路径。
 7. **游戏语言表**：`locale` 表用于自有 UI/日志/手册；全局游戏文本表替换仍未提供（§5.3.8 仅地图 `names` 支持 9 语言）。
 8. **内容表**：§5.3.8 之外默认只保留元数据；注册 `effect_presets/trait_presets` 还需要对应的模板实现。
@@ -1055,7 +1065,7 @@ mhgu.finalize()
 - **HUD `hud`**：`draw(ctx)` + `x,y,w,h`；与 `style.gauge` 二选一或并存。
 - **交易/获取目录**：`weapon.obtain={box,shop={price,rank,stock},forge={materials,price},upgrade,derive}` 与 `mhgu.recipe{kind,target,item,price,materials,content_id}` 均已结构校验并写入 `weapon_piece`/`recipe` 元数据（见 REGISTRY §5.3.5）；显式原生交易见 §5.3.8。
 - **装备/内容实例**：`mhgu.give(weapon_id,{level,meta})` / `rm.instance_*` 创建/查询/更新/删除全局实例（属主校验、跨模组可读、卸载释放；实例不直接写存档）。
-- **内容目录 ID**：`item/equipment/effect/trait/monster/quest/map/recipe` 可显式 `content_id=0x100..0xffff` 或自动分配（0x7000..0xffff，按 kind），并写 `content_meta`（见 REGISTRY §5.3.4）；这些 `content_id` 是 catalog-only，不等于 guest 表 ID。
+- **内容目录 ID**：`item/equipment/effect/trait/monster/quest/map/recipe` 可显式 `content_id=0x100..0xffffffff`（U28a；>0xffff 必须显式）或自动分配（旧 `0x7000..0xffff`，按 kind），并写 `content_meta`（见 REGISTRY §5.3.4）；这些 `content_id` 是 catalog-only，不等于 guest 表 ID。
 - **跨模组内容元数据**：`rm.content_meta(kind,id,json)`/`rm.content_meta_get`/`rm.content_list`；`mhgu` 自动为武器写 `weapon_piece`
   元数据，供其他模组/原生/交易 UI 解析（见 REGISTRY §5.3.3）。
 - **元数据保留项**：`recipe/item/equipment/effect/trait/monster/quest/map/locale/asset/command`；当前 `mhgu.get/entries`
@@ -2257,7 +2267,7 @@ python3 sdk/runtime-mod/rmod_audit.py repo/mods/* --json > audit.json
 | `0x0003` | `RM_CAP_CONTENT32_V1` | `0 / 0 / 0` | U28b 占位（>0xffff 内容 ID）；未实现 |
 | `0x0004` | `RM_CAP_ICON16_V1` | `0 / 0 / 0` | U29 占位（u16 图标槽/WPN9 v2）；未实现 |
 | `0x0005` | `RM_CAP_RENDER_EFFECTS_V1` | 动态：导出了 `rm_native_effects_v1` 时 `1 / 1 / 0x1`（experimental）；否则 `0 / 0 / 0` | 区分普通版 vs 启用 Effekseer 的 build；不表示资源可用 |
-| `0x0006` | `RM_CAP_CONTENT32_CATALOG_V1` | `0 / 0 / 0`（B1.1 **不宣告**；预留/提案） | U28a（8 个 catalog-only kind host 侧 u32）的能力信号预留，见 [IDENTITY](RUNTIME-MODS-ABI-V18-IDENTITY.md)；与 `0x0003 content32`（U28b）区分；U28a PR 定是否启用 |
+| `0x0006` | `RM_CAP_CONTENT32_CATALOG_V1` | `1 / 1 / 0`（U28a 起宣告） | U28a：8 个 catalog-only kind（item/equipment/trait/monster/quest/map/recipe/custom）的 host 侧 u32 ID；guest 绑定类仍 u16/u8 并拒绝 >0xffff。与 `0x0003 content32`（U28b 占位 0/0）区分；具体规则见 §5.3.1 与 [证据](evidence/2026-12-31-u28a-content32.md) |
 | 其它/未知/0 | — | `0 / 0 / 0`（已应答） | 未知能力按不可用处理；不报错、不拒绝宿主 |
 
 **Native**：`int (*capability_query)(const RmHostApi *api, RmCapabilityQueryV1 *query)`；结构 24 B：
@@ -2423,8 +2433,10 @@ optional_capabilities = 0x0005
 - 旧模组不写这两个键不受影响；旧宿主忽略未知 `[mod]` 键。**需要 v18 能力且必须硬失败的模组仍应声明
   `native_abi_min = 18`**（旧宿主不识别能力键，会按旧协商加载；旧宿主也无法运行用到 v18 表字段/新导入的代码）。
 - `rmod_check.py`：结构性错误（空/非法 token/非法版本/重复/超 16）报 **error**；未知能力 ID、保留/预留占位
-  `0x0003`/`0x0004`/`0x0006`、`@min_version` 高于本宿主能力版本、同 ID 同现 required/optional 报 **warning only**。
-  已知能力表与 §11.2 一致；warning 如 `needs reserved capability 0x0006 (content32.catalog) @1, this host provides v0 (...)`。
+  `0x0003`/`0x0004`、`@min_version` 高于本宿主能力版本、同 ID 同现 required/optional 报 **warning only**。
+  已知能力表与 §11.2 一致（U28a 后 `0x0006 content32.catalog` = v1，`@1`/无版本不再告警）；warning 如
+  `needs reserved capability 0x0003 (content32) @1, this host provides v0 (...)` 或
+  `needs capability 0x0006 (content32.catalog) @2, this host provides v1 (...)`。
 
 ### 11.7 协商矩阵、v17/v13 兼容与 U28–U33 状态
 
@@ -2434,13 +2446,13 @@ optional_capabilities = 0x0005
 无交集；v18→v17 与 v17→v13 都只在**未留下宿主状态**时允许回退（否则 `init failed after registering host state;
 not retrying older ABI`）；无交集错误动态列 `v13`/`v17`/`v18`；非法范围 `bad native ABI range`。
 
-**U28–U33 状态（2026-12-31，V18 B1.1 后；以 STATUS/RFC 为准）**：
+**U28–U33 状态（2026-12-31，V18 B1.1 + U28a 后；以 STATUS/RFC 为准）**：
 
 | 编号 | 主题 | 状态 |
 | --- | --- | --- |
-| U28a | 32-bit 内容 ID：8 个 catalog-only kind（item/equipment/trait/monster/quest/map/recipe/custom）host 侧 u32、不动公共 ABI/guest 格式 | **未实现/未包含在 B1 PR**；按 issue #85 结论作为**独立 PR**与 B1 并行/紧随；不升 ABI，不改 `RmCatalogV1`/v17 视图；`0x0003 content32` 仍为 U28b 占位 0/0；头文件已预留 `RM_CAP_CONTENT32_CATALOG_V1=0x0006`（B1.1 不宣告、0/0；U28a PR 定是否启用） |
+| U28a | 32-bit 内容 ID：8 个 catalog-only kind（item/equipment/trait/monster/quest/map/recipe/custom）host 侧 u32、不动公共 ABI/guest 格式 | **已实现（独立 PR，2026-12-31；仅离线验证）**：`RmClaim.id`/`RmInstance.content_id` → u32；catalog-only `hi=0xffffffff`（custom 1..0xffffffff）；Lua 5 处 `0xffff` 上界与 `mhgu.lua` metadata 上限对齐；`0x0006 content32.catalog` = `1/1/0`；guest 绑定类仍拒绝 >0xffff；不升 ABI、不改 `RmCatalogV1`/v17 视图；`0x0003 content32` 仍为 U28b 占位 0/0。证据 [2026-12-31-u28a-content32.md](evidence/2026-12-31-u28a-content32.md) |
 | U28b | >0xffff 的 guest 绑定类 ID（weapon_piece/style_id/model_id/weapon_type/icon_slot）与格式 v2（WID3/`mAttr`/存档 v4（提案）/WPN10 或独立导出） | **未实现/延后**；等具体 >0xffff 案例再立项；按 [注册表上限评估](evidence/2026-12-30-registry-limits.md)、[IDENTITY](RUNTIME-MODS-ABI-V18-IDENTITY.md) 与 [RFC](RUNTIME-MODS-ABI-V18-RFC.md)；禁止截断/回绕/静默重映射；迁移前备份、旧版不能安全回写时拒绝 |
-| U29 | >255 私有图标槽（u16 图标槽/WPN9 v2） | **未实现/未进入 B1**；`0x0004 icon16` 占位 0/0；方向为保留旧 `register_icon(u8)`/WPN9 布局、新增 u16 路径（维护者倾向独立导出 `mhgu_register_icon_v2`，U29 设计定稿）；`map` 72 槽另开 issue、不并入 V18 首发 |
+| U29 | >255 私有图标槽（u16 图标槽/WPN9 v2） | **未实现/未进入 B1/U28a**；`0x0004 icon16` 占位 0/0；方向为保留旧 `register_icon(u8)`/WPN9 布局、新增 u16 路径（维护者倾向独立导出 `mhgu_register_icon_v2`，U29 设计定稿）；`map` 72 槽另开 issue、不并入 V18 首发 |
 | U30 | 环境/入口分离（manifest client/server/both、独立入口、服务端禁用 render/HUD/touch） | **未实现**；B1 仅交付 `environment_get` 查询（当前只报 client）与 `0x0002` 能力=1/1（接口就绪，不宣称 server）；完整环境/入口需先有 headless/服务端运行时（B3） |
 | U31 | 联机握手（协议版本 + mod 清单摘要 + api/native_abi + 关键内容 ID；拒绝/降级；双实例验证） | **未实现**；**B4-min 最小握手**设计见 [HANDSHAKE](RUNTIME-MODS-ABI-V18-HANDSHAKE.md)，**必须先于 B2 新格式启用**；完整 B4 随后；离线单人跳过；旧端无握手保留旧组合、不发其无法解码的 v2 数据 |
 | U32 | 生命周期阶段/钩子、就绪与失败原因、按 owner 回滚 | **部分落地（B1.1 + B1.2 报告）**：阶段（PRE/REGISTER/SETUP/READY/SHUTDOWN）+ native/Lua hooks + `rm_mod_ready_v1`/`rm_mod_state_v1`（Lua/WASM 查询）+ 阶段 hooks 的 owner 清理；**B1.2 报告部分**：`compatibility.json` schema 2（`host`/模块 ABI/能力/注册结果/`hook_order`/`identity` unkeyed/`resources` 静态子集/`reason` 安全码，§11.9）；**剩余**：身份/归属映射（逻辑键/`mapping_version`/映射文件，B1.2b）、特效 owner 计数/失败回滚（B1.2b/U32 follow-up）、按内容批次/依赖的更细粒度就绪（B1.2b/B2）、热重载前置（未实现） |
@@ -2451,18 +2463,20 @@ not retrying older ABI`）；无交集错误动态列 `v13`/`v17`/`v18`；非法
 - **已验证（Linux 无头/CI）**：`tests/test_native_abi.c` 的 v18/v17/v13 布局/结构断言；`tests/native_abi_mod.c` 协商 modes；
   `tests/test_runtime_mod.c` 能力/生命周期/就绪/状态/manifest 能力/阶段过渡/回滚/环境用例；`tests/test_rmod_check.py`
   能力键校验；`make test-native-abi`、`make test-runtime-mod`、`make ci`、`make leak-runtime-mod`；N-1 旧视图/旧模组夹具。
-  精确命令、计数与输出见 [`evidence/2026-12-31-abi-v18-b1.md`](evidence/2026-12-31-abi-v18-b1.md) 与 [STATUS](RUNTIME-MODS-STATUS.md)。
+  U28a 另由 `tests/test_runtime_mod.c::test_u28a_catalog_content32`（Lua 全 8 类 >0xffff / guest 类拒绝 / 冲突 / 实例）、
+  `tests/native_content_mod.c`（native claim/meta/instance >0xffff 与 guest 拒绝）、`tests/wasm_monster_mod.c`（WASM
+  `rm_catalog_v1` 32-bit）、`tests/native_abi_mod.c`/`native_v18_mod.c`/`wasm_v18_mod.c`（`0x0006` = 1/1/0）覆盖。
+  精确命令、计数与输出见 [`evidence/2026-12-31-abi-v18-b1.md`](evidence/2026-12-31-abi-v18-b1.md)、
+  [`evidence/2026-12-31-u28a-content32.md`](evidence/2026-12-31-u28a-content32.md) 与 [STATUS](RUNTIME-MODS-STATUS.md)。
 - **未验证/限制**：真实游戏、Windows、Android、Android ARM64、联机双实例、存档迁移/回滚、特效 owner 失败回滚与资源库
   排空（`EFFEKSEER=1` Windows 构建；B1.1 不实现）、旧外部插件（Anime Toon 等）实机回归、`rmod_check` 与宿主在未知/
   边界清单上的全部组合。未实机项不得宣传为稳定（RFC §9 验证矩阵）。
-- **B1.1 PR 不包含**：U28a/U28b/U29/U30/U31/U33 实现、B1.2 身份/诊断实现、B4-min/完整握手实现、格式 v2、特效 owner 计数。
-  这些按 [RFC](RUNTIME-MODS-ABI-V18-RFC.md) 分阶段推进。**B1.2 进展（2026-12-31）**：诊断报告 schema 2 已落地（§11.9，仅 Linux
-  无头验证）；身份映射（逻辑键/归属/`mapping_version`）、effects owner 计数/回滚、`formats` 的 save/icon/迁移摘要与
-  `handshake` 仍**未实现**（B1.2b/B2/B4-min）。
+- **后续阶段未包含**：U28b/U29/U30/U31/U33 实现、B1.2b 身份映射（逻辑键/归属/`mapping_version`/`mapping.json`）、effects owner 计数/回滚、B4-min/完整握手实现、格式 v2。
+  这些按 [RFC](RUNTIME-MODS-ABI-V18-RFC.md) 分阶段推进。**进展（2026-12-31）**：**U28a 已独立交付**（catalog-only 8 类 host 侧 u32 + `0x0006`，§5.3.1/§11.7）；**B1.2 报告部分已合入**（诊断报告 schema 2，§11.9，仅 Linux 无头验证）；身份映射（逻辑键/归属/`mapping_version`）、effects owner 计数/回滚、`formats` 的 save/icon/迁移摘要与 `handshake` 仍**未实现**（B1.2b/B2/B4-min）。
 
 ### 11.9 兼容性报告 schema 2（B1.2 报告部分，2026-12-31）
 
-> 状态：已实现于 `feat/abi-v18-b12-report`（Linux 无头/CI）；**仅诊断输出**，不影响 ABI/派发/加载语义。完整字段/消费者约定/限制见
+> 状态：已实现并合入（PR #89；Linux 无头/CI）；**仅诊断输出**，不影响 ABI/派发/加载语义。完整字段/消费者约定/限制见
 > [RUNTIME-MODS-COMPAT.md](RUNTIME-MODS-COMPAT.md)；测试/输出见 [证据](evidence/2026-12-31-abi-v18-b12-report.md)。
 
 - **文件/动作不变**：仅 F1 显式 `rm.manage:export-compat` 写 `<runtime_mods>/compatibility.json`（tmp + 原子替换）；启动不写；schema `1 → 2`，

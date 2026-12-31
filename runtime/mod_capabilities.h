@@ -13,8 +13,10 @@
 #define RM_CAP_CONTENT32_V1 0x0003u  // RESERVED placeholder for >0xffff content IDs (U28b); supported=0
 #define RM_CAP_ICON16_V1 0x0004u     // RESERVED placeholder for u16 icon slots (U29); supported=0
 #define RM_CAP_RENDER_EFFECTS_V1 0x0005u // experimental: optional Effekseer playback export (rm_native_effects_v1)
-// RESERVED/PROPOSED for U28a (catalog-only 32-bit IDs; not advertised in B1.1, supported=0): distinct from
-// CONTENT32_V1 (0x0003) which stays reserved for the full format-v2 U28b; see IDENTITY doc.
+// U28a (supported=1, version=1, flags=0): host-side u32 catalog IDs for the 8 catalog-only kinds
+// (item/equipment/trait/monster/quest/map/recipe/custom; 0x100..0xffffffff, custom 1..0xffffffff). Guest-bound
+// kinds (weapon_piece/style_id/model_id/weapon_type/icon_slot) keep their u16/u8 ranges and still reject >0xffff.
+// Distinct from CONTENT32_V1 (0x0003), which stays reserved for the full format-v2 U28b (guest/save/network IDs).
 #define RM_CAP_CONTENT32_CATALOG_V1 0x0006u
 
 // RmCapabilityQueryV1.flags bits.
