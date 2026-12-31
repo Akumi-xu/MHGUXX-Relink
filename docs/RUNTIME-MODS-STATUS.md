@@ -6,11 +6,19 @@
 > [`RUNTIME-MODS-GUIDE.md`](RUNTIME-MODS-GUIDE.md)，路线图见 [`RUNTIME-MODS-ROADMAP.md`](RUNTIME-MODS-ROADMAP.md)，
 > 实机证据见 [`evidence/README.md`](evidence/README.md)。
 
-## Native ABI V18 B1.1（2026-12-31，`feat/abi-v18`，PR [#88](https://github.com/MHRelink/MHGUXX-Relink/pull/88)，待合入）
+## 1.1-preview 预览版（2026-12-31，run225）
+
+- **发布**：tag/pre-release **`1.1-preview`**（独立编号第二版；源码 `b225ee2e` + 发布文档提交）；Linux + Android 本机打包；**Windows zip 由组织 Windows 成员另行构建/上传**（发布时未附；`SHA256SUMS-1.1-preview.txt` 先含 Linux+Android；Windows 到位后追加并清理 `1.0-preview`）。
+- **内容**：`1.0-preview` 之后 156 commits——MHXX/MHGU 同入口（MHXX Switch 1.5.1；语音/后台 FPS/更新提示/完整 CJK/云存档/3DS 转换/Streamer/SGSR2/UI 语言/联邦 hub/启动器工具模式）、PR #68–#87、上游同步、Forge 修复、可选 Effekseer（`EFFEKSEER=1` 默认关）。
+- **ABI**：仍 **v17 / 992 B + 67 项导出**（普通构建；`EFFEKSEER=1` 另 18 个可选特效导出）；**V18 B1.1（PR #88）未合入本版**。
+- **验证**：`make ci` 2650×2、docs-links 114/0、`test-gu-content` OK、`test-actions` 2,983,536/0；干净 Linux 构建 + `make dist`（79,799,384 B，sha `88b73ef2…`）；Android debug 签名同 1.0 证书（182,630,645 B，sha `cc5eb450…`，versionCode 1501）。
+- **未验证**：真实游戏、Windows/Android 真机、OHOS、联机/多人、MHXX 实机全流程、Effekseer 启用版对照；Android 为 debug 签名；V18/后续不在本版。证据 [`evidence/p2/run225-1.1-preview-release.txt`](evidence/p2/run225-1.1-preview-release.txt)。
+
+## Native ABI V18 B1.1（2026-12-31，PR [#88](https://github.com/MHRelink/MHGUXX-Relink/pull/88) 已合入；`1.1-preview` 之后，进入下一预览版）
 
 **决策**：issue [#85](https://github.com/MHRelink/MHGUXX-Relink/issues/85) 协商定案方案 B（分阶段），先落 B1；**B4-min 最小握手必须先于 B2 新格式启用**；U28a 独立 PR；U28b 延后；U29 在 V18 表落地后 opt-in；U30 待 headless/服务端运行时。完整范围/契约/验证矩阵/开放问题见 [`RUNTIME-MODS-ABI-V18-RFC.md`](RUNTIME-MODS-ABI-V18-RFC.md)、[`RUNTIME-MODS-NATIVE-ABI-POLICY.md`](RUNTIME-MODS-NATIVE-ABI-POLICY.md)「V18 表」、API §11。
 
-**B1.1 交付（本 PR）**：
+**B1.1 交付（PR #88）**：
 
 - **v18 表**：`RM_NATIVE_API_VERSION=18`、`sizeof(RmHostApi)=1016`；在 v17 前缀（固定 **992 B**）后追加 `capability_query@992`、`lifecycle_register@1000`、`environment_get@1008`（不预留 `reserved[N]`）；v13 视图固定 **944 B**；旧视图/偏移/字段语义不变，旧模组零重编；未声明模组候选仍 `{17,13}`（永不含 18）。
 - **能力查询**：`RmCapabilityQueryV1` 24 B（含 `flags`；bit0 experimental）；能力 ID `0x0001` lifecycle(1/1)、`0x0002` environment(1/1)、`0x0003` content32(0/0 占位)、`0x0004` icon16(0/0 占位)、`0x0005` render.effects（动态：仅宿主导出 `rm_native_effects_v1` 时 1/1/experimental）、`0x0006` content32.catalog（U28a 预留/提案，0/0，B1.1 不宣告）；未知/非法能力返回 0 已应答/0；能力只答“接口是否存在/版本/实验性”，不答资源是否可用。Native `api->capability_query`、Lua `rm.capability`/`rm.capability_flags`、WASM `rm_capability_version`/`rm_capability_flags`。

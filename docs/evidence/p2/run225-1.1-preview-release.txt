@@ -1,0 +1,44 @@
+run225：1.1-preview 独立编号预览版发布（2026-12-31；Linux + Android 本机打包，Windows 由 Windows 成员另行上传）
+
+== 版本 / 基线 ==
+- 版本号：`1.1-preview`（独立编号第二版；上一版 `1.0-preview` 2026-12-29）。
+- 源码：`master` `b225ee2e`（2026-12-31 12:26:48 +0800）+ 发布文档提交；`1.0-preview..b225ee2e` 共 **156 commits**。
+- V18：B1.1 PR #88（`feat/abi-v18`）**未合入本版**；本版仍 Host ABI v17 / 992 B；exports 67（普通构建；`EFFEKSEER=1` 另 18 个可选特效导出）。
+- 内容：MHXX/MHGU 同入口（MHXX Switch 1.5.1；语音/后台 FPS/更新提示/完整 CJK/云存档/3DS 转换/Streamer/SGSR2/UI 语言/联邦 hub/启动器工具模式）；PR #68–#87（WASM indexed scene/#69 error/#70 CSV/#71 LDN endpoints/#72/#73/#74；#75 LDN status/#76 quest party/#77 style routing/#78 LDN diagnostics/#79 custom town/#80 compat report/#81 optional Effekseer/#82 xianjue-fx/#83 monster-attack-trace/#84 precise-roll/#86 room-kind/#87 effects SDK fix）；上游同步 #613/#622/#623/#624/#626/#629/#630 等 + Forge 修复。
+- `generated/gen.id` 仍为 `561a9ec084367a09`（与 1.0 相同；本版无新 `make gen` 输入变化；`obj/gamelib.id=f343ac80bc29280c`）。
+
+== 验证（Linux 维护机，2026-12-31）==
+- `make ci`：**rc=0**（`test-native-abi` v17/992、`test-layering`、`test-license-bundle`、`test-docs-links` 114/0、`test-audio-pack`、`test-rmod-sdk`、`test-effects`、`test-xianjue-fx`、`test-sdk-helpers`、`test-runtime-mod` LuaJIT **2650/0** + Lua54 **2650/0**、`test-mod-shaders`、`test-touch-buttons`、`test-settings-locale`、`test-roomkind`）。
+- `make test-gu-content`：**rc=0**（`Embedded GU adapter OK ...`）。
+- `make test-actions`：**2,983,536 checks, 0 failures**。
+- 导出：`EXPORTS=67`、`EFFECTS_EXPORTS=18`（`tools/check_host_symbols.py`）。
+
+== Linux 构建/打包 ==
+- 命令：`make clean` → `make -j$(nproc) VERSION=1.1-preview`（13:43:18–13:49:27，rc=0）→ `make dist VERSION=1.1-preview`。
+- 产物：`dist/Linux-MHGUXX-Relink.1.1-preview.tar.gz` **79,799,384 B**，sha256 `88b73ef23f3fcbbf398a50e05fd896fe0bc9054da28c5973f13d7a2c63d2f807`。
+- archive：26 entries；顶层 `Linux-MHGUXX-Relink/`（`mhguxx-relink`、`mhgugame.so`、`mhguxx-relink-updater`、`libmhgu_cloud.so`、`pipelines.list`、`licenses/*`、字体、空 `data/mods/cheats/bonus`；无游戏文件）；updater 含 `MHGUXX-Relink-updater/1.1-preview`；`mhguxx-relink` 含 `1.1-preview`。
+- 构建产物：`build/mhguxx-relink` 57,110,544 B；`build/mhgugame.so` 107,541,128 B；`build/mhguxx-relink-updater` 3,961,312 B。
+
+== Android 构建/打包 ==
+- 命令：`make -j$(nproc) PLATFORM=android ABI=arm64-v8a VERSION=1.1-preview APP_ID=io.github.morerokk.mhguxxrelink.preview APK_VERSION_CODE=1501 apk`（13:50:16–13:55:19，rc=0）。
+- 产物：`dist/Android-MHGUXX-Relink.1.1-preview-arm64.apk` **182,630,645 B**，sha256 `cc5eb4503bf87bb1e7da03dc2d37dd67c010bca710ce111dd4d73adeb7527469`；包 `io.github.morerokk.mhguxxrelink.preview`，versionName `1.1-preview`，versionCode `1501`（1.0 为 1500）。
+- 签名：`apksigner verify --print-certs` → `CN=Android Debug, O=Android, C=US`，SHA-256 `971521911422e775324f503335ca6326f204761b98c534bc03f71b308b3f6da0` = `~/.android/debug.keystore`，与 `1.0-preview` APK 同一证书（可直接覆盖升级；沿用 1.0 debug 签名约定，未使用 release-key）。
+
+== SHA256SUMS / 发布 ==
+- `dist/SHA256SUMS-1.1-preview.txt`：225 B，sha256 `93e6972b099a93824de033776ba016d3407421e270073a8950099d0595cbf1e5`；含 Linux + Android 两行（`dist/` 路径）；Windows zip 由组织 Windows 成员上传后追加。
+- GitHub pre-release：`1.1-preview`（tag `1.1-preview` 指向发布文档提交；title `1.1-preview — MHXX/MHGU 同入口 + Runtime Mods 预览版（独立编号第二版）`；isPrerelease=true）；资产：Linux tar、Android APK、SHA256SUMS（Windows zip 待 Windows 成员上传）。
+- 清理：`1.0-preview` **暂保留**至本版 Windows 资产补齐后再按 run209 约定删除（Windows zip 到位并更新 SHA 后执行）；更早预览版此前已清理。
+- 发布结果（发布后补记）：见下。
+
+== 未验证 / 限制 ==
+- Linux 新包真实游戏内 smoke 未跑；Windows/Android 真机、OHOS 构建/HAP、联机双客户端/多人、MHXX 实机全流程、Effekseer 启用版 vs 普通版对照未验证；Android 为 debug 签名；V18 B1.1（PR #88）与 B2/U28/U29 等不在本版。
+
+== 发布结果（发布后补记，2026-12-31）==
+- GitHub pre-release：https://github.com/MHRelink/MHGUXX-Relink/releases/tag/1.1-preview （title `1.1-preview — MHXX/MHGU 同入口 + Runtime Mods 预览版（独立编号第二版）`；`isPrerelease=true`；published `2026-12-31T05:58:28Z`；tag `1.1-preview` → annotated tag `50135094557c61b3321c583849bdacc55ebb655c` → commit `73afb379`）。
+- 远端资产 digest 与本地完全一致：
+  - `Linux-MHGUXX-Relink.1.1-preview.tar.gz` 79,799,384 B → `sha256:88b73ef23f3fcbbf398a50e05fd896fe0bc9054da28c5973f13d7a2c63d2f807`
+  - `Android-MHGUXX-Relink.1.1-preview-arm64.apk` 182,630,645 B → `sha256:cc5eb4503bf87bb1e7da03dc2d37dd67c010bca710ce111dd4d73adeb7527469`
+  - `SHA256SUMS-1.1-preview.txt` 225 B → `sha256:93e6972b099a93824de033776ba016d3407421e270073a8950099d0595cbf1e5`
+- **Windows zip 待补**：由组织内 Windows 成员构建/上传后，追加到 release 资产并把 `sha256  dist/Windows-MHGUXX-Relink.1.1-preview.zip` 追加进 `SHA256SUMS-1.1-preview.txt`（如有 release 资产需同步更新 SHA 文件，上传新 SHA 文件）。
+- 旧 `1.0-preview`：**暂保留**（Windows 用户过渡；1.1 Windows 资产补齐后按 run209 约定删除 release/tag）。
+- 未做：Linux 新包游戏内 smoke；Windows/Android 真机；OHOS；联机/多人；MHXX 实机全流程；V18 B1.1（PR #88）未合入本版，合入前需先解决发布文档与 V18 文档的合并冲突。

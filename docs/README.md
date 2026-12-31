@@ -11,7 +11,8 @@
 | [README.md](../README.md)（及 `README.en/zh-CN/...`） | 项目介绍、平台支持、构建/安装、鸿蒙/HarmonyOS、**Runtime Mods（RM API）总览** |
 | [FAQ.md](../FAQ.md)（多语言 `FAQ.*.md`） | 常见问题（含鸿蒙手机/PC、模组、存档等） |
 | [PR-AUDIT-GENERAL-API.md](PR-AUDIT-GENERAL-API.md) | **往期 PR 通用模组 API 审查与清理（2026-12-28）**：对照 PR #51 判定标准回溯已合入 PR；#41（内置 GU 内容 ports）与 #48（磁斩锤 port + 单武器专用 API）判为同类并已在 run205 清理（删除 254 文件 ports、`ports` 字段、converter 管线、磁斩锤专用 API/事件/2 导出，导出 57→55）；#42 离线工具随 port 管线移除；#25/#27/#30/#34 等为通用能力保留 |
-| [RELEASE-P2-PREVIEW.md](RELEASE-P2-PREVIEW.md) | **1.0-preview 预览版发布说明（独立编号第一版，当前 release/tag；0.30.0-preview 已按惯例清理）**：PR #56–#67、上游 #573（加载文件表 15360→61440，需重新 `make gen`）、OHOS Graphics Accelerate（#64）、Streamer Mode、Android IME/摇杆轴修复、触控组合键/独立 X+A 图标、RM 统一控制器/怪物事件 63/操作 63、数据补丁三方合并；ABI 17/导出 59 不变；验证/资产/升级迁移/已知边界 |
+| [RELEASE-1.1-PREVIEW.md](RELEASE-1.1-PREVIEW.md) | **1.1-preview 预览版发布说明（独立编号第二版，当前 release/tag；Linux + Android 本机打包，Windows 由 Windows 成员另传；1.0-preview 暂保留至 Windows 补齐）**：MHXX/MHGU 同入口、PR #68–#87、上游同步、可选 Effekseer；仍 v17/992B + 67 导出；V18 B1.1 未含。证据 [evidence/p2/run225-1.1-preview-release.txt](evidence/p2/run225-1.1-preview-release.txt)。 |
+| [RELEASE-P2-PREVIEW.md](RELEASE-P2-PREVIEW.md) | **1.0-preview 历史发布说明（独立编号第一版；1.1-preview 已发布；待 Windows 资产补齐后按约定清理）**：PR #56–#67、上游 #573（加载文件表 15360→61440，需重新 `make gen`）、OHOS Graphics Accelerate（#64）、Streamer Mode、Android IME/摇杆轴修复、触控组合键/独立 X+A 图标、RM 统一控制器/怪物事件 63/操作 63、数据补丁三方合并；ABI 17/导出 59 不变；验证/资产/升级迁移/已知边界 |
 | [P2-HELP-WANTED.md](P2-HELP-WANTED.md) | **预览版待补全的困境 / 欢迎 PR 帮忙**：原生 UI、风格/狩技引擎、内容表、音频、平台打包、generated 重生成、PR 约定 |
 | [FORGE-COEXISTENCE.md](FORGE-COEXISTENCE.md) | **Forge 共存与窄桥**：不做全量桥的决定；`rm_native_forge_v1` scoped companions 支持矩阵/限制/安全启动（`MHGU_DISABLE_FORGE=1`）；旧 SDK 内容共存（ID/存档/迁移）；F1 Forge/Runtime 分列；Forge→RM 迁移对照；run185 实机验证 |
 | [STATUS.md](STATUS.md) | 上游移植状态与工作笔记（引擎/图形/系统服务/已知问题；随上游同步） |
