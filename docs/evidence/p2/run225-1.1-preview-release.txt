@@ -32,3 +32,13 @@ run225：1.1-preview 独立编号预览版发布（2026-12-31；Linux + Android 
 
 == 未验证 / 限制 ==
 - Linux 新包真实游戏内 smoke 未跑；Windows/Android 真机、OHOS 构建/HAP、联机双客户端/多人、MHXX 实机全流程、Effekseer 启用版 vs 普通版对照未验证；Android 为 debug 签名；V18 B1.1（PR #88）与 B2/U28/U29 等不在本版。
+
+== 发布结果（发布后补记，2026-12-31）==
+- GitHub pre-release：https://github.com/MHRelink/MHGUXX-Relink/releases/tag/1.1-preview （title `1.1-preview — MHXX/MHGU 同入口 + Runtime Mods 预览版（独立编号第二版）`；`isPrerelease=true`；published `2026-12-31T05:58:28Z`；tag `1.1-preview` → annotated tag `50135094557c61b3321c583849bdacc55ebb655c` → commit `73afb379`）。
+- 远端资产 digest 与本地完全一致：
+  - `Linux-MHGUXX-Relink.1.1-preview.tar.gz` 79,799,384 B → `sha256:88b73ef23f3fcbbf398a50e05fd896fe0bc9054da28c5973f13d7a2c63d2f807`
+  - `Android-MHGUXX-Relink.1.1-preview-arm64.apk` 182,630,645 B → `sha256:cc5eb4503bf87bb1e7da03dc2d37dd67c010bca710ce111dd4d73adeb7527469`
+  - `SHA256SUMS-1.1-preview.txt` 225 B → `sha256:93e6972b099a93824de033776ba016d3407421e270073a8950099d0595cbf1e5`
+- **Windows zip 待补**：由组织内 Windows 成员构建/上传后，追加到 release 资产并把 `sha256  dist/Windows-MHGUXX-Relink.1.1-preview.zip` 追加进 `SHA256SUMS-1.1-preview.txt`（如有 release 资产需同步更新 SHA 文件，上传新 SHA 文件）。
+- 旧 `1.0-preview`：**暂保留**（Windows 用户过渡；1.1 Windows 资产补齐后按 run209 约定删除 release/tag）。
+- 未做：Linux 新包游戏内 smoke；Windows/Android 真机；OHOS；联机/多人；MHXX 实机全流程；V18 B1.1（PR #88）未合入本版，合入前需先解决发布文档与 V18 文档的合并冲突。
