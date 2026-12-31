@@ -17,6 +17,6 @@ char *rm_shader_wrap(const char *stock, const RmShader *edit);
 
 // A matched pair is owned by one mod for the life of the renderer.
 typedef struct {
-    const char *owner, *half, *mix, *normal;
+    const char *owner, *half, *mix, *normal, *post;
 } RmSceneFilter;
 const RmSceneFilter *rm_scene_filter(void);

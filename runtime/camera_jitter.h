@@ -13,6 +13,7 @@ typedef struct {
     float gpu8, gpu9;          // the projection's m[8], m[9] as written (jitter in): found again in the GPU's data
     float near, far, fovy;     // clip planes (world units), vertical field of view (radians)
     uint32_t cam;              // the camera object (guest address)
+    float target_distance;     // distance from eye to the camera's look-at point in world units
 } CamRecord;
 
 void camjit_init(void);  // hooks (only with [Upscaler] FSR = On)

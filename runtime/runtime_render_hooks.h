@@ -14,7 +14,7 @@ void rm_render_nvn_args_bridge(void *cpu, const char *sig, void *out);
 
 // Game thread selects the owner after load. Renderer reads a value snapshot.
 void rm_render_watch_scene(const char *id);
-#define RM_SCENE_PARAMS 26
+#define RM_SCENE_PARAMS 30
 int rm_render_scene_options(float out[RM_SCENE_PARAMS]);
 
 // HLE route access bound from runtime/main.c (dispatch.c is not linked in headless runtime-mod tests, so no direct

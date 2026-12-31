@@ -19,6 +19,7 @@ int main(int argc, char **argv) {
     assert(rm_scene_filter() && !strcmp(rm_scene_filter()->owner, "first"));
     assert(strstr(rm_scene_filter()->half, "inputImage"));
     assert(rm_scene_filter()->normal && strstr(rm_scene_filter()->normal, "sceneDepth"));
+    assert(rm_scene_filter()->post && strstr(rm_scene_filter()->post, "scene.p"));
     assert(rm_shader_enabled());
     const RmShader *edit = rm_shader_find(STAGE_FRAGMENT, id);
     assert(edit && edit->after && !strcmp(edit->owner, "first"));
@@ -37,7 +38,7 @@ int main(int argc, char **argv) {
     rm_shader_load("second", path);
     // A mix shader without a half shader cannot take over a pair.
     assert(!strcmp(rm_scene_filter()->owner, "first") && strstr(rm_scene_filter()->mix, "vec4(0.0)"));
-    assert(rm_scene_filter()->normal);
+    assert(rm_scene_filter()->normal && rm_scene_filter()->post);
     edit = rm_shader_find(STAGE_FRAGMENT, id);
     assert(edit && !edit->after && !strcmp(edit->owner, "second"));
     assert(rm_shader_find(STAGE_VERTEX, id) == vertex);

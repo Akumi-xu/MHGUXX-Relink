@@ -1845,6 +1845,10 @@ static void test_scene_filter_settings(void) {
         "rm.setting_float{id='scene_23',default=1,min=0,max=2,step=0.25}\n"
         "rm.setting_float{id='scene_24',default=0.75,min=0,max=2,step=0.25}\n"
         "rm.setting_bool{id='scene_25',default=false}\n"
+        "rm.setting_choice{id='scene_26',choices={'off','auto','manual'},default='off'}\n"
+        "rm.setting_float{id='scene_27',default=600,min=50,max=10000,step=10}\n"
+        "rm.setting_float{id='scene_28',default=1,min=0,max=2,step=0.05}\n"
+        "rm.setting_float{id='scene_29',default=0.25,min=0.05,max=0.8,step=0.025}\n"
         "rm.setting_action{id='restore',fn=function() rm.reset_settings() end}\n");
     start(ids, 2);
     float p[RM_SCENE_PARAMS];
@@ -1853,9 +1857,14 @@ static void test_scene_filter_settings(void) {
     rm_render_watch_scene(ids[0]);
     CHECK(rm_render_scene_options(p) && p[0] == 1.25f && p[1] == 0 && p[7] == 1);
     CHECK(p[20] == 0.75f && p[21] == -45.f);
+    CHECK(p[26] == 0 && p[27] == 600 && p[28] == 1 && p[29] == 0.25f);
     rm_ui_set_float("rm.filter-controls.scene_23", 0.5);
     rm_ui_set_float("rm.filter-controls.scene_24", 1.5);
     rm_ui_adjust("rm.filter-controls.scene_25", 1);
+    rm_ui_set_choice("rm.filter-controls.scene_26", 2);
+    rm_ui_set_float("rm.filter-controls.scene_27", 2000);
+    rm_ui_set_float("rm.filter-controls.scene_28", 0.5);
+    rm_ui_set_float("rm.filter-controls.scene_29", 0.125);
     rm_ui_adjust("rm.filter-controls.scene_22", 1);
     rm_ui_set_float("rm.filter-controls.scene_21", 35);
     rm_ui_set_float("rm.filter-controls.gain", 2.5);
@@ -1865,6 +1874,7 @@ static void test_scene_filter_settings(void) {
     runtime_mods_frame(.016f);
     CHECK(rm_render_scene_options(p) && p[0] == 2.5f && p[7] == 0 && p[15] == 0 && p[21] == 35.f && p[22] == 1);
     CHECK(p[23] == 0.5f && p[24] == 1.5f && p[25] == 1);
+    CHECK(p[26] == 2 && p[27] == 2000 && p[28] == 0.5f && p[29] == 0.125f);
     rm_ui_adjust("rm.filter-controls.scene_enabled", -1);
     runtime_mods_frame(.016f);
     CHECK(!rm_render_scene_options(p));
@@ -1874,6 +1884,7 @@ static void test_scene_filter_settings(void) {
     runtime_mods_frame(.016f);
     CHECK(rm_render_scene_options(p) && p[0] == 1.25f && p[7] == 1 && p[15] == 1 && p[21] == -45.f && p[22] == 0);
     CHECK(p[23] == 1.f && p[24] == 0.75f && p[25] == 0);
+    CHECK(p[26] == 0 && p[27] == 600 && p[28] == 1 && p[29] == 0.25f);
     rm_render_watch_scene(ids[1]);
     CHECK(!rm_render_scene_options(p));
     CHECK(rm_ui_save() == 0 && !rm_ui_dirty());
@@ -1882,6 +1893,7 @@ static void test_scene_filter_settings(void) {
     start(ids, 2);
     rm_render_watch_scene(ids[0]);
     CHECK(rm_render_scene_options(p) && p[0] == 1.25f && p[7] == 1 && p[15] == 1);
+    CHECK(p[26] == 0 && p[27] == 600 && p[28] == 1 && p[29] == 0.25f);
     rm_render_watch_scene(ids[1]);
     CHECK(!rm_render_scene_options(p));
     stop();
