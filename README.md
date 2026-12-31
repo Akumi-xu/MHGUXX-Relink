@@ -68,7 +68,7 @@
 | **模组** | [Forge 插件](#模组)与 [Runtime Mods](#runtime-modsrm-apilua--wasm--原生模组)（Lua、Native、WASM）可以共存。Relink 内置注册后端支持自定义武器、风格、狩技、怪物、任务和地图。 |
 | **金手指** | 几乎所有模拟器金手指在这里也能用。参见（[金手指](#金手指)）。 |
 
-**如需 AMD FSR 4 支持，请使用这个模块：https://github.com/Huss3A/mhguxx-relink-fsr4-module**
+**如需 AMD FSR 4 支持，请使用这个模块：https://github.com/Huss3A/mhgurecomp-fsr4-module**
 
 与仓库内 MHXX 运行时的功能对齐情况以及后续移植评估：[docs/XX-PORT-PARITY.md](docs/XX-PORT-PARITY.md)。
 
