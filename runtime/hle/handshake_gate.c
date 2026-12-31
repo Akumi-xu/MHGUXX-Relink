@@ -88,9 +88,10 @@ static uint32_t call1(Cpu *c, uint32_t fn, uint32_t a0) {
 }
 
 /* Restore town HUD and player movement if a depart was cancelled after 0x8c02a4 (mirrors L_8bd330 without leaving hub). */
-static void depart_cancel_restore(uint32_t sel, uint32_t area, uint32_t main_obj) {
+static void depart_cancel_restore(uint32_t sel, uint32_t area, uint32_t main_obj, bool restarting) {
     if (sane_ptr(sel)) {
-        ST32(sel + SEL_REQUEST, 3u);
+        // A fresh confirmation owns the request slot. Do not inject the old attempt's cancel into it.
+        if (!restarting) ST32(sel + SEL_REQUEST, 3u);
         ST8(sel + SEL_FLAGS, (uint8_t)(LD8(sel + SEL_FLAGS) & ~(FLAG_DEPART | FLAG_READY)));
     }
     if (sane_ptr(area) && area == LD32(G_AREA)) {
@@ -115,7 +116,7 @@ static bool parked_objects_current(void) {
     return !g_dep.parked || (LD32(G_AREA) == g_dep.area && LD32(G_MAIN) == g_dep.main_obj);
 }
 
-static void depart_abort(void) {
+static void depart_release(bool restarting) {
     if (g_dep.parked && !in_quest()) {
         // A cancelled order may already be zero. Never edit the selector of a different order.
         uint32_t sel = LD32(G_SELECTOR);
@@ -124,9 +125,17 @@ static void depart_abort(void) {
             uint32_t ordered = LD32(sel + SEL_ORDERED);
             if (ordered && ordered != g_dep.ctx.quest_id) sel = 0;
         }
-        depart_cancel_restore(sel, g_dep.area, g_dep.main_obj);
+        depart_cancel_restore(sel, g_dep.area, g_dep.main_obj, restarting);
     }
     depart_reset();
+}
+
+static void depart_abort(void) {
+    depart_release(false);
+}
+
+static bool depart_cancelled(uint32_t sel) {
+    return sane_ptr(sel) && LD32(sel + SEL_REQUEST) == 3u;
 }
 
 static bool depart_context(uint32_t sel, DepartContext *ctx) {
@@ -181,7 +190,7 @@ static void depart_begin(Cpu *c, const DepartContext *ctx, bool start) {
     RmHsGateResult gr;
     uint32_t fn = start ? FN_START : FN_TOWN_DEPART;
     // A new fallback takes over the current lock. A new start must first release a parked fallback.
-    if (start) depart_abort();
+    if (start) depart_release(true);
     else depart_reset();
     if (handshake_gate_begin(RMHS_MODE_DEPART, &task, 0) != RMHS_ERR_OK) {
         fnhook_call_original(c, fn);
@@ -201,7 +210,7 @@ static void depart_begin(Cpu *c, const DepartContext *ctx, bool start) {
     if (st == RMHS_GATE_DONE) {
         if (!depart_allowed(&gr)) {
             if (start) c->r[0] = 0;
-            else depart_cancel_restore(ctx->sel, LD32(G_AREA), LD32(G_MAIN));
+            else depart_cancel_restore(ctx->sel, LD32(G_AREA), LD32(G_MAIN), false);
             return;
         }
         if (start && fallback_hooked) {
@@ -221,7 +230,13 @@ static void town_start_gate(Cpu *c) {
         fnhook_call_original(c, FN_START);
         return;
     }
-    if (in_quest() || !depart_context(sel, &ctx)) {
+    bool online = !in_quest() && depart_context(sel, &ctx);
+    if (online && depart_cancelled(sel)) {
+        depart_abort();
+        c->r[0] = 0;
+        return;
+    }
+    if (!online) {
         bool resuming = g_dep.approved_start;
         depart_abort();
         if (resuming) c->r[0] = 0;
@@ -252,7 +267,7 @@ static void town_selector_tick(Cpu *c) {
         DepartContext ctx = {0};
         g_dep.resume_start = false;
         if (!in_quest() && sel == LD32(G_SELECTOR) && depart_context(sel, &ctx) &&
-            depart_matches(&ctx) && LD32(sel + SEL_REQUEST) != 3u) {
+            depart_matches(&ctx) && !depart_cancelled(sel)) {
             // This permission exists only for the synchronous guest_call, even if FN_ENTER is bypassed.
             g_dep.approved_start = true;
             uint32_t result = call1(c, FN_START, sel);
@@ -273,9 +288,13 @@ static void town_selector_tick(Cpu *c) {
 static void town_depart_gate(Cpu *c) {
     uint32_t sel = LD32(G_SELECTOR);
     DepartContext ctx = {0};
+    // The town hook can run before the input tick. Never consume an approval or park over a cancel.
     bool online = depart_context(sel, &ctx);
-    if (g_dep.parked && (!online || !parked_objects_current() || sel != g_dep.ctx.sel ||
-                         LD32(sel + SEL_REQUEST) == 3u)) {
+    if ((online || g_dep.ctx.sel == sel) && depart_cancelled(sel)) {
+        depart_abort();
+        return;
+    }
+    if (g_dep.parked && (!online || !parked_objects_current() || sel != g_dep.ctx.sel)) {
         depart_abort();
         return;
     }
@@ -298,7 +317,7 @@ void handshake_gate_tick(void) {
     bool fallback = g_dep.pending && !g_dep.from_start;
     bool same_selector = sel == g_dep.ctx.sel && LD32(sel + SEL_ORDERED) == g_dep.ctx.quest_id;
     bool active = in_quest();
-    if (!same_selector || active || LD32(sel + SEL_REQUEST) == 3u ||
+    if (!same_selector || active || depart_cancelled(sel) ||
         !depart_context(sel, &ctx) || !depart_matches(&ctx)) {
         depart_abort();
         return;

@@ -10,6 +10,13 @@ static bool pj_gate_owner_current(void) {
            pj_peers[owner].ip == pj_native_ip && pj_peers[owner].hello.guid == pj_native_guid;
 }
 
+// The outer transaction timeout runs after the gate. Check here before queuing a B-entry request.
+static bool pj_gate_expired(void) {
+    if (plat_now_ns() < pj.until) return false;
+    pj_stop("timeout");
+    return true;
+}
+
 static void pj_gate_advance(void) {
     pj.phase = 3;
     quest_B_entry_request();
@@ -19,6 +26,7 @@ static void pj_gate_advance(void) {
 static void pj_gate_poll(void) {
     RmHsGateResult gr;
     int st = handshake_gate_poll(&gr);
+    if (pj_gate_expired()) return;
     if (!pj_gate_owner_current()) {
         pj_stop("owner_identity");
     } else if (st == RMHS_GATE_IDLE || gr.mode != RMHS_MODE_MIDJOIN || gr.quest_id != pj.task ||
@@ -38,10 +46,14 @@ static void pj_gate_poll(void) {
 }
 
 static void pj_gate_begin(uint32_t ip) {
+    if (pj_gate_expired()) return;
     RmHsTaskInfo task = {.quest_id = pj.task, .map_id = pj.map};
-    if (handshake_gate_begin(RMHS_MODE_MIDJOIN, &task, ip) == RMHS_ERR_OK)
+    if (handshake_gate_begin(RMHS_MODE_MIDJOIN, &task, ip) == RMHS_ERR_OK) {
         pj_gate_poll();
-    else if (!pj_gate_owner_current())
+        return;
+    }
+    if (pj_gate_expired()) return;
+    if (!pj_gate_owner_current())
         pj_stop("owner_identity");
     else
         pj_gate_advance();  // Preserve the unavailable-host passthrough.

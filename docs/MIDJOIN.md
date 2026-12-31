@@ -202,10 +202,11 @@ transport GUID before acting. `quest_join_trial.c` keeps XTH's retired pre-admis
   `BLOCK` shows `Mid-Join Blocked (Mod Handshake)` and stops with `handshake_blocked`; `DEGRADE` shows a warning and
   continues. Phase 8 checks the original owner slot, IP, native GUID and live connection before entering.
   An owner mismatch stops the join with `owner_identity`. A cancelled or superseded handshake with a valid owner
-  stops with `handshake_cancelled`. Hosts that do not answer within
+  stops with `handshake_cancelled`. At or after the 120 s transaction deadline, timeout takes priority over
+  approval, including a synchronous result. No entry is queued. Hosts that do not answer within
   1500 ms are evaluated as legacy (v1 tasks pass with an advisory). Only offline host tests cover the gate state
   machine (`tests/test_handshake_host.c`, 551 checks) and the departure and phase 8 handlers headlessly
-  (`tests/test_handshake_gate.c`, 301 checks); the mid-join path itself was not re-run live after the gate was added.
+  (`tests/test_handshake_gate.c`, 326 checks); the mid-join path itself was not re-run live after the gate was added.
 - **Crossplay:** the sidecar is UDP and therefore works in Ryujinx and room hubs. The port-only `F_AUX`
   features (small-monster sync, HP scaling, hitsync/partsync, friend/mod messages) are already off in
   crossplay hubs and are not used by live join.
