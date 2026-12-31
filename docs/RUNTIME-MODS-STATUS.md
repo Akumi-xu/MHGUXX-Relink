@@ -38,9 +38,9 @@
 | `make test-native-abi` | 通过：`native-abi: v18 size=1016 v17=992 v13=944 … last_error=984 capability_query=992 lifecycle_register=1000 environment_get=1008 capq=24 lifecycle=32 env=16 state=144 OK` |
 | `make test-runtime-mod`（LuaJIT / Lua54） | 通过：LuaJIT `2865 checks, 0 failures`；Lua54 `2865 checks, 0 failures`（基线 2650，+215）；含 `test_v18_capabilities_env`/`test_v18_lifecycle_native`/`test_v18_lifecycle_lua`/`test_v18_readiness_content_lua`/`test_v18_rollback`/`test_v18_manifest_capabilities`/`test_wasm_v18` 与扩展 `test_native_views` 协商矩阵；v18 夹具 `native_abi_mod` modes 13/17/113/117/118/18/218/318/418/119、`native_v18_mod`（v18/v18-fail/v18-content）、`wasm_v18_mod` |
 | `make test-rmod-sdk` / `rmod_check` 示例与 `test_rmod_check` | 通过：`rmod_check` 15 示例 0 error/0 warning；`test_rmod_check` 42 tests OK（含能力键 error/warning/0x0006 预留用例）、`test_rmod_pack` 7、`test_rmod_new` 4、`test_rmod_audit` 3、`test_rmod_list` 18、`hit-settle-csv` 12 checks/0 failures；`mod_api.h` 两份 `cmp` 一致 |
-| `make ci`（含 docs-links） | 通过（本地；`CI_EXIT=0`，`.work/ci.log`）：native-abi v18、layering、license-bundle、docs-links 118/0、audio-pack、rmod-sdk（`test_rmod_check` 42 OK 等）、effects（PASS + 31 tests，1 skip `EFK_SDK`）、xianjue-fx、sdk-helpers、`test-runtime-mod` LuaJIT+Lua54 各 2865/0、mod-shaders、touch-buttons、settings-locale、roomkind。**GitHub Actions 当前被禁用（422），PR #88 无远端 checks；Windows CI 未跑**——不得写成远程 CI 全绿 |
+| `make ci`（含 docs-links） | 通过（本地；`CI_EXIT=0`，`.work/ci.log`）：native-abi v18、layering、license-bundle、docs-links 119/0、audio-pack、rmod-sdk（`test_rmod_check` 42 OK 等）、effects（PASS + 31 tests，1 skip `EFK_SDK`）、xianjue-fx、sdk-helpers、`test-runtime-mod` LuaJIT+Lua54 各 2865/0、mod-shaders、touch-buttons、settings-locale、roomkind。**GitHub Actions 当前被禁用（422），PR #88 无远端 checks；Windows CI 未跑**——不得写成远程 CI 全绿 |
 | `make leak-runtime-mod`（valgrind） | 通过：正常 `2865 checks, 0 failures`；skip-WASM `2421 checks, 0 failures`；valgrind `0 errors from 0 contexts`、`definitely/indirectly/possibly lost: 0`（still reachable 3,845 B/8 blocks 非泄漏） |
-| `python3 tools/check_docs_links.py` | 通过：`docs-links: 118 files, 0 broken`（2026-12-31 最终本地复跑） |
+| `python3 tools/check_docs_links.py` | 通过：`docs-links: 119 files, 0 broken`（2026-12-31 合并 master 后复跑） |
 | `git diff --check` | 通过（无输出，rc0） |
 
 **验证期望（reviewer/CI）**：见证据「复跑命令」；旧 v17/v13 夹具、`test-native-abi`、双后端 `test-runtime-mod`、`rmod_check`/`test_rmod_check`、docs links 必须全过；Windows CI 另需 `check_host_symbols.py`（69 项导出）与 COFF 检查。
@@ -49,7 +49,7 @@
 
 - **未实机**：真实游戏、Windows x64、Android/Android ARM64、联机双实例、旧外部插件（Anime Toon 10.x 等）实机加载、真实任务中的柜台/出发/换区、`EFFEKSEER=1` Windows 普通版 vs 启用版对照 — 本机 Linux 无头/CI 通过不等于实机通过。
 - **特效 owner**：`native_registration_count()` 已含 stage hooks/内容批次/控制器，但**不含 effects owner**；CDD 的“A 取得特效 owner 后失败→按 owner 撤回、B 继续播放、最后客户端退出资源库排空、未完整回滚不换 ABI”自动化/Windows 验证**不在 B1.1**（B1.2/U32 follow-up）；验证矩阵已列。
-- **未包含在本 PR**：U28a（独立 PR；host-only u32）、U28b（延后；content32 占位 0/0）、U29（icon16 占位 0/0；WPN9/旧 register_icon 保留）、U30（仅环境查询 client；server/headless 未实现）、U31（仅 B4-min 设计；握手未实现）、U33；B1.2 身份/诊断仅设计未实现；B4-min/完整握手、格式 v2 未实现；热重载未实现。
+- **未包含在 PR #88**：U28a（独立 PR；host-only u32）、U28b（延后；content32 占位 0/0）、U29（icon16 占位 0/0；WPN9/旧 register_icon 保留）、U30（仅环境查询 client；server/headless 未实现）、U31（仅 B4-min 设计；握手未实现）、U33；B1.2 身份/诊断仅设计未实现；B4-min/完整握手、格式 v2 未实现；热重载未实现。
 - **验收口径**：`仅离线验证`（Linux 无头/CI）；v18 表/B1.1 不宣称“已实机/稳定”；ABI 与格式分别冻结、≥2 preview、v17 稳定后至少再保留一个完整发布周期。
 
 ## 联机任务队员快照
