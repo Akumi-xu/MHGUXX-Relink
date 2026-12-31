@@ -145,7 +145,8 @@ static void fake_unlock(void *ctx) {
     f->unlock_calls++;
 }
 
-static const RmHsHostOps OPS = {f_net_up, f_own_ip, f_now_ms, f_send, f_log, f_identity, f_lag_comp};
+static const RmHsHostOps OPS = {f_net_up,   f_own_ip, f_now_ms, f_send, f_log, f_identity,
+                                f_lag_comp, NULL,     NULL,     NULL,   NULL};
 
 static void fake_init(Fake *f) {
     memset(f, 0, sizeof *f);
@@ -964,9 +965,11 @@ static void test_bad_packets(void) {
         CHECK_EQ(log_has_count(&f, "inbound datagram dropped (malformed)"), 1);
     }
 
-    /* A valid QUERY is decoded by the core (query_rx) and ignored: no ANSWER, not a drop, no peer change. */
+    /* A valid QUERY is decoded by the core (query_rx) and answered cleanly without touching peers or drops. */
     {
         RmHsQuery q;
+        RmHsAnswer ans;
+        RmHsHostStats st;
         uint8_t qf[RMHS_MAX_FRAME];
         int qn;
         memset(&q, 0, sizeof q);
@@ -979,9 +982,15 @@ static void test_bad_packets(void) {
         rm_hs_host_receive(&h, OTHER_IP, qf, (size_t)qn);
         CHECK_EQ(rm_hs_host_state(&h)->stats.query_rx, 1);
         CHECK_EQ(rm_hs_host_state(&h)->stats.dropped_malformed, malformed_cases);
-        CHECK_EQ(f.send_calls, 1); /* no ANSWER (and no HELLO) sent */
+        CHECK_EQ(f.send_calls, 2); /* initial HELLO + 1 ANSWER */
+        CHECK_EQ(rm_hs_decode_answer(f.frames[f.frame_count - 1], f.frame_lens[f.frame_count - 1], &ans), 0);
+        CHECK_EQ(ans.request_id, 0x12345678u);
+        CHECK_EQ(ans.result_count, 0);
+        CHECK_EQ(ans.verdict, RMHS_OK);
+        rm_hs_host_stats(&h, &st);
+        CHECK_U64(st.answer_tx, 1);
         CHECK_EQ(rm_hs_host_peer_count(&h), 2);
-        CHECK(log_has(&f, "QUERY received; ignored"));
+        CHECK(log_has(&f, "query answered:"));
     }
     rm_hs_host_shutdown(&h);
 }
@@ -1410,6 +1419,336 @@ static void test_noops_after_shutdown(void) {
     rm_hs_host_shutdown(&h);                /* idempotent */
 }
 
+/* ---- 16. Slice 2b: two-host QUERY/ANSWER + gate state machine (T2/T3/T4/T6/T7/T8/T9/T10/T11/T12/T13/T16) - */
+
+typedef struct NodeEnv {
+    uint64_t *clock_ms;
+    bool net_up;
+    uint32_t own_ip;
+    uint32_t mapping_version;
+    uint8_t mapping_digest[16];
+    bool mapping_available;
+    uint8_t lag_comp;
+    RmHsProvider provs[8];
+    size_t prov_count;
+    bool has_quest_online;
+    uint32_t quest_online_id;
+    RmHsOnline quest_online;
+    uint32_t part_ips[RMHS_MAX_PEERS];
+    size_t part_count;
+    /* back-to-back delivery bus */
+    RmHsHost *peers[3];
+    uint32_t peer_ips[3];
+    size_t peer_links;
+    bool drop_tx;
+    int unicast_calls;
+} NodeEnv;
+
+static bool n_net_up(void *c) { return ((NodeEnv *)c)->net_up; }
+static uint32_t n_own_ip(void *c) { return ((NodeEnv *)c)->own_ip; }
+static uint64_t n_now_ms(void *c) { return *((NodeEnv *)c)->clock_ms; }
+static void n_identity(void *c, uint32_t *v, uint8_t d[16], bool *av) {
+    NodeEnv *e = (NodeEnv *)c;
+    *v = e->mapping_version;
+    memcpy(d, e->mapping_digest, 16);
+    *av = e->mapping_available;
+}
+static uint8_t n_lag(void *c) { return ((NodeEnv *)c)->lag_comp; }
+static size_t n_provs(void *c, RmHsProvider *out, size_t cap) {
+    NodeEnv *e = (NodeEnv *)c;
+    size_t n = e->prov_count < cap ? e->prov_count : cap;
+    if (n) memcpy(out, e->provs, n * sizeof *out);
+    return n;
+}
+static bool n_qonline(void *c, uint32_t qid, RmHsOnline *out) {
+    NodeEnv *e = (NodeEnv *)c;
+    if (!e->has_quest_online || e->quest_online_id != qid) return false;
+    *out = e->quest_online;
+    return true;
+}
+static size_t n_parts(void *c, uint32_t *out, size_t cap) {
+    NodeEnv *e = (NodeEnv *)c;
+    size_t n = e->part_count < cap ? e->part_count : cap;
+    if (n) memcpy(out, e->part_ips, n * sizeof *out);
+    return n;
+}
+static bool n_bcast(void *c, const uint8_t *frame, size_t len) {
+    NodeEnv *e = (NodeEnv *)c;
+    if (e->drop_tx) return true;
+    for (size_t i = 0; i < e->peer_links; i++)
+        if (e->peers[i]) rm_hs_host_receive(e->peers[i], e->own_ip, frame, len);
+    return true;
+}
+static bool n_ucast(void *c, uint32_t to_ip, const uint8_t *frame, size_t len) {
+    NodeEnv *e = (NodeEnv *)c;
+    e->unicast_calls++;
+    if (e->drop_tx) return true;
+    for (size_t i = 0; i < e->peer_links; i++)
+        if (e->peers[i] && e->peer_ips[i] == to_ip) rm_hs_host_receive(e->peers[i], e->own_ip, frame, len);
+    return true;
+}
+
+static const RmHsHostOps NODE_OPS = {n_net_up, n_own_ip, n_now_ms, n_bcast,   NULL,  n_identity,
+                                     n_lag,    n_ucast,  n_provs,  n_qonline, n_parts};
+
+static RmHsProvider mk_prov(uint8_t cat, uint8_t kind, uint32_t cid, uint32_t gid, uint32_t ver, const char *key,
+                            const char *owner) {
+    RmHsProvider p;
+    memset(&p, 0, sizeof p);
+    p.category = cat;
+    p.kind = kind;
+    p.status = RMHS_PROVIDER_ACTIVE;
+    p.catalog_id = cid;
+    p.guest_id = gid;
+    p.version = ver;
+    if (key) snprintf(p.key, sizeof p.key, "%s", key);
+    if (owner) snprintf(p.owner, sizeof p.owner, "%s", owner);
+    return p;
+}
+
+static void init_node(NodeEnv *e, RmHsHost *h, uint64_t *clk, uint32_t ip, uint64_t inst, const char *env_val) {
+    RmHsHostConfig cfg;
+    memset(e, 0, sizeof *e);
+    e->clock_ms = clk;
+    e->net_up = true;
+    e->own_ip = ip;
+    e->mapping_version = 1;
+    fill_digest(e->mapping_digest, (uint8_t)(ip & 0xffu));
+    e->mapping_available = true;
+    e->lag_comp = RMHS_LAG_ON;
+    memset(&cfg, 0, sizeof cfg);
+    cfg.env_value = env_val;
+    cfg.instance = inst;
+    cfg.abi_actual = RM_HS_HOST_ABI_ACTUAL;
+    cfg.abi_min = RM_HS_HOST_ABI_MIN;
+    cfg.abi_max = RM_HS_HOST_ABI_MAX;
+    cfg.content_fmt = 1;
+    cfg.wid_ver = 2;
+    cfg.save_ver = 3;
+    cfg.icon_bits = 8;
+    CHECK_EQ(rm_hs_host_init(h, &NODE_OPS, e, &cfg), RMHS_ERR_OK);
+}
+
+static void test_gate_and_query_answer(void) {
+    uint64_t clk = 0;
+    NodeEnv ea, eb, ec;
+    RmHsHost ha, hb, hc;
+    RmHsTaskInfo task;
+    RmHsGateResult gr;
+    char rep[RM_HS_HOST_REPORT_MAX];
+
+    puts("== Slice 2b: two-host & 3-peer QUERY/ANSWER gate (T2-T16, NEED_RESOLVED, report) ==");
+
+    init_node(&ea, &ha, &clk, LOCAL_IP, 0xA001, NULL);
+    init_node(&eb, &hb, &clk, PEER_IP, 0xB002, NULL);
+    ea.peers[0] = &hb;
+    ea.peer_ips[0] = PEER_IP;
+    ea.peer_links = 1;
+    ea.part_ips[0] = PEER_IP;
+    ea.part_count = 1;
+    eb.peers[0] = &ha;
+    eb.peer_ips[0] = LOCAL_IP;
+    eb.peer_links = 1;
+    eb.part_ips[0] = LOCAL_IP;
+    eb.part_count = 1;
+
+    /* T12: offline/solo (0 participants) -> immediate OK, zero packets */
+    ea.net_up = false;
+    memset(&task, 0, sizeof task);
+    task.quest_id = 10101;
+    CHECK_EQ(rm_hs_host_gate_begin(&ha, RMHS_MODE_DEPART, &task, 0), RMHS_ERR_OK);
+    CHECK_EQ(rm_hs_host_gate_poll(&ha, &gr), RMHS_GATE_DONE);
+    CHECK_EQ(gr.verdict, RMHS_OK);
+    CHECK_EQ(gr.peer_count, 0);
+    CHECK_EQ(ea.unicast_calls, 0);
+    ea.net_up = true;
+
+    /* Exchange HELLOs at t=100 */
+    clk = 100;
+    rm_hs_host_tick(&ha);
+    rm_hs_host_tick(&hb);
+    CHECK_EQ(rm_hs_host_peer_count(&ha), 1);
+    CHECK_EQ(rm_hs_host_peer_count(&hb), 1);
+
+    /* T4/T9: matching keyed quest + map (different numeric catalog id + different mapping digest) -> OK + ADVISORY */
+    CHECK_EQ(rm_hs_online_parse(
+                 "{\"online\":{\"guest_id\":10000101,\"version\":2,"
+                 "\"requires\":[{\"category\":\"map\",\"key\":\"akumi/map/bird\",\"guest_id\":78,\"version\":2}]}}",
+                 &ea.quest_online),
+             RMHS_ERR_OK);
+    ea.has_quest_online = true;
+    ea.quest_online_id = 10000101;
+    ea.provs[0] = mk_prov(RMHS_CAT_QUEST, RMHS_KIND_QUEST, 0x100, 10000101, 2, "akumi/quest/q1", "akumi");
+    ea.provs[1] = mk_prov(RMHS_CAT_MAP, RMHS_KIND_MAP, 0x200, 78, 2, "akumi/map/bird", "akumi");
+    ea.prov_count = 2;
+    eb.provs[0] = mk_prov(RMHS_CAT_QUEST, RMHS_KIND_QUEST, 0x150, 10000101, 2, "akumi/quest/q1", "akumi");
+    eb.provs[1] = mk_prov(RMHS_CAT_MAP, RMHS_KIND_MAP, 0x250, 91, 2, "akumi/map/bird", "akumi");
+    eb.prov_count = 2;
+
+    memset(&task, 0, sizeof task);
+    task.quest_id = 10000101;
+    CHECK_EQ(rm_hs_host_gate_begin(&ha, RMHS_MODE_DEPART, &task, 0), RMHS_ERR_OK);
+    CHECK_EQ(rm_hs_host_gate_poll(&ha, &gr), RMHS_GATE_DONE);
+    CHECK_EQ(gr.verdict, RMHS_OK);
+    CHECK_EQ(gr.peer_count, 1);
+    CHECK(!gr.timed_out);
+    CHECK(strstr(gr.summary, "verdict=OK") != NULL);
+
+    /* Report now includes last_gate object */
+    CHECK(rm_hs_host_format_report_json(&ha, rep, sizeof rep) < sizeof rep);
+    CHECK(strstr(rep, "\"last_gate\":{\"quest\":10000101,\"mode\":\"depart\",\"verdict\":\"OK\"") != NULL);
+
+    /* T7: peer missing required map -> BLOCK(MISSING) */
+    eb.prov_count = 1; /* drop map provider */
+    CHECK_EQ(rm_hs_host_gate_begin(&ha, RMHS_MODE_DEPART, &task, 0), RMHS_ERR_OK);
+    CHECK_EQ(rm_hs_host_gate_poll(&ha, &gr), RMHS_GATE_DONE);
+    CHECK_EQ(gr.verdict, RMHS_BLOCK);
+    CHECK(strstr(gr.summary, "missing=map:akumi/map/bird") != NULL);
+
+    /* T8: same numeric id, different key -> BLOCK(SAME_ID_DIFF_CONTENT) */
+    eb.provs[1] = mk_prov(RMHS_CAT_MAP, RMHS_KIND_MAP, 0x250, 78, 2, "other/map/desert", "other");
+    eb.prov_count = 2;
+    CHECK_EQ(rm_hs_host_gate_begin(&ha, RMHS_MODE_DEPART, &task, 0), RMHS_ERR_OK);
+    CHECK_EQ(rm_hs_host_gate_poll(&ha, &gr), RMHS_GATE_DONE);
+    CHECK_EQ(gr.verdict, RMHS_BLOCK);
+    CHECK(strstr(gr.summary, "same_id_diff_content=map:akumi/map/bird") != NULL);
+
+    /* T10: cosmetic missing -> DEGRADE(COSMETIC) */
+    CHECK_EQ(rm_hs_online_parse(
+                 "{\"online\":{\"guest_id\":10000101,\"version\":2,"
+                 "\"requires\":[{\"category\":\"equipment\",\"key\":\"akumi/wpn/fx\",\"required\":false,\"cosmetic\":true}]}}",
+                 &ea.quest_online),
+             RMHS_ERR_OK);
+    eb.prov_count = 1;
+    CHECK_EQ(rm_hs_host_gate_begin(&ha, RMHS_MODE_DEPART, &task, 0), RMHS_ERR_OK);
+    CHECK_EQ(rm_hs_host_gate_poll(&ha, &gr), RMHS_GATE_DONE);
+    CHECK_EQ(gr.verdict, RMHS_DEGRADE);
+    CHECK(strstr(gr.summary, "cosmetic=equipment:akumi/wpn/fx") != NULL);
+
+    /* T11: both LagCompensation off on hit_settlement quest -> DEGRADE(ADVISORY) */
+    ea.lag_comp = RMHS_LAG_OFF;
+    eb.lag_comp = RMHS_LAG_OFF;
+    clk = 200;
+    rm_hs_host_tick(&ha);
+    rm_hs_host_tick(&hb);
+    CHECK_EQ(rm_hs_online_parse("{\"online\":{\"guest_id\":10000101,\"version\":2,\"hit_settlement\":true}}",
+                                &ea.quest_online),
+             RMHS_ERR_OK);
+    CHECK_EQ(rm_hs_host_gate_begin(&ha, RMHS_MODE_DEPART, &task, 0), RMHS_ERR_OK);
+    CHECK_EQ(rm_hs_host_gate_poll(&ha, &gr), RMHS_GATE_DONE);
+    CHECK_EQ(gr.verdict, RMHS_DEGRADE);
+    CHECK(strstr(gr.summary, "advisory") != NULL);
+    ea.lag_comp = RMHS_LAG_ON;
+    eb.lag_comp = RMHS_LAG_ON;
+    clk = 300;
+    rm_hs_host_tick(&ha);
+    rm_hs_host_tick(&hb);
+
+    /* T6 / self-block: quest requires format v2 while local HELLO is v1 -> immediate BLOCK(FORMAT_UNSUPPORTED) */
+    CHECK_EQ(rm_hs_online_parse(
+                 "{\"online\":{\"guest_id\":10000101,\"version\":2,\"formats\":{\"content_v2\":true}}}",
+                 &ea.quest_online),
+             RMHS_ERR_OK);
+    CHECK_EQ(rm_hs_host_gate_begin(&ha, RMHS_MODE_DEPART, &task, 0), RMHS_ERR_OK);
+    CHECK_EQ(rm_hs_host_gate_poll(&ha, &gr), RMHS_GATE_DONE);
+    CHECK_EQ(gr.verdict, RMHS_BLOCK);
+    CHECK(gr.self_blocked);
+    CHECK(strstr(gr.summary, "format_unsupported") != NULL);
+
+    /* T2 / T3: unresponsive peer -> retry at 750 ms, timeout at 1500 ms -> legacy v1 OK+ADVISORY */
+    CHECK_EQ(rm_hs_online_parse("{\"online\":{\"guest_id\":10000101,\"version\":2}}", &ea.quest_online), RMHS_ERR_OK);
+    ea.drop_tx = true;
+    clk = 1000;
+    CHECK_EQ(rm_hs_host_gate_begin(&ha, RMHS_MODE_DEPART, &task, 0), RMHS_ERR_OK);
+    CHECK_EQ(rm_hs_host_gate_poll(&ha, &gr), RMHS_GATE_PENDING);
+    {
+        RmHsHostStats st0, st1;
+        rm_hs_host_stats(&ha, &st0);
+        clk = 1750;
+        rm_hs_host_tick(&ha);
+        CHECK_EQ(rm_hs_host_gate_poll(&ha, &gr), RMHS_GATE_PENDING);
+        rm_hs_host_stats(&ha, &st1);
+        CHECK_U64(st1.query_tx, st0.query_tx + 1); /* retried once at 750 ms */
+    }
+    clk = 2500;
+    rm_hs_host_tick(&ha);
+    CHECK_EQ(rm_hs_host_gate_poll(&ha, &gr), RMHS_GATE_DONE);
+    CHECK(gr.timed_out);
+    CHECK_EQ(gr.verdict, RMHS_OK);
+    CHECK(strstr(gr.summary, "advisory") != NULL);
+    ea.drop_tx = false;
+
+    /* Join NEED_RESOLVED: joiner B only knows quest_id; host A backfills required map -> B self-checks missing -> BLOCK */
+    CHECK_EQ(rm_hs_online_parse(
+                 "{\"online\":{\"guest_id\":10000101,\"version\":2,"
+                 "\"requires\":[{\"category\":\"map\",\"key\":\"akumi/map/bird\",\"guest_id\":78,\"version\":2}]}}",
+                 &ea.quest_online),
+             RMHS_ERR_OK);
+    eb.prov_count = 1; /* B has quest, lacks map */
+    clk = 2600;
+    rm_hs_host_tick(&ha);
+    rm_hs_host_tick(&hb);
+    CHECK_EQ(rm_hs_host_gate_begin(&hb, RMHS_MODE_MIDJOIN, &task, LOCAL_IP), RMHS_ERR_OK);
+    CHECK_EQ(rm_hs_host_gate_poll(&hb, &gr), RMHS_GATE_DONE);
+    CHECK_EQ(gr.verdict, RMHS_BLOCK);
+    CHECK(strstr(gr.summary, "missing=map:akumi/map/bird") != NULL);
+
+    /* T13: 3-peer aggregation (A queries B + C: B has map, C lacks map -> BLOCK) */
+    init_node(&ec, &hc, &clk, PEER2_IP, 0xC003, NULL);
+    ea.peers[1] = &hc;
+    ea.peer_ips[1] = PEER2_IP;
+    ea.peer_links = 2;
+    ea.part_ips[1] = PEER2_IP;
+    ea.part_count = 2;
+    ec.peers[0] = &ha;
+    ec.peer_ips[0] = LOCAL_IP;
+    ec.peer_links = 1;
+    eb.provs[1] = mk_prov(RMHS_CAT_MAP, RMHS_KIND_MAP, 0x250, 78, 2, "akumi/map/bird", "akumi");
+    eb.prov_count = 2;
+    ec.provs[0] = mk_prov(RMHS_CAT_QUEST, RMHS_KIND_QUEST, 0x160, 10000101, 2, "akumi/quest/q1", "akumi");
+    ec.prov_count = 1; /* C lacks map */
+    clk = 2700;
+    rm_hs_host_tick(&ha);
+    rm_hs_host_tick(&hb);
+    rm_hs_host_tick(&hc);
+    CHECK_EQ(rm_hs_host_gate_begin(&ha, RMHS_MODE_DEPART, &task, 0), RMHS_ERR_OK);
+    CHECK_EQ(rm_hs_host_gate_poll(&ha, &gr), RMHS_GATE_DONE);
+    CHECK_EQ(gr.peer_count, 2);
+    CHECK_EQ(gr.verdict, RMHS_BLOCK);
+    CHECK(strstr(gr.summary, "peers=2") != NULL);
+    CHECK(strstr(gr.summary, "missing=map:akumi/map/bird") != NULL);
+
+    /* T16: disabled switch -> immediate legacy (v1 OK+ADVISORY, v2 BLOCK+NO_HANDSHAKE; 0 packets) */
+    {
+        NodeEnv ed;
+        RmHsHost hd;
+        init_node(&ed, &hd, &clk, PEER3_IP, 0xD004, "0");
+        ed.part_ips[0] = PEER_IP;
+        ed.part_count = 1;
+        CHECK_EQ(rm_hs_host_gate_begin(&hd, RMHS_MODE_DEPART, &task, 0), RMHS_ERR_OK);
+        CHECK_EQ(rm_hs_host_gate_poll(&hd, &gr), RMHS_GATE_DONE);
+        CHECK_EQ(gr.verdict, RMHS_OK);
+        CHECK(strstr(gr.summary, "advisory") != NULL);
+        CHECK_EQ(ed.unicast_calls, 0);
+
+        CHECK_EQ(rm_hs_online_parse(
+                     "{\"online\":{\"guest_id\":10000101,\"version\":2,\"formats\":{\"content_v2\":true}}}",
+                     &ed.quest_online),
+                 RMHS_ERR_OK);
+        ed.has_quest_online = true;
+        ed.quest_online_id = 10000101;
+        CHECK_EQ(rm_hs_host_gate_begin(&hd, RMHS_MODE_DEPART, &task, 0), RMHS_ERR_OK);
+        CHECK_EQ(rm_hs_host_gate_poll(&hd, &gr), RMHS_GATE_DONE);
+        CHECK_EQ(gr.verdict, RMHS_BLOCK);
+        CHECK(strstr(gr.summary, "no_handshake") != NULL);
+        rm_hs_host_shutdown(&hd);
+    }
+
+    rm_hs_host_shutdown(&ha);
+    rm_hs_host_shutdown(&hb);
+    rm_hs_host_shutdown(&hc);
+}
+
 int main(void) {
     test_switch_and_disabled();
     test_disabled_report_and_receive();
@@ -1426,6 +1765,7 @@ int main(void) {
     test_peer_eviction();
     test_report_binding_and_null();
     test_noops_after_shutdown();
+    test_gate_and_query_answer();
     printf("handshake-host: %d checks, %d failures\n", checks, failures);
     return failures ? 1 : 0;
 }

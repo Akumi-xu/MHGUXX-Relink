@@ -7,7 +7,9 @@
 // Live quest admission runtime. No diagnostic collection or checkpoint files.
 #include "../hle.h"
 #include "../config.h"
+#include "../mod_handshake_host.h"
 #include "../net/net.h"
+#include "../overlay.h"
 #include <pthread.h>
 #include <string.h>
 #include <stdio.h>

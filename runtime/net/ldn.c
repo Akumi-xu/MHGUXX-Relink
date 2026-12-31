@@ -958,10 +958,13 @@ int ldn_players(uint32_t *ips, char (*names)[33], int max) {
         for (int i = 0; i < MAX_NODES && i < L.info[NI_NODE_MAX] && n < max; i++) {
             const uint8_t *nd = node_at(L.info, i);
             if (!nd[NODE_CONNECTED] || rd32(nd + NODE_IP) == L.own_ip) continue;
-            ips[n] = rd32(nd + NODE_IP);
-            memcpy(names[n], nd + NODE_NAME, 32);
-            names[n][32] = 0;
-            voice_player_name(ips[n], names[n]);  // (the hunter's name, when their game has sent it: voice.c)
+            uint32_t ip = rd32(nd + NODE_IP);
+            if (ips) ips[n] = ip;
+            if (names) {
+                memcpy(names[n], nd + NODE_NAME, 32);
+                names[n][32] = 0;
+                voice_player_name(ip, names[n]);  // (the hunter's name, when their game has sent it: voice.c)
+            }
             n++;
         }
     pthread_mutex_unlock(&L.mu);
@@ -1053,7 +1056,8 @@ void ldn_send(const VPacket *p, const void *data, uint32_t len) {
     // is withheld so it cannot disturb the live quest; only the sidecar ports (47321/47322) keep talking.
     if (quest_B_entry_blocks_native() &&
         !(p->proto == VPROTO_UDP && ((p->src_port == 47321 && p->dst_port == 47321) ||
-                                     (p->src_port == 47322 && p->dst_port == 47322))))
+                                     (p->src_port == 47322 && p->dst_port == 47322) ||
+                                     (p->src_port == RM_HANDSHAKE_UDP_PORT && p->dst_port == RM_HANDSHAKE_UDP_PORT))))
         return;
     if (L.ryu || L.room) { if (ldn_net_up()) ryu_xmit(p, data, len); return; }
     if (L.state == ST_AP_CREATED) { gap_note(&gap_tx, NULL, -1); host_route(0, p, data, len); return; }

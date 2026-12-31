@@ -4128,7 +4128,8 @@ static void hr_identity(void *ctx, uint32_t *out_version, uint8_t out_digest[16]
     *out_available = f->mapping_available;
 }
 static uint8_t hr_lag_comp(void *ctx) { return ((HsReportFake *)ctx)->lag_comp; }
-static const RmHsHostOps HR_OPS = {hr_net_up, hr_own_ip, hr_now_ms, hr_send, NULL, hr_identity, hr_lag_comp};
+static const RmHsHostOps HR_OPS = {hr_net_up,   hr_own_ip, hr_now_ms, hr_send, NULL, hr_identity,
+                                   hr_lag_comp, NULL,      NULL,      NULL,    NULL};
 
 static void test_compat_report_handshake(void) {
     printf("\n== compatibility report: handshake object via host report binding (B4-min slice 1) ==\n");
@@ -9602,6 +9603,184 @@ static void test_identity_mapping(void) {
     CHECK(!ident_exists() && !ident_dir_exists());  // every keyed scenario cleaned up after itself
 }
 
+typedef struct {
+    HsReportFake base;
+    uint32_t peer_ip;
+    uint8_t last_q[RMHS_MAX_FRAME];
+    size_t last_q_len;
+    int unicast_sent;
+} HsGateFake;
+
+static bool hgf_net_up(void *ctx) { return ((HsGateFake *)ctx)->base.net_up; }
+static uint32_t hgf_own_ip(void *ctx) { return ((HsGateFake *)ctx)->base.own_ip; }
+static uint64_t hgf_now_ms(void *ctx) { return ((HsGateFake *)ctx)->base.now_ms; }
+static bool hgf_send_bcast(void *ctx, const uint8_t *data, size_t len) {
+    (void)data;
+    (void)len;
+    ((HsGateFake *)ctx)->base.sent++;
+    return true;
+}
+static bool hgf_send_uni(void *ctx, uint32_t dst_ip, const uint8_t *data, size_t len) {
+    HsGateFake *g = (HsGateFake *)ctx;
+    if (dst_ip != g->peer_ip || len > sizeof g->last_q) return false;
+    memcpy(g->last_q, data, len);
+    g->last_q_len = len;
+    g->unicast_sent++;
+    return true;
+}
+static void hgf_identity(void *ctx, uint32_t *v, uint8_t d[16], bool *av) {
+    runtime_mods_identity_snapshot(v, d, av);
+    (void)ctx;
+}
+static uint8_t hgf_lag(void *ctx) { return ((HsGateFake *)ctx)->base.lag_comp; }
+static size_t hgf_providers(void *ctx, RmHsProvider *out, size_t cap) {
+    (void)ctx;
+    return runtime_mods_handshake_providers(out, cap);
+}
+static bool hgf_quest_online(void *ctx, uint32_t qid, RmHsOnline *out) {
+    (void)ctx;
+    return runtime_mods_handshake_quest_online(qid, out);
+}
+static size_t hgf_participants(void *ctx, uint32_t *out, size_t cap) {
+    HsGateFake *g = (HsGateFake *)ctx;
+    if (!g->peer_ip || cap == 0) return 0;
+    out[0] = g->peer_ip;
+    return 1;
+}
+static const RmHsHostOps HGF_OPS = {hgf_net_up,   hgf_own_ip,    hgf_now_ms,       hgf_send_bcast,
+                                    NULL,         hgf_identity,  hgf_lag,          hgf_send_uni,
+                                    hgf_providers, hgf_quest_online, hgf_participants};
+
+static void test_handshake_providers_and_gate(void) {
+    printf("\n== B4-min slice 2b/2c: runtime_mods_handshake_providers/quest_online + host gate + last_gate report ==\n");
+    RmHsProvider prov[16];
+    RmHsOnline on;
+    CHECK(runtime_mods_handshake_providers(prov, 16) == 0);
+    CHECK(!runtime_mods_handshake_quest_online(11401, &on));
+
+    ident_clean();
+    const char *ids[] = {"hs-gate-mod"};
+    ident_mod_lua(
+        "hs-gate-mod",
+        "assert(rm.content_claim('map', 300))\n"
+        "assert(rm.content_meta('map', 300, '{\"logical_key\":\"arena\","
+        "\"online\":{\"guest_id\":78,\"version\":2,"
+        "\"provides\":[{\"category\":\"behavior\",\"key\":\"hs-gate-mod/behavior/ai\",\"version\":3}]}}'))\n"
+        "assert(rm.content_claim('quest', 9000))\n"
+        "assert(rm.content_meta('quest', 9000, '{\"logical_key\":\"trial\","
+        "\"online\":{\"guest_id\":11401,\"version\":2,"
+        "\"requires\":[{\"category\":\"map\",\"key\":\"hs-gate-mod/map/arena\",\"guest_id\":78,\"version\":2},"
+        "{\"category\":\"behavior\",\"key\":\"hs-gate-mod/behavior/ai\",\"version\":3}]}}'))\n");
+    start(ids, 1);
+    CHECK(runtime_mods_loaded_count() == 1 && runtime_mods_failed_count() == 0);
+
+    size_t n = runtime_mods_handshake_providers(prov, 16);
+    CHECK(n == 3);
+    int found_map = 0, found_beh = 0, found_q = 0;
+    for (size_t i = 0; i < n; i++) {
+        if (prov[i].category == RMHS_CAT_MAP && prov[i].catalog_id == 300) {
+            CHECK(prov[i].kind == RMHS_KIND_MAP && prov[i].guest_id == 78 && prov[i].version == 2);
+            CHECK(!strcmp(prov[i].key, "hs-gate-mod/map/arena") && !strcmp(prov[i].owner, "hs-gate-mod"));
+            CHECK(prov[i].status == RMHS_PROVIDER_ACTIVE);
+            found_map++;
+        } else if (prov[i].category == RMHS_CAT_BEHAVIOR) {
+            CHECK(prov[i].kind == RMHS_KIND_NONE && prov[i].version == 3);
+            CHECK(!strcmp(prov[i].key, "hs-gate-mod/behavior/ai") && !strcmp(prov[i].owner, "hs-gate-mod"));
+            found_beh++;
+        } else if (prov[i].category == RMHS_CAT_QUEST && prov[i].catalog_id == 9000) {
+            CHECK(prov[i].kind == RMHS_KIND_QUEST && prov[i].guest_id == 11401 && prov[i].version == 2);
+            CHECK(!strcmp(prov[i].key, "hs-gate-mod/quest/trial"));
+            found_q++;
+        }
+    }
+    CHECK(found_map == 1 && found_beh == 1 && found_q == 1);
+
+    CHECK(runtime_mods_handshake_quest_online(11401, &on));
+    CHECK(on.present && on.guest_id == 11401 && on.version == 2 && on.requires_count == 2);
+    CHECK(!runtime_mods_handshake_quest_online(99999, &on));
+
+    /* Drive RmHsHost depart gate against a peer that lacks the mod -> BLOCK + last_gate in compatibility.json. */
+    HsGateFake g;
+    RmHsHost h;
+    RmHsHostConfig cfg;
+    RmHsHello peer;
+    RmHsQuery q;
+    RmHsAnswer ans;
+    RmHsGateResult res;
+    uint8_t frame[RMHS_MAX_FRAME];
+    int fn;
+
+    memset(&g, 0, sizeof g);
+    g.base.now_ms = 2000;
+    g.base.net_up = true;
+    g.base.own_ip = 0x0A000001u;
+    g.base.lag_comp = RMHS_LAG_ON;
+    g.peer_ip = 0x0A000002u;
+    memset(&cfg, 0, sizeof cfg);
+    cfg.env_value = "1";
+    cfg.instance = 0x1010101010101010ULL;
+    cfg.abi_actual = RM_HS_HOST_ABI_ACTUAL;
+    cfg.abi_min = RM_HS_HOST_ABI_MIN;
+    cfg.abi_max = RM_HS_HOST_ABI_MAX;
+    cfg.content_fmt = RM_HS_HOST_CONTENT_FMT;
+    cfg.wid_ver = RM_HS_HOST_WID_VER;
+    cfg.save_ver = RM_HS_HOST_SAVE_VER;
+    cfg.icon_bits = RM_HS_HOST_ICON_BITS;
+    CHECK(rm_hs_host_init(&h, &HGF_OPS, &g, &cfg) == 0);
+    rm_hs_host_tick(&h);
+
+    memset(&peer, 0, sizeof peer);
+    peer.instance = 0x2020202020202020ULL;
+    peer.ip = g.peer_ip;
+    peer.abi_actual = 18;
+    peer.abi_min = 13;
+    peer.abi_max = 18;
+    peer.content_fmt = 1;
+    peer.wid_ver = 2;
+    peer.save_ver = 3;
+    peer.icon_bits = 8;
+    peer.lag_comp = RMHS_LAG_ON;
+    fn = rm_hs_encode_hello(frame, sizeof frame, &peer);
+    CHECK(fn > 0);
+    rm_hs_host_receive(&h, peer.ip, frame, (size_t)fn);
+
+    RmHsTaskInfo task;
+    RmHsPeerEval pev;
+    RmHsProviderSet empty_pset = {NULL, 0};
+
+    memset(&task, 0, sizeof task);
+    task.quest_id = 11401;
+    CHECK(rm_hs_host_gate_begin(&h, RMHS_MODE_DEPART, &task, 0) == 0);
+    CHECK(rm_hs_host_gate_poll(&h, &res) == RMHS_GATE_PENDING);
+    CHECK(g.unicast_sent == 1 && g.last_q_len > 0);
+    CHECK(rm_hs_decode_query(g.last_q, g.last_q_len, &q) == RMHS_ERR_OK);
+    CHECK(q.mode == RMHS_MODE_DEPART && q.dep_count == 3); /* quest + required map + required behavior */
+
+    /* Peer has no providers: evaluate peer self against q -> MISSING, send ANSWER back. */
+    CHECK(rm_hs_eval_self(q.deps, q.dep_count, NULL, &peer, &empty_pset, &pev) == RMHS_ERR_OK);
+    CHECK(rm_hs_answer_from_eval(&pev, q.request_id, peer.instance, peer.mapping_version, peer.mapping_digest, false,
+                                 &ans) == RMHS_ERR_OK);
+    fn = rm_hs_encode_answer(frame, sizeof frame, &ans);
+    CHECK(fn > 0);
+    rm_hs_host_receive(&h, peer.ip, frame, (size_t)fn);
+
+    CHECK(rm_hs_host_gate_poll(&h, &res) == RMHS_GATE_DONE);
+    CHECK(res.verdict == RMHS_BLOCK && res.quest_id == 11401 && res.mode == RMHS_MODE_DEPART && res.peer_count == 1 &&
+          !res.timed_out && !res.self_blocked);
+    CHECK(strstr(res.summary, "BLOCK") != NULL && strstr(res.summary, "hs-gate-mod/map/arena") != NULL);
+
+    rm_hs_host_report_bind(&h, NULL, NULL, NULL);
+    save_report();
+    CHECK(json_valid(report_json));
+    CHECK(strstr(report_json, "\"last_gate\":{\"quest\":11401,\"mode\":\"depart\",\"verdict\":\"BLOCK\","
+                              "\"peers\":1,\"timed_out\":false,\"summary\":") != NULL);
+    rm_hs_host_report_bind(NULL, NULL, NULL, NULL);
+    rm_hs_host_shutdown(&h);
+    stop();
+    ident_clean();
+    CHECK(!ident_exists() && !ident_dir_exists());
+}
+
 int main(int argc, char **argv) {
     setvbuf(stdout, NULL, _IONBF, 0);
     snprintf(g_mods, sizeof g_mods, "%s", argc > 1 ? argv[1] : "obj/runtime-mod-test/mods");
@@ -10085,6 +10264,7 @@ int main(int argc, char **argv) {
     test_p4_ui_assets();
     test_manifest_and_optin();
     test_identity_mapping();
+    test_handshake_providers_and_gate();
 
     printf("\n[runtime-mod-test] %d checks, %d failures\n", checks, fails);
     printf(fails ? "[runtime-mod-test] FAILED\n" : "[runtime-mod-test] OK\n");

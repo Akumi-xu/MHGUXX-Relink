@@ -158,6 +158,12 @@ void rm_nvn_draw_clear(void);
 // digest; the values are safe to put on the wire (HELLO advertises version 0 + zero digest for "unavailable").
 // Output pointers may be NULL. Safe to call before runtime_mods_init (returns unavailable) and from any thread.
 void runtime_mods_identity_snapshot(uint32_t *out_version, uint8_t out_digest[16], bool *out_available);
+struct RmHsProvider;
+struct RmHsOnline;
+// B4-min slice 2b read-only snapshots of active local content/behavior providers and quest `online` declarations.
+// Thread-safe (uses report_mu / identity_mu without holding both); returns 0 / false before init or after shutdown.
+size_t runtime_mods_handshake_providers(struct RmHsProvider *out, size_t cap);
+bool runtime_mods_handshake_quest_online(uint32_t quest_id, struct RmHsOnline *out);
 
 // Introspection for tests/logs.
 int runtime_mods_loaded_count(void);
