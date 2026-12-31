@@ -8,10 +8,20 @@
 #include "mod_native_monster.h"
 #include "mod_native_pcm.h"
 #include "mod_native_lookup.h"
+#include <string.h>
 #define SYM(name) rm_native_lookup(host, name)
 
 static const RmHostApi *host;
 static RmNativePcmV1 pcm;
+
+// Copy only the host view actually passed (v17 = 992 B, v18 = 1016 B); never read past api->size.
+static RmHostApi copy_api_view(const RmHostApi *api) {
+    RmHostApi copy;
+    memset(&copy, 0, sizeof copy);
+    size_t n = api && api->size < sizeof copy ? (size_t)api->size : sizeof copy;
+    if (api && n) memcpy(&copy, api, n);
+    return copy;
+}
 
 
 static uint32_t think(const RmMonsterFrameV1 *frame) {
@@ -114,7 +124,7 @@ static uint32_t think_v2(const RmMonsterViewV2 *view, RmMonsterControlV2 *out) {
         RmMonsterActionStateV1 s = {.size = sizeof s, .version = 1};
         RmMonsterActionV1 a = {.size = sizeof a, .version = 1, .kind = RM_ACTION_ATTACK,
                                 .data.attack = {.radius = 5, .frames = 3, .row = 7}};
-        RmHostApi copy = *host;
+        RmHostApi copy = copy_api_view(host);
         RmMonsterViewV2 other = *view;
         if (!send || !get || !send(&copy, view, &a) || !send(host, &other, &a) ||
             !get(host, &other, 1, &s) || !get(&copy, view, 1, &s) ||
@@ -203,7 +213,7 @@ static uint32_t think_v2(const RmMonsterViewV2 *view, RmMonsterControlV2 *out) {
     if (view->base.move == 222) {
         RmNativeMonsterObservationV1 read_obs = (RmNativeMonsterObservationV1)SYM("rm_native_monster_observation_v1");
         RmMonsterObservationV1 obs = {.size = sizeof obs, .version = 1};
-        RmHostApi copy = *host;
+        RmHostApi copy = copy_api_view(host);
         RmMonsterViewV2 other = *view;
         if (!read_obs || !read_obs(&copy, view, &obs) || !read_obs(host, &other, &obs)) return 0;
         obs.size--;
@@ -233,7 +243,7 @@ RM_NATIVE_EXPORT int rmod_init(const RmHostApi *api) {
     RmNativeRegisterMonstersV1 v1 = (RmNativeRegisterMonstersV1)SYM("rm_native_register_monsters_v1");
     RmNativeRegisterMonstersV2 v2 = (RmNativeRegisterMonstersV2)SYM("rm_native_register_monsters_v2");
     if (!pcm || !v1 || !v2) return -1;
-    RmHostApi copy = *api;
+    RmHostApi copy = copy_api_view(api);
     RmNativeCatalogFnV1 catalog = (RmNativeCatalogFnV1)SYM("rm_native_catalog_v1");
     RmNativeSharedKeyV1 keys = (RmNativeSharedKeyV1)SYM("rm_native_shared_key_v1");
     RmCatalogV1 row = {.size = sizeof row, .op = RM_CONTENT_ALLOC, .kind = "monster",

@@ -7,6 +7,15 @@
 #include <stdio.h>
 #include <string.h>
 
+// Copy only the host view actually passed (v17 = 992 B, v18 = 1016 B); never read past api->size.
+static RmHostApi copy_api_view(const RmHostApi *api) {
+    RmHostApi copy;
+    memset(&copy, 0, sizeof copy);
+    size_t n = api && api->size < sizeof copy ? (size_t)api->size : sizeof copy;
+    if (api && n) memcpy(&copy, api, n);
+    return copy;
+}
+
 static void on_settle(RmCallHandle *call, const RmHostApi *api, void *user) {
     (void)user;
     RmHitInfo h;
@@ -14,7 +23,7 @@ static void on_settle(RmCallHandle *call, const RmHostApi *api, void *user) {
     int rc = api->hit_context(api, call, &h);
     RmNativeHitDetailV1 read = (RmNativeHitDetailV1)rm_native_lookup(api, "rm_native_hit_detail_v1");
     RmHitDetailV1 d = {.size = sizeof d, .version = 1};
-    RmHostApi copy = *api;
+    RmHostApi copy = copy_api_view(api);
     int ok = read && read(&copy, call, &d) == -1 && !read(api, call, &d) && (d.flags & RM_HIT_MOTION) && d.motion_id == 123 && rc == 0 && h.settle_id > 0 && h.attack_instance_id > 0 && h.hit_index == 1 &&
              h.attribution == 1 && h.hp_known && h.hp_before == 100 && h.hp_after == 70 && h.hp_loss == 30 &&
              h.attacker == 0x12002000u && h.attacker_is_player && h.attacker_slot == 0 && h.is_local &&
