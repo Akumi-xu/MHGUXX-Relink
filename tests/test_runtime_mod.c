@@ -8843,6 +8843,148 @@ static void test_drop_in_and_stale(void) {
     set_env("MHGU_RUNTIME_MODS_DIR", g_mods);
 }
 
+static void test_chinese_mod_names(void) {
+    printf("\n== Chinese/UTF-8 mod folder names, UTF-8 ids, BOM mod.ini, folder != id ==\n");
+    size_t base = strlen(g_mods);
+#if defined(_WIN32)
+    snprintf(g_mods + base, sizeof g_mods - base, "/zh-%lu", (unsigned long)_getpid());
+#else
+    snprintf(g_mods + base, sizeof g_mods - base, "/zh-%lu", (unsigned long)getpid());
+#endif
+    set_env("MHGU_RUNTIME_MODS_DIR", g_mods);
+    mkdir(g_mods, 0755);
+
+    // 1) Chinese folder + Chinese id + UTF-8 BOM in mod.ini + romfs + dependency on another Chinese mod
+    put("\xE4\xB8\xAD\xE6\x96\x87\xE5\x9F\xBA\xE7\xA1\x80\xE5\xBA\x93/mod.ini",
+        "[mod]\n"
+        "id = \xE4\xB8\xAD\xE6\x96\x87\xE5\x9F\xBA\xE7\xA1\x80\xE5\xBA\x93\n"
+        "name = \xE4\xB8\xAD\xE6\x96\x87\xE5\x9F\xBA\xE7\xA1\x80\xE5\xBA\x93\n"
+        "version = 1.0.0\n"
+        "kind = lua\n"
+        "lua = main.lua\n"
+        "api = 1\n"
+        "game = 1.4.0\n");
+    put("\xE4\xB8\xAD\xE6\x96\x87\xE5\x9F\xBA\xE7\xA1\x80\xE5\xBA\x93/main.lua", "rm.log('info', 'zh-lib ok')");
+
+    put("\xE6\x98\xBE\xE8\xA1\x80\xE6\x8F\x92\xE4\xBB\xB6/mod.ini",
+        "\xEF\xBB\xBF[mod]\n"
+        "id = \xE6\x98\xBE\xE8\xA1\x80\xE6\x8F\x92\xE4\xBB\xB6\n"
+        "name = \xE6\x98\xBE\xE8\xA1\x80\xE6\x8F\x92\xE4\xBB\xB6\n"
+        "version = 1.2.0\n"
+        "kind = lua\n"
+        "lua = main.lua\n"
+        "api = 1\n"
+        "game = 1.4.0\n"
+        "[dependencies]\n"
+        "\xE4\xB8\xAD\xE6\x96\x87\xE5\x9F\xBA\xE7\xA1\x80\xE5\xBA\x93 = >=1.0.0\n");
+    put("\xE6\x98\xBE\xE8\xA1\x80\xE6\x8F\x92\xE4\xBB\xB6/main.lua",
+        "rm.setting_bool{id='show_hp', key='show_hp', label='\xE6\x98\xBE\xE7\xA4\xBA\xE8\xA1\x80\xE9\x87\x8F', default=true}\n"
+        "rm.log('info', 'zh-hp ok')\n");
+    put("\xE6\x98\xBE\xE8\xA1\x80\xE6\x8F\x92\xE4\xBB\xB6/romfs/marker.txt", "ok");
+
+    // 2) Chinese folder with spaces + ASCII id (user renamed folder to Chinese)
+    put("\xE5\xA4\xAA\xE5\x88\x80 \xE5\x8A\xA8\xE4\xBD\x9C\xE4\xBF\xAE\xE6\x94\xB9/mod.ini",
+        "[mod]\n"
+        "id = ls-motion\n"
+        "name = \xE5\xA4\xAA\xE5\x88\x80\xE5\x8A\xA8\xE4\xBD\x9C\xE4\xBF\xAE\xE6\x94\xB9\n"
+        "version = 2.0.0\n"
+        "kind = lua\n"
+        "lua = main.lua\n"
+        "api = 1\n"
+        "game = 1.4.0\n");
+    put("\xE5\xA4\xAA\xE5\x88\x80 \xE5\x8A\xA8\xE4\xBD\x9C\xE4\xBF\xAE\xE6\x94\xB9/main.lua", "rm.log('info', 'ls-motion ok')");
+    put("\xE5\xA4\xAA\xE5\x88\x80 \xE5\x8A\xA8\xE4\xBD\x9C\xE4\xBF\xAE\xE6\x94\xB9/romfs/marker.txt", "ok");
+
+    // All three auto-load cleanly, RomFS layers found from actual folders, config & report work
+    const char *layers[8] = {0};
+    int nl = runtime_mods_romfs_layers(layers, 8);
+    CHECK(nl == 2);
+    int found_zh_romfs = 0, found_ls_romfs = 0;
+    for (int i = 0; i < nl; i++) {
+        if (strstr(layers[i], "\xE6\x98\xBE\xE8\xA1\x80\xE6\x8F\x92\xE4\xBB\xB6/romfs")) found_zh_romfs = 1;
+        if (strstr(layers[i], "\xE5\xA4\xAA\xE5\x88\x80 \xE5\x8A\xA8\xE4\xBD\x9C\xE4\xBF\xAE\xE6\x94\xB9/romfs")) found_ls_romfs = 1;
+        free((void *)layers[i]);
+    }
+    CHECK(found_zh_romfs && found_ls_romfs);
+
+    runtime_mods_init("test-version");
+    CHECK(runtime_mods_loaded_count() == 3 && runtime_mods_failed_count() == 0);
+    CHECK(runtime_mods_last_init_error()[0] == 0);
+
+    // Toggle setting and save config.ini inside the Chinese folder
+    rm_ui_adjust("rm.\xE6\x98\xBE\xE8\xA1\x80\xE6\x8F\x92\xE4\xBB\xB6.show_hp", -1);
+    CHECK(rm_ui_dirty() == 1);
+    CHECK(rm_ui_save() == 0);
+    {
+        char cfg[1200], buf[256] = "";
+        snprintf(cfg, sizeof cfg, "%s/\xE6\x98\xBE\xE8\xA1\x80\xE6\x8F\x92\xE4\xBB\xB6/config.ini", g_mods);
+        FILE *cf = fopen(cfg, "rb");
+        CHECK(cf != NULL);
+        if (cf) { size_t rn = fread(buf, 1, sizeof buf - 1, cf); buf[rn] = 0; fclose(cf); }
+        CHECK(strstr(buf, "show_hp=false") != NULL);
+    }
+
+    // compatibility.json contains both Chinese id and ASCII id cleanly
+    rm_ui_activate("rm.manage:export-compat");
+    {
+        char rp[1200];
+        snprintf(rp, sizeof rp, "%s/compatibility.json", g_mods);
+        FILE *rf = fopen(rp, "rb");
+        CHECK(rf != NULL);
+        if (rf) {
+            fseek(rf, 0, SEEK_END);
+            long sz = ftell(rf);
+            fseek(rf, 0, SEEK_SET);
+            char *rb = sz > 0 ? calloc(1, (size_t)sz + 1) : NULL;
+            if (rb && fread(rb, 1, (size_t)sz, rf) == (size_t)sz) {
+                CHECK(strstr(rb, "\"id\":\"\xE6\x98\xBE\xE8\xA1\x80\xE6\x8F\x92\xE4\xBB\xB6\"") != NULL);
+                CHECK(strstr(rb, "\"id\":\"ls-motion\"") != NULL);
+            } else {
+                CHECK(0);
+            }
+            free(rb);
+            fclose(rf);
+        }
+    }
+    stop();
+
+    // 3) Opt-out in enabled.txt by Chinese id and by ASCII id
+    put("enabled.txt", "# off: \xE6\x98\xBE\xE8\xA1\x80\xE6\x8F\x92\xE4\xBB\xB6\n# off: ls-motion\n");
+    runtime_mods_init("test-version");
+    CHECK(runtime_mods_loaded_count() == 1 && runtime_mods_failed_count() == 0);
+    CHECK(runtime_mods_loaded_id(0) && !strcmp(runtime_mods_loaded_id(0), "\xE4\xB8\xAD\xE6\x96\x87\xE5\x9F\xBA\xE7\xA1\x80\xE5\xBA\x93"));
+    stop();
+
+    // 4) Invalid manifest id (path traversal / invalid UTF-8) is still rejected
+    put("bad-zh-id/mod.ini",
+        "[mod]\n"
+        "id = ../evil\n"
+        "name = Bad\n"
+        "version = 1.0.0\n"
+        "kind = lua\n"
+        "lua = main.lua\n"
+        "api = 1\n"
+        "game = 1.4.0\n");
+    put("bad-zh-id/main.lua", "");
+    put("bad-utf8-id/mod.ini",
+        "[mod]\n"
+        "id = \xFF\xFE\n"
+        "name = BadUTF8\n"
+        "version = 1.0.0\n"
+        "kind = lua\n"
+        "lua = main.lua\n"
+        "api = 1\n"
+        "game = 1.4.0\n");
+    put("bad-utf8-id/main.lua", "");
+    put("enabled.txt", "bad-zh-id\nbad-utf8-id\n# off: \xE4\xB8\xAD\xE6\x96\x87\xE5\x9F\xBA\xE7\xA1\x80\xE5\xBA\x93\n# off: \xE6\x98\xBE\xE8\xA1\x80\xE6\x8F\x92\xE4\xBB\xB6\n# off: ls-motion\n");
+    runtime_mods_init("test-version");
+    CHECK(runtime_mods_loaded_count() == 0 && runtime_mods_failed_count() == 2);
+    stop();
+
+    g_mods[base] = 0;
+    set_env("MHGU_RUNTIME_MODS_DIR", g_mods);
+}
+
 // Feedback #3 issue 1: one attack instance hits X then Y; another instance contacts X before the first settles on Y.
 // No target has more than one pending record, yet A's second hit on Y must keep inst=1 idx=2 (not restart at 1).
 static void test_interleaved_hit_index(void) {
@@ -10397,6 +10539,7 @@ int main(int argc, char **argv) {
 
     test_android_drop_in();
     test_drop_in_and_stale();
+    test_chinese_mod_names();
     test_trust_full_lua();
     test_f1_events();
     test_scene_filter_settings();

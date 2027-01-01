@@ -424,11 +424,7 @@ static const char *identity_status_name(int status) {
     }
 }
 static int identity_owner_ok(const char *s) {
-    if (!s || !*s || strlen(s) > RM_IDENTITY_OWNER_MAX) return 0;
-    if (!strcmp(s, ".") || !strcmp(s, "..")) return 0;
-    for (const char *p = s; *p; p++)
-        if (!(isalnum((unsigned char)*p) || *p == '-' || *p == '_' || *p == '.')) return 0;
-    return 1;
+    return name_ok(s);
 }
 static int identity_local_ok(const char *s) {
     if (!s) return 0;
