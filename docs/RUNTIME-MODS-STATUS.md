@@ -6,6 +6,8 @@
 > [`RUNTIME-MODS-GUIDE.md`](RUNTIME-MODS-GUIDE.md)，路线图见 [`RUNTIME-MODS-ROADMAP.md`](RUNTIME-MODS-ROADMAP.md)，
 > 实机证据见 [`evidence/README.md`](evidence/README.md)。
 
+> **2027-01-01（F1 Runtime Mod 设置分类）**：可选 `settings_groups.ini` 将单个模组设置页按类别折叠。Windows 用 Anime Toon 与猎人衣橱验证展开、滑块、预设和快捷换装，旧宿主继续平铺显示。[验收记录](evidence/2027-01-01-runtime-mod-f1-groups.md)
+
 > **2027-01-01（泰文补全：1147/1147 键）**：`runtime/settings_locale_th.h` 补齐剩余 349 条长帮助段落，泰文改为与其它语言一致的全量表（键序同英文基准、格式符逐条一致、除泰文区块外无其它非 ASCII 字符）；`tests/test_settings_locale.py` 按完整表校验、`tests/test_settings.c` 改断言泰文长帮助已译；[LOCALIZATION](LOCALIZATION.md) 与证据同步；不改 ABI/导出/存档/网络；仍需母语审校与实机渲染/换行验证（W12 / V9）。详见[证据](evidence/2027-01-01-thai-localization-complete.md)。
 
 > **2027-01-01（Vulkan 场景后处理）**：运行时模组可选用 `scene.post.glsl` 读取光照合成后的场景和相机对焦距离。后处理在 HUD 前运行，失败时保留既有光照。见[接口文档](RUNTIME-MOD-SHADERS.md)与 [Windows 实机证据](evidence/2027-01-01-runtime-mod-scene-post.md)。

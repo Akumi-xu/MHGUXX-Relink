@@ -24,6 +24,7 @@
 typedef struct RmHost RmHost;
 typedef struct RmCall RmCall;
 typedef struct RmMod RmMod;
+typedef struct RmSettingGroups RmSettingGroups;
 
 // permission bits
 enum {
@@ -63,6 +64,7 @@ struct RmMod {
     uint32_t native_abi_min, native_abi_max;  // manifest/export declared range; 0 = unspecified
     uint32_t native_abi_version;               // view actually passed to rmod_init (13 or 17)
     char *locales[8];  // locales/<code>.ini contents, or NULL
+    RmSettingGroups *setting_groups;
     int active, failed;
     int error_count;
     int hooks_disabled;
@@ -187,6 +189,7 @@ typedef struct RmSetting {
     RmMod *mod;
     RmSettingSpec spec;
     int page_index;
+    int group;  // settings_groups.ini index plus one, or zero for a top-level row
     int bval, bdef, bsaved;
     long ival, idef, isaved;
     double fval, fdef, fsaved;

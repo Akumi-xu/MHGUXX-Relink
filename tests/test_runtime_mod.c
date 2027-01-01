@@ -4783,6 +4783,49 @@ static void test_setting_types(void) {
     stop();
 }
 
+static void test_setting_groups(void) {
+    const char *ids[] = {"types"};
+    put("types/settings_groups.ini", "\xef\xbb\xbf# Optional groups\r\n"
+        "empty = Empty | missing\r\n"
+        "timing = Timing | ra*\r\n"
+        "actions = Actions | ping, rate\r\n");
+    start(ids, 1);
+    CHECK(runtime_mods_setting_count() == 3);
+    Rows *list = mod_list(0);
+    const RmUiRow *mod = row_find(list, "rm.manage:priority:types");
+    CHECK(mod && mod->settings_page >= RM_UI_PAGE_SETTINGS);
+    int page = mod ? mod->settings_page : RM_UI_PAGE_SETTINGS;
+    static Rows rows;
+    rows.n = 0;
+    rm_ui_rows(page, 0, collect, &rows);
+    CHECK(rows.n == 5);
+    CHECK(!strcmp(rows.rows[0].id, "rm.types.label"));
+    CHECK(rows.rows[1].kind == RM_UI_SETTING_GROUP && !strcmp(rows.rows[1].title, "Timing"));
+    CHECK(!strcmp(rows.rows[2].id, "rm.types.rate"));
+    CHECK(rows.rows[3].kind == RM_UI_SETTING_GROUP && !strcmp(rows.rows[3].title, "Actions"));
+    CHECK(!strcmp(rows.rows[4].id, "rm.types.ping"));
+    CHECK(!row_find(&rows, "rm-group.types.empty"));
+    rows.n = 0;
+    rm_ui_rows(6, 0, collect, &rows);
+    CHECK(!row_find(&rows, "rm-group.types.timing") && row_find(&rows, "rm.types.rate"));
+    CHECK(!rm_ui_dirty());
+    rm_ui_set_float("rm.types.rate", 4.5);
+    CHECK(rm_ui_dirty() && rm_ui_get_float("rm.types.rate") == 4.5);
+    rm_ui_discard();
+    CHECK(!rm_ui_dirty());
+    stop();
+
+    put("types/settings_groups.ini", "duplicate = Timing | rate\nduplicate = Actions | ping\n");
+    start(ids, 1);
+    rows.n = 0;
+    rm_ui_rows(page, 0, collect, &rows);
+    CHECK(rows.n == 3 && row_find(&rows, "rm.types.rate") && !row_find(&rows, "rm-group.types.duplicate"));
+    stop();
+    char path[1400];
+    snprintf(path, sizeof path, "%s/types/settings_groups.ini", g_mods);
+    remove(path);
+}
+
 static void test_addr_hooks(void) {
     printf("\n== address hooks: rm.hook(addr) / rm.game_base() / more named points ==\n");
     {
@@ -10384,6 +10427,7 @@ int main(int argc, char **argv) {
     test_native_origin();
     test_native();
     test_setting_types();
+    test_setting_groups();
     test_addr_hooks();
     test_guest_call();
     test_fp_call();

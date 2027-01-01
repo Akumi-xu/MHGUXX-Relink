@@ -562,6 +562,86 @@ static int name_ok(const char *s) {
     return 1;
 }
 
+// UI metadata is optional and lives beside mod.ini so older hosts can still load the mod.
+typedef struct {
+    const char *id, *title;
+    struct { const char *id; size_t length; bool prefix; } members[48];
+    int count;
+} RmSettingGroup;
+
+struct RmSettingGroups {
+    char *source;
+    RmSettingGroup groups[32];
+    int count;
+};
+
+static bool parse_setting_groups(RmSettingGroups *layout, size_t size) {
+    char *text = layout->source;
+    if (size >= 3 && !memcmp(text, "\xef\xbb\xbf", 3)) text += 3;
+    for (char *next = NULL, *line = strtok_r(text, "\r\n", &next); line; line = strtok_r(NULL, "\r\n", &next)) {
+        line = trim(line);
+        if (!*line || *line == '#' || *line == ';') continue;
+        char *title = strchr(line, '=');
+        if (!title || layout->count >= (int)(sizeof layout->groups / sizeof *layout->groups)) return false;
+        *title++ = 0;
+        const char *id = trim(line);
+        char *members = strchr(title, '|');
+        if (!members || !name_ok(id) || strlen(id) > 31) return false;
+        *members++ = 0;
+        title = trim(title);
+        if (!*title || strlen(title) >= 160) return false;
+        for (int i = 0; i < layout->count; i++)
+            if (!strcmp(layout->groups[i].id, id)) return false;
+        RmSettingGroup *group = &layout->groups[layout->count++];
+        group->id = id;
+        group->title = title;
+        for (char *rest = NULL, *member = strtok_r(members, ", \t", &rest); member; member = strtok_r(NULL, ", \t", &rest)) {
+            size_t n = strlen(member);
+            bool prefix = member[n - 1] == '*';
+            if (prefix) member[--n] = 0;
+            if (!name_ok(member) || n > 39 || group->count >= (int)(sizeof group->members / sizeof *group->members)) return false;
+            group->members[group->count].id = member;
+            group->members[group->count].length = n;
+            group->members[group->count++].prefix = prefix;
+        }
+        if (!group->count) return false;
+    }
+    return true;
+}
+
+static void load_setting_groups(RmMod *mod) {
+    char path[PATH_MAX];
+    if ((size_t)snprintf(path, sizeof path, "%s/settings_groups.ini", mod->dir) >= sizeof path) return;
+    size_t size;
+    char *text = read_file_alloc(path, &size);
+    if (!text) return;
+    RmSettingGroups *layout = size <= 16384 ? calloc(1, sizeof *layout) : NULL;
+    if (layout) {
+        layout->source = text;
+        if (parse_setting_groups(layout, size)) {
+            mod->setting_groups = layout;
+            return;
+        }
+    }
+    LOG("[rm] %s: ignoring invalid settings_groups.ini; showing ungrouped settings\n", mod->id);
+    free(layout);
+    free(text);
+}
+
+static int setting_group(const RmMod *mod, const char *id) {
+    const RmSettingGroups *layout = mod->setting_groups;
+    if (!layout) return 0;
+    for (int i = 0; i < layout->count; i++) {
+        const RmSettingGroup *group = &layout->groups[i];
+        for (int j = 0; j < group->count; j++) {
+            const char *member = group->members[j].id;
+            if (group->members[j].prefix ? !strncmp(id, member, group->members[j].length) : !strcmp(id, member))
+                return i + 1;
+        }
+    }
+    return 0;
+}
+
 static int parse_size(const char *s, uint64_t *out) {
     char *end = NULL;
     errno = 0;
@@ -1686,7 +1766,28 @@ static void ui_rows(int page, int language, RmUiEmit emit, void *ctx) {
         RmMod *m = H->mods[index];
         for (int i = 0; i < H->nsettings; i++) {
             RmSetting *s = H->settings[i];
-            if (s->active && s->mod == m) emit_setting_row(m, s, language, emit, ctx);
+            if (s->active && s->mod == m && !s->group) emit_setting_row(m, s, language, emit, ctx);
+        }
+        const RmSettingGroups *layout = m->setting_groups;
+        for (int i = 0; layout && i < layout->count; i++) {
+            bool first = true;
+            for (int j = 0; j < H->nsettings; j++) {
+                RmSetting *s = H->settings[j];
+                if (!s->active || s->mod != m || s->group != i + 1) continue;
+                if (first) {
+                    const RmSettingGroup *group = &layout->groups[i];
+                    RmUiRow row = {0};
+                    char locale_key[64];
+                    snprintf(locale_key, sizeof locale_key, "settings.group.%s", group->id);
+                    snprintf(row.id, sizeof row.id, "rm-group.%s.%s", m->id, group->id);
+                    snprintf(row.title, sizeof row.title, "%s", locale_text(m, language, locale_key, group->title));
+                    row.kind = RM_UI_SETTING_GROUP;
+                    row.enabled = 1;
+                    emit(ctx, &row);
+                    first = false;
+                }
+                emit_setting_row(m, s, language, emit, ctx);
+            }
         }
         return;
     }
@@ -1740,6 +1841,7 @@ int rm_host_setting_add(RmMod *mod, const RmSettingSpec *spec, int *out_slot) {
     s->mod = mod;
     s->spec = *spec;
     s->page_index = page;
+    s->group = setting_group(mod, spec->id);
     if (spec->kind == RM_SET_BOOL) {
         s->bval = s->bdef = s->bsaved = spec->def_bool ? 1 : 0;
     } else if (spec->kind == RM_SET_INT) {
@@ -8499,6 +8601,7 @@ static int init_mod(const char *id, const RmManifest *mf, char *err, size_t errs
     m->instruction_limit = mf->instruction_limit;
     m->timeout_ms = mf->timeout_ms;
     load_locales(m);
+    load_setting_groups(m);
     {
         char cerr[320] = "";
         if (check_mod_capabilities(id, mf, cerr, sizeof cerr) != 0) {
@@ -9475,6 +9578,10 @@ void runtime_mods_shutdown(void) {
         if (!m->is_native && !m->is_wasm && m->lua_priv) rm_lua_close(m);
         free_locales(m);
         free_content_batches(m);
+        if (m->setting_groups) {
+            free(m->setting_groups->source);
+            free(m->setting_groups);
+        }
         free(m);
     }
     free(H->mods); H->mods = NULL; H->nmods = H->cap_mods = 0;

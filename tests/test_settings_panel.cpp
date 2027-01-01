@@ -323,6 +323,11 @@ static void rm_fake_rows(int page, int language, RmUiEmit emit, void *ctx) {
     r.kind = RM_UI_BOOL, r.enabled = 1;
     emit(ctx, &r);
     memset(&r, 0, sizeof r);
+    snprintf(r.id, sizeof r.id, "rm-group.test.advanced");
+    snprintf(r.title, sizeof r.title, "Advanced settings");
+    r.kind = RM_UI_SETTING_GROUP, r.enabled = 1;
+    emit(ctx, &r);
+    memset(&r, 0, sizeof r);
     snprintf(r.id, sizeof r.id, "rm.test.mode");
     snprintf(r.title, sizeof r.title, "Test mode");
     snprintf(r.value, sizeof r.value, "%s", rm_choice_cur ? "Beta" : "Alpha");
@@ -2014,9 +2019,31 @@ int main() {
         confirm();
         selected("rm.test.flag");
         assert(!rm_toggles);
+        down();
+        selected("rm-group.test.advanced");
+        down();
+        selected("rm.settings.back");
+        press(ImGuiKey_GamepadDpadUp);
+        selected("rm-group.test.advanced");
+        confirm();
+        assert(!settings_panel_dirty());
+        down();
+        selected("rm.test.mode");
+        press(ImGuiKey_GamepadDpadUp);
+        press(ImGuiKey_GamepadDpadLeft);
+        selected("rm-group.test.advanced");
+        down();
+        selected("rm.settings.back");
+        press(ImGuiKey_GamepadDpadUp);
+        press(ImGuiKey_GamepadDpadRight);
+        assert(!settings_panel_dirty());
+        press(ImGuiKey_GamepadDpadUp);
+        selected("rm.test.flag");
         press(ImGuiKey_GamepadDpadLeft);  // On -> Off
         assert(rm_bool_cur == 0);
         assert(settings_panel_dirty());
+        down();
+        selected("rm-group.test.advanced");
         down();
         selected("rm.test.mode");
         confirm();
@@ -2073,7 +2100,7 @@ int main() {
         down();
         confirm();
         assert(rm_toggles == 1);
-        down(2);
+        down(3);
         selected("rm.test.text");
         confirm();  // opens the keyboard view
         selected("key.0");
