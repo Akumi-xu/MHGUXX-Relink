@@ -1,4 +1,4 @@
-# Experimental Windows x64 backend. Keep the default build free of SDK inputs.
+# Experimental Windows x64 / Linux backend. Keep the default build free of SDK inputs.
 # Build the stock EffekseerForCpp 1.80.8 Vulkan archives first (docs/EFFEKSEER.md).
 ifeq ($(NULL_GPU),1)
 $(error EFFEKSEER=1 needs the Vulkan renderer)
@@ -9,7 +9,8 @@ endif
 ifeq ($(strip $(EFK_BUILD)),)
 $(error Set EFK_BUILD to the SDK's static Vulkan build directory)
 endif
-EFK_CXX ?= g++
+EFK_CXX ?= $(if $(filter linux,$(PLATFORM)),$(CXX),g++)
+EFK_OS_CXXFLAGS := $(if $(filter linux,$(PLATFORM)),-fvisibility=hidden -DVK_USE_PLATFORM_XCB_KHR=,)
 EFK_DIR := runtime/effects
 EFK_OBJ := $(O)/effects
 EFK_SRC := $(EFK_SDK)/src
@@ -32,7 +33,7 @@ $(EFK_GENERATED): | efk-sdk
 	@test -s $@
 $(EFK_OBJ)/effekseer.o: $(EFK_DIR)/effekseer.cpp $(EFK_HDRS) $(EFK_MAKE) | efk-sdk
 	$(EFK_CXX) -std=c++17 -O2 -Wall -Wextra -Wno-missing-field-initializers -Wno-deprecated-declarations \
-		$(foreach sub,$(EFK_INCLUDES),-isystem $(EFK_SRC)/$(sub)) -c $< -o $@
+		$(EFK_OS_CXXFLAGS) $(foreach sub,$(EFK_INCLUDES),-isystem $(EFK_SRC)/$(sub)) -c $< -o $@
 
 $(EFK_OBJ)/coverage.o $(EFK_OBJ)/setsfix.o: EFK_FLAGS = -DENABLE_VULKAN -I$(EFK_SRC)/3rdParty/LLGI/src/Vulkan
 $(EFK_OBJ)/setsfix.o: EFK_FLAGS += -DFX68_VK_RECYCLE_SETS=1
@@ -42,12 +43,15 @@ $(EFK_OBJ)/soundfix.o: EFK_FLAGS = -I$(EFK_SRC)/Effekseer/Effekseer -I$(EFK_SRC)
 $(EFK_OBJ)/mipfix.o: EFK_FLAGS = -DFX68_VK_UPLOAD_GENERATES_MIPS=1 \
     -I$(EFK_SRC)/EffekseerRendererLLGI/EffekseerRendererLLGI $(addprefix -I$(EFK_SRC)/,$(EFK_INCLUDES))
 $(EFK_OBJ)/%.o: $(EFK_OBJ)/%.cpp $(EFK_MAKE) $(EFK_DIR)/sdk.patch $(EFK_DIR)/sdk.json $(EFK_DIR)/prepare_sdk.py
-	$(EFK_CXX) -std=gnu++17 -include algorithm -DNDEBUG -O3 $(EFK_FLAGS) -c $< -o $@
+	$(EFK_CXX) -std=gnu++17 -include algorithm -DNDEBUG -O3 $(EFK_OS_CXXFLAGS) $(EFK_FLAGS) -c $< -o $@
 
 EFK_RENDER := $(addprefix $(O)/rt/nvn/vulkan/,device.o exec.o)
 $(EFK_RENDER): RTFLAGS += -DMHGU_SCENE_EFFECTS=1
 $(EFK_RENDER): $(EFK_DIR)/scene_effects.h $(EFK_MAKE)
 
+# Keep the five replacement objects ahead of the matching static archives.
+$(EFK_UNITS): $(EFK_LIBS)
+ifeq ($(PLATFORM),windows)
 # The host exports all its C symbols for the game library. Exclude the internal
 # callbacks and C++ implementation names, leaving only the playback surface.
 $(EFK_OBJ)/private.rsp: $(EFK_UNITS) $(EFK_MAKE)
@@ -55,9 +59,16 @@ $(EFK_OBJ)/private.rsp: $(EFK_UNITS) $(EFK_MAKE)
 	LC_ALL=C awk '/^[A-Za-z_][A-Za-z0-9_.]*$$/ && !/^fxlab[0-9]+_/ && $$0 != "rm_native_effects_v1" && !seen[$$0]++ {print "--exclude-symbols=" $$0}' $@.symbols > $@
 .PHONY: effects-objects
 effects-objects: $(EFK_OBJ)/private.rsp
-# Keep the five replacement objects ahead of the matching static archives.
-$(EFK_UNITS): $(EFK_LIBS)
 $(EXE): $(EFK_UNITS) | $(EFK_OBJ)/private.rsp
 LDFLAGS += -Wl,@$(EFK_OBJ)/private.rsp -Wl,--start-group $(EFK_LIBS) -Wl,--end-group \
     -lvulkan-1 -ldxgi -ld3d12 -ldxguid -ld3dcompiler -lole32 -luuid -lwindowscodecs \
     -Wl,-Bstatic -lstdc++ -lwinpthread -Wl,-Bdynamic
+else
+# Linux ELF: -fvisibility=hidden on EFK_UNITS keeps internal C++/callback symbols
+# out of -rdynamic (only EFK_EXPORT playback entry points are visible), and
+# -Wl,--exclude-libs,ALL in LDFLAGS hides symbols from the five static archives.
+.PHONY: effects-objects
+effects-objects: $(EFK_UNITS)
+$(EXE): $(EFK_UNITS)
+LDFLAGS += -Wl,--start-group $(EFK_LIBS) -Wl,--end-group
+endif
