@@ -163,3 +163,14 @@ Use the `gpuprof` control command for GPU measurements. Restart after changing s
   同场叠加 Lua `rm.shader_patch(1, 0x7af34100, ...)` 时三者的 `applied` / `mod script patch` 日志均出现、无 shader 错误。
   证据：`evidence/p2/run195-pr45-merge.txt`、`run195-pr45-after.png`、`run195-pr45-replace.png`、`run195-pr45-merge.log.txt`。
 - 注意：pass 012 是最终合成着色器，因此修改它也会影响 HUD/菜单颜色（截图中 HUD 同样变色）；这是所选 shader 的作用域。其他 pass 的 shader 请按 `dump` 的 `shader-id` 选择。
+
+## Opaque scene boundary (Vulkan)
+
+Put "#define RELINK_FILTER_OPAQUE 1" on the first line of scene.half.glsl
+to run the whole filter before the first depth-tested RGB blend without
+depth writes, after at least 16 opaque draws on the same attachments.
+The game then blends water and particles over the lit scene. Without the
+marker, the existing late pass is unchanged. The normal end-of-scene
+fallback handles views with no translucent draws. Depth-writing materials
+are still part of the opaque input. This is a draw-order heuristic.
+Older hosts compile the shaders and ignore the marker.

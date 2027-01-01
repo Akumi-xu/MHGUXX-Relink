@@ -4387,13 +4387,23 @@ static void test_native_scene(void) {
     CHECK(!scene_filter_ready(world, false, false));  // mask target using the same depth
     CHECK(!scene_filter_ready(world, true, true));    // attachment feedback
     CHECK(scene_filter_ready(world, false, true));    // Hub without translucent draws
+    CHECK(scene_filter_boundary(world, 7, false, true));
+    CHECK(!scene_filter_boundary(world, 4, false, true));
+    CHECK(!scene_filter_boundary(world, 7, true, true));
+    CHECK(!scene_filter_boundary(world, 7, false, false));
+    CHECK(!scene_filter_boundary(other, 7, false, true));
+    world->closed = true;
+    CHECK(!scene_filter_boundary(scene_filter_begin(&history, 1, 10, 20), 7, false, true));
+    world->closed = false;
     CHECK(!scene_pass_ready(world));                  // geometry queue uses its existing rule
     scene_pass_draw(world, 7, false, true);
     CHECK(scene_filter_ready(world, false, false));
     CHECK(scene_pass_ready(world) && !scene_pass_ready(other));
     scene_filter_clear(&history, 11, 0);
     CHECK(scene_pass_ready(world) && !other->writes);
+    world->closed = true;
     scene_filter_clear(&history, 0, 20);
+    CHECK(!world->closed);
     CHECK(!scene_pass_ready(world) && !world->writes);
     CHECK(!scene_filter_ready(world, false, true));
     scene_pass_draw(world, 7, true, false);
