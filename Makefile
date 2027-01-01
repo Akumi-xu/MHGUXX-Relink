@@ -898,6 +898,16 @@ test-gu-content: tests/test_gu_content.c $(O)/rt/gu_content.o $(O)/test-interp.o
 	$(O)/test-gu-content$(if $(filter windows,$(PLATFORM)),.exe) invalid
 	$(O)/test-gu-content$(if $(filter windows,$(PLATFORM)),.exe) full
 
+# Experimental 033 Vulkan backend, opt in at build time on Windows only.
+SCENE_NR_ENABLED := $(if $(and $(filter windows,$(PLATFORM)),$(filter 033,$(SCENE_NR))),1,0)
+ifeq ($(SCENE_NR_ENABLED),1)
+RTFLAGS += -DMHGU_SCENE_NR_033
+endif
+$(O)/scene_nr.id: FORCE
+	@mkdir -p $(O); [ "$$(cat $@ 2>/dev/null)" = '$(SCENE_NR_ENABLED)' ] || echo '$(SCENE_NR_ENABLED)' > $@
+$(O)/rt/nvn/vulkan/exec.o $(O)/rt/nvn/vulkan/device.o $(O)/rt/runtime_mod_lua.o: $(O)/scene_nr.id
+$(O)/rt/nvn/vulkan/exec.o: runtime/nvn/vulkan/scene_nr.h
+
 $(O)/rt/%.o: runtime/%.c $(RT_HDRS)
 	@mkdir -p $(dir $@)
 	$(CC) $(RTFLAGS) -c $< -o $@
