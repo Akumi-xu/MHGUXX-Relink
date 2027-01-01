@@ -16,14 +16,18 @@ ANDROID  := $(filter android,$(PLATFORM))
 OHOS     := $(filter ohos ohos-x86_64,$(PLATFORM))
 ABI      ?= arm64-v8a
 
-# Optional Effekseer Vulkan renderer (Windows x64 UCRT64 / Linux). Keep objects and executables separate across toggles.
+# Optional Effekseer Vulkan renderer (Windows x64 UCRT64 / Linux / Android). Keep objects and executables separate across toggles.
 EFFEKSEER ?= 0
 ifeq ($(EFFEKSEER),1)
-ifeq ($(filter windows linux,$(PLATFORM)),)
-$(error EFFEKSEER=1 currently requires Windows x64 UCRT64 or Linux)
-endif
+ifneq ($(filter windows linux,$(PLATFORM)),)
 O ?= obj-efk
 B ?= build-efk
+else ifeq ($(PLATFORM),android)
+O ?= obj-android-efk/$(ABI)
+B ?= build-android-efk
+else
+$(error EFFEKSEER=1 requires Windows x64 UCRT64, Linux, or Android)
+endif
 else ifneq ($(EFFEKSEER),0)
 $(error EFFEKSEER must be 0 or 1)
 endif
