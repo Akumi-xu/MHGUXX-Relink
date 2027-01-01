@@ -2,6 +2,7 @@
 
 | 目录/文件 | 对应功能 | 关键结论 |
 | --- | --- | --- |
+| [2027-01-01-windows-f1-float-controls-v8.md](2027-01-01-windows-f1-float-controls-v8.md) | W13/V8：Windows x64 实机 F1 浮点滑块、精确输入与单项复位（PR #109，2027-01-01） | 基于 master `6502a698`（含 #109 `d506a39d`）隔离构建；1008×567/640×360 滑块拖动上下限与步长对齐、精确输入 1234.5/越界拒绝、单项复位隔离、键盘/虚拟手柄步进、Discard/Save/重启持久化、重载后 Reset/Discard 语义通过；340×360 窄布局隐藏滑块（精确输入/键盘步进通过，单项复位未计入）；触屏模式仅鼠标点击 −/+ 验证；未改 ABI/导出/配置格式 |
 | [2027-01-01-runtime-mod-scene-post.md](2027-01-01-runtime-mod-scene-post.md) | Runtime Mod 可选场景后处理 | Windows Vulkan 验证自动、手动焦距和着色器失败回退 |
 | [2027-01-01-abi-v18-handshake-detail-log.md](2027-01-01-abi-v18-handshake-detail-log.md) | V18 B4-min W2：`MHGU_RM_HANDSHAKE_LOG=1` 握手逐事件明细日志（2027-01-01） | 仅离线/假传输；`rm_hs_detail_log_from_env` 仅精确 `"1"` 开启，`detail: ` 前缀逐事件行（HELLO/QUERY/ANSWER/门禁/丢弃/发送失败），默认关闭零输出、不额外限速；脱敏只含虚拟 IP/instance/digest 哈希/ID/长度/原因；`test-handshake` 1388/0、`test-handshake-host` 613/0（+62）；不改 ABI/导出/报告 schema/wire format；B4-min 门禁未达成 |
 | [2027-01-01-rmod-compat-consumer-hardening.md](2027-01-01-rmod-compat-consumer-hardening.md) | W11 子项跟进：`rmod_compat.py` 加固 + 真实宿主报告 fixture（2027-01-01） | stdin/非 UTF-8 退出码 2、摘要补 registrations/claims 计数、`scope`/`stats.last`/冲突 location/`hook_order`↔`registrations` 交叉核对/`handshake.protocol` warning；`tests/fixtures/rmod_compat_host_*.json` 来自 `test-runtime-mod` 真实导出（仅删 disabled 模块行），45 份真实导出 `--strict` 全 0 error/0 warning；`test_rmod_compat` 35 用例（3.12/3.10 OK）；`make ci` 全量 rc=0（含 `make test-rmod-sdk` 与 `make test-runtime-mod` 3319 checks）；未实机、不改 ABI/导出/schema |
