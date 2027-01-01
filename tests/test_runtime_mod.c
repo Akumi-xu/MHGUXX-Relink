@@ -10061,7 +10061,33 @@ static void test_handshake_providers_and_gate(void) {
     CHECK(json_valid(report_json));
     CHECK(strstr(report_json, "\"last_gate\":{\"quest\":11401,\"mode\":\"depart\",\"verdict\":\"BLOCK\","
                               "\"peers\":1,\"timed_out\":false,\"summary\":") != NULL);
+
+    /* W2 F1 handshake status panel: emits status, peer, last_gate, and per-item issue rows while bound. */
+    {
+        static Rows b;
+        memset(&b, 0, sizeof b);
+        rm_ui_rows(RM_UI_PAGE_MANAGE, 0, collect, &b);
+        const RmUiRow *st = row_find(&b, "rm.manage.handshake.status");
+        const RmUiRow *pr = row_find(&b, "rm.manage.handshake.peer.0");
+        const RmUiRow *lg = row_find(&b, "rm.manage.handshake.last_gate");
+        const RmUiRow *is0 = row_find(&b, "rm.manage.handshake.issue.0");
+        const RmUiRow *is1 = row_find(&b, "rm.manage.handshake.issue.1");
+        CHECK(st && strstr(st->help, "enabled; peers=1;") != NULL);
+        CHECK(pr && strstr(pr->title, "10.0.0.2") != NULL && strstr(pr->title, "ABI v18") != NULL);
+        CHECK(lg && strstr(lg->title, "depart quest #11401 -> BLOCK") != NULL &&
+              strstr(lg->help, "missing map hs-gate-mod/map/arena") != NULL);
+        CHECK(is0 && strstr(is0->title, "10.0.0.2") != NULL && strstr(is0->title, "missing") != NULL);
+        CHECK(is1 && strstr(is1->title, "10.0.0.2") != NULL &&
+              strstr(is1->title, "hs-gate-mod/map/arena") != NULL);
+    }
+
     rm_hs_host_report_bind(NULL, NULL, NULL, NULL);
+    {
+        static Rows b;
+        memset(&b, 0, sizeof b);
+        rm_ui_rows(RM_UI_PAGE_MANAGE, 0, collect, &b);
+        CHECK(row_find(&b, "rm.manage.handshake.status") == NULL);
+    }
     rm_hs_host_shutdown(&h);
     stop();
     ident_clean();

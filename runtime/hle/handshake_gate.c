@@ -201,11 +201,12 @@ static void depart_wait(uint32_t sel) {
 }
 
 static bool depart_allowed(const RmHsGateResult *gr) {
+    const char *msg = gr->detail[0] ? gr->detail : gr->summary;
     if (gr->verdict == RMHS_BLOCK) {
-        overlay_notice_for("Quest Blocked (Mod Handshake)", gr->summary, 7000);
+        overlay_notice_for("Quest Blocked (Mod Handshake)", msg, 7000);
         return false;
     }
-    if (gr->verdict == RMHS_DEGRADE) overlay_notice_for("Mod Handshake Warning", gr->summary, 5000);
+    if (gr->verdict == RMHS_DEGRADE) overlay_notice_for("Mod Handshake Warning", msg, 5000);
     return true;
 }
 
@@ -385,11 +386,12 @@ static bool join_matches(const JoinContext *ctx) {
 }
 
 static bool join_allowed(const RmHsGateResult *gr) {
+    const char *msg = gr->detail[0] ? gr->detail : gr->summary;
     if (gr->verdict == RMHS_BLOCK) {
-        overlay_notice_for("Quest Join Blocked (Mod Handshake)", gr->summary, 7000);
+        overlay_notice_for("Quest Join Blocked (Mod Handshake)", msg, 7000);
         return false;
     }
-    if (gr->verdict == RMHS_DEGRADE) overlay_notice_for("Mod Handshake Warning", gr->summary, 5000);
+    if (gr->verdict == RMHS_DEGRADE) overlay_notice_for("Mod Handshake Warning", msg, 5000);
     return true;
 }
 
