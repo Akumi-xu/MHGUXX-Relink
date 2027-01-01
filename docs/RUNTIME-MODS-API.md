@@ -2394,7 +2394,8 @@ UTF-8 边界截断到 ≤127 B)。
   模组在初始化末尾置位；有批次的模组在 `content_drain` 中**全部批次成功**后置位（同时置 `monster_ready`、有 controller
   时置 `controller_ready`）；存在 pending 批次时不置位；批次被拒/适配器不可用时不调用。失败/回滚/未就绪均返回 0。
 - **`rm_mod_state_v1(api, id, out)`**：`api` 忽略；`id` 空、`out==NULL`、`out->size<144`、`out->version!=1` → `-1`
-  （不写 `out`）；否则返回 0 并写入（未知但格式合法的 id → `ABSENT`、`stage`=当前、`reason` 空）。`state` 映射：
+  （不写 `out`）；否则返回 0 并写入（未知但格式合法的 id → `ABSENT`、`stage`=当前、`reason` 空）。调用方必须先初始化
+  `RmModStateV1 out = { .size = sizeof out, .version = RM_MOD_STATE_V1 };`（与 `RmEnvironmentV1` 相同，未填 `size`/`version` 会返回 `-1`）。`state` 映射：
   - 在加载列表：`failed/rollback_done` 或内容批次 `rejected/unavailable` → `FAILED`；ready 条件成立 → `READY`；
     `stage==REGISTER` 或 `!active` → `REGISTERING`；其余 → `SETUP`。
   - 不在列表但已知：`failed`/内容批次失败 → `FAILED`；未启用（`!enabled && !boot_enabled`）→ `DISABLED`；

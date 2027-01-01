@@ -1,6 +1,6 @@
 # Native ABI V18 开发协作与认领指南 / V18 Help Wanted
 
-> 截至 **2027-01-01**（含 PR #108/#109 与触控修复 `1d5177f1`；测试计数以 [STATUS](RUNTIME-MODS-STATUS.md) 顶部为准）。
+> 截至 **2027-01-01**（含 PR #108/#109/#110/#112/#113–#117 与触控修复 `1d5177f1`；W13 实机结果见 §2.1；测试计数以 [STATUS](RUNTIME-MODS-STATUS.md) 顶部为准）。
 > 相关文档：[V18 RFC](RUNTIME-MODS-ABI-V18-RFC.md)（范围/契约/开放问题）、[身份规则](RUNTIME-MODS-ABI-V18-IDENTITY.md)、
 > [握手门禁](RUNTIME-MODS-ABI-V18-HANDSHAKE.md)、[Native ABI 政策](RUNTIME-MODS-NATIVE-ABI-POLICY.md)、[路线图](RUNTIME-MODS-ROADMAP.md)。
 > 议题与进展记录：[issue #85](https://github.com/MHRelink/MHGUXX-Relink/issues/85)。
@@ -49,17 +49,17 @@ V18 不是维护者闭门项目：设计、实现、离线测试、平台实机�
 | **W10** | 未实机项回归：真实游戏内 U29 图标绘制（128..65535 槽、房间/列表/工坊/手册/装备栏名称内联图标）、WPN9 旧模块、`mhgu_register_icon_v2` 外部 Rust/C 插件 | GU Rust + 真实游戏 | 需要实机 | 截图/日志证据；更新证据与 STATUS | **是** |
 | **W11** | 工具链 / SDK：RM-Tools 后续（V18 检查增强、新能力/格式）、SDK 帮助头/示例、`compatibility.json` 消费者（校验/展示脚本）、文档迁移 | 见 [MHGUXX-RM-Tools](https://github.com/MHRelink/MHGUXX-RM-Tools)、`sdk/runtime-mod/`（`compatibility.json` 离线校验/展示脚本 `rmod_compat.py` 已在 issue #85 认领，其余子项仍可认领） | 视具体项 | 单测/示例可编译；`rmod_check` 不误报 | 否 |
 | **W12** | **本地化**：泰文母语审校（全量 1147 键已译）与繁中/梗体/日/韩/德/法/俄/西审校、README/FAQ 其它语种 | `runtime/settings_locale*.h`、`README.*.md`、`FAQ.*.md` | 见 [LOCALIZATION](LOCALIZATION.md) | `make test-settings-locale`、`test_bundled_fonts` 通过；字体覆盖检查 | 否 |
-| **W13** | **实机测试认领（验收）**：在真实游戏/真实平台验证已合入但未实机的交付（清单见 §2.1 **V1–V11**），按 V 编号细分认领；只测不改代码也可以，发现 bug 另开 issue/PR 修复 | 各平台构建 + 真实游戏/真实存档；证据写 `docs/evidence/YYYY-MM-DD-*.md` | 需要自己的正版游戏副本与对应平台机器（Windows / Android / OHOS）；无需先写代码 | 逐项记录平台/版本/步骤/结果/日志或截图；通过后更新对应证据/STATUS 的"未实机"标注；失败项给出复现步骤 | **是** |
+| **W13** | **实机测试认领（验收）**：在真实游戏/真实平台验证已合入但未实机的交付（清单见 §2.1 **V1–V12**），按 V 编号细分认领；只测不改代码也可以，发现 bug 另开 issue/PR 修复 | 各平台构建 + 真实游戏/真实存档；证据写 `docs/evidence/YYYY-MM-DD-*.md` | 需要自己的正版游戏副本与对应平台机器（Windows / Android / OHOS）；无需先写代码 | 逐项记录平台/版本/步骤/结果/日志或截图；通过后更新对应证据/STATUS 的"未实机"标注；失败项给出复现步骤 | **是** |
 
 > 想做但不在表里的（例如新 SDK 能力、`map` 72 槽另开 issue、其它 U30/U31 细节）请先在 issue #85 描述场景和验证方法，避免撞车与 ABI 漂移。
 
 ### 2.1 待实机验证清单（维护者已实现，等待认领）
 
-**离线/假宿主/模型测试通过 ≠ 实机通过。** 以下都是维护者已合入但**尚未在真实游戏/全部目标平台实机验证**的交付，现按 **V1–V11** 派发认领；认领时在 issue #85 写 `W13 + V编号 + 你有的平台` 即可，可以只领一条或拆成子项。实机验证建议同时覆盖：Windows x64、Android ARM64、OHOS 中你有的平台；至少一种真实游戏流程，并把证据放 `docs/evidence/`。
+**离线/假宿主/模型测试通过 ≠ 实机通过。** 以下都是维护者已合入但**尚未在真实游戏/全部目标平台实机验证**的交付，现按 **V1–V12** 派发认领；认领时在 issue #85 写 `W13 + V编号 + 你有的平台` 即可，可以只领一条或拆成子项。实机验证建议同时覆盖：Windows x64、Android ARM64、OHOS 中你有的平台；至少一种真实游戏流程，并把证据放 `docs/evidence/`。
 
 | 编号 | 待验证交付 | 具体要验证什么 | 需要平台 | 现有限制（为何还没实机） |
 | --- | --- | --- | --- | --- |
-| **V1** | **B1.1 V18 基础**：v18 表 1016 B、能力查询、生命周期/就绪、环境/manifest 入口 | 真实游戏启动时同时加载一个 v17 与一个 v18 模组：日志显示各自 ABI；`rm.capability` 返回正确；`pre_register/register/setup/ready/shutdown` 顺序与 `rm.on_stage` 回调；失败初始化不重复注册/不回退 ABI；`rm_mod_ready/state` 可查询 | Windows / Android / OHOS 任一或全部 | 只有离线 ABI 夹具与假宿主测试 |
+| **V1** | **B1.1 V18 基础**：v18 表 1016 B、能力查询、生命周期/就绪、环境/manifest 入口 | 真实游戏启动时同时加载一个 v17 与一个 v18 模组：日志显示各自 ABI；`rm.capability` 返回正确；`pre_register/register/setup/ready/shutdown` 顺序与 `rm.on_stage` 回调；失败初始化不重复注册/不回退 ABI；`rm_mod_ready/state` 可查询 | Windows / Android / OHOS 任一或全部 | **Windows x64 已验**（[证据](evidence/2027-01-01-windows-v18-v1.md)，PR #115 + issue #85 补充）：v17 992 B/v18 1016 B 视图、能力查询、`environment=client`、setup→ready、`17..18` 失败不回退；补充在 master `6502a698` 上补采正常退出 `shutdown`(stage=4) 与 V2 `compatibility.json`（schema 2、1,783 B）。Android / OHOS 未实机 |
 | **V2** | **B1.2 / B1.2b**：`compatibility.json` schema 2、身份映射/`logical_key`/预留/冲突、`handshake` 对象 | 真实游戏加载多模组后检查 `compatibility.json`：`host/capabilities/modules/identity/resources/formats/handshake` 字段完整且为真实状态；映射版本/摘要重启后沿用；改内容触发冲突/预留；禁用握手时 `handshake.enabled=false` 且空 peers；未初始化/关闭后仍 `null` | Windows / Android / OHOS | [Linux / Wine 单机部分实测](evidence/2027-01-01-wine-v2-u32.md)，初始化前和关闭后的 `null` 仅离线覆盖，原生平台待验 |
 | **V3** | **U28a**：catalog-only 8 类 32-bit 内容 ID（`0x0006 content32.catalog`=1/1） | 真实游戏模组注册 `>0xffff` 的 catalog-only 内容（如 quest/item 变体），查询/跨模组读取/报告显示正确；guest 绑定类仍按原范围拒绝；旧 v17 行为不变 | Windows / Android / OHOS | 只有离线 `test-runtime-mod` 覆盖 |
 | **V4** | **U29** u16 私有图标槽 128..65535（`0x0004 icon16`=1/1，`mhgu_register_icon_v2`，WPN9 冻结） | 真实游戏绘制 256/300/65535 槽图标：装备栏、房间/成员列表、工坊、手册、交易/公会等；旧外部 WPN9 模块不崩溃、仍显示 u8 图标；外部 Rust/C 插件调 `mhgu_register_icon_v2` 与 zz 槽冲突处理；确认图标不落存档/网络 | Windows / Android / OHOS；旧外部 WPN9 模块环境 | 只有离线 `test-gu-content`/`test-runtime-mod`，未实机绘制 |
@@ -136,7 +136,7 @@ make leak-runtime-mod
 
 - **ABI 冻结**：v13 944 B、v17 992 B 视图与偏移不变；v18 = v17 前缀 + 3 指针（1016 B）；`RmHostApi` 只允许末尾追加并升版本。
 - **导出不随意增删**：当前 **73** 项（Windows CI `tools/check_host_symbols.py` 核对）；新导出需单独 RFC/issue 结论。报告 `compatibility.json` schema 保持 **2**（加法扩展）。
-- **未实机不宣称**：只做了 Linux 无头/假宿主/模型的，写“仅离线/未实机”；实机截图/日志/报告放 `docs/evidence/`，并写清平台、游戏版本、操作步骤与结果；未通过实机的项（§2.1 V1–V11）保持“待实机”标注，**离线测试不能替代实机验收**。
+- **未实机不宣称**：只做了 Linux 无头/假宿主/模型的，写“仅离线/未实机”；实机截图/日志/报告放 `docs/evidence/`，并写清平台、游戏版本、操作步骤与结果；未通过实机的项（§2.1 V1–V12）保持“待实机”标注，**离线测试不能替代实机验收**。
 - **B2 门禁**：B4-min 五条门禁未达成前，不启用格式 v2（WID3/存档 v4/WPN10/u16 icon 进存档或网络等）；U29 的 u16 图标槽只在定义 JSON/注册期，不落存档/网络。
 - **兼容旧端**：旧模组零重编；WPN9 `register_icon(u8)`/`Weapon.icon: u8` 布局不动；旧端无握手保留旧组合、不发它无法解码的数据；离线单人不等握手。
 - **副作用后不换 ABI**：失败初始化留下宿主状态（hooks/claims/instances/stage hooks/内容批次/控制器/effects owner）就不回退旧 ABI。

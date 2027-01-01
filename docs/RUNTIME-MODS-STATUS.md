@@ -15,7 +15,7 @@
 
 
 
-> **2027-01-01（W13/V1 Windows x64 部分实机验证；其余平台未实机）**：Windows x64 正版 1.4.0 隔离运行验证 V18 B1.1 的 v17/992 B 与 v18/1016 B 视图、`capability_query`（`0x0001` lifecycle / `0x0002` environment / `0x0006` content32.catalog = `1/1`，`0x0003` 与非法 `0xffff` = `0/0`）、`environment_get=client`、lifecycle setup→ready 回调与 `rm_mod_ready_v1`/`rm_mod_state_v1` 一致性；声明 `native_abi_min=17` / `native_abi_max=18` 且 DLL 导出范围一致的失败探针，在 v18 注册 setup 后返回 42，日志记录 `not retrying older ABI`，仅一次 init、无 setup 回调、无 v17 重试；测试以 `Stop-Process` 结束，**正常退出的 lifecycle `shutdown`（stage=4）回调未采集**，V2 `compatibility.json` 导出未采集，被测二进制为 `0395e53` 近似构建；详见[证据](evidence/2027-01-01-windows-v18-v1.md)。
+> **2027-01-01（W13/V1 Windows x64 实机验证；其余平台未实机）**：Windows x64 正版 1.4.0 隔离运行验证 V18 B1.1 的 v17/992 B 与 v18/1016 B 视图、`capability_query`（`0x0001` lifecycle / `0x0002` environment / `0x0006` content32.catalog = `1/1`，`0x0003` 与非法 `0xffff` = `0/0`）、`environment_get=client`、lifecycle setup→ready 回调与 `rm_mod_ready_v1`/`rm_mod_state_v1` 一致性；声明 `native_abi_min=17` / `native_abi_max=18` 且 DLL 导出范围一致的失败探针，在 v18 注册 setup 后返回 42，日志记录 `not retrying older ABI`，仅一次 init、无 setup 回调、无 v17 重试；补充（issue #85 评论，master `6502a698` 隔离构建）：正常退出 `shutdown`（stage=4）已采（`sdlquit` 路径；回调内 `state` 枚举仍为 2/SETUP，`stage_field=4`），V2 `compatibility.json` 已导出（1,783 B，schema 2，v17/v18 模块、`handshake.enabled=true`/`peers=[]`）；被测二进制为 `0395e53` 近似构建（补充为 `6502a698`）；详见[证据](evidence/2027-01-01-windows-v18-v1.md) §6。Android/OHOS 未实机。
 
 > **2027-01-01（W13/V2 与 U32 怪猎任务合集混装，部分实测）** Linux 经 Wine 运行 Windows x64，GU 1.4.0。七份 F1 报告通过严格校验，映射重启复用、冲突与预留、禁用握手符合预期。两种顺序均可接取蛮颚龙任务，反序完成受控结算。批次被拒时苍火龙仍可接取。握手初始化前及关闭后的 `null` 仅离线覆盖，原生平台和联机待验。见[截图、报告与日志](evidence/2027-01-01-wine-v2-u32.md)。
 
@@ -80,10 +80,10 @@
 
 **诚实边界（未验证/未包含，不宣称完成）**：
 
-- **未实机（除 Windows 部分项外）**：Android/Android ARM64、OHOS、联机双实例、旧外部插件（Anime Toon 10.x 等）实机加载、真实任务中的柜台/出发/换区、`EFFEKSEER=1` Windows 普通版 vs 启用版对照均未验证；Windows x64 仅完成 W13/V1 的 v17/v18 ABI 视图、能力查询、环境、setup→ready 与 `17..18` 失败防回退，**正常退出 `shutdown`（stage=4）回调与 V2 `compatibility.json` 导出仍待验** — 本机 Linux 无头/CI 通过不等于实机通过。
+- **未实机（除 Windows 部分项外）**：Android/Android ARM64、OHOS、联机双实例、旧外部插件（Anime Toon 10.x 等）实机加载、真实任务中的柜台/出发/换区、`EFFEKSEER=1` Windows 普通版 vs 启用版对照均未验证；Windows x64 已完成 W13/V1 的 v17/v18 ABI 视图、能力查询、环境、setup→ready、`shutdown`(stage=4)、`17..18` 失败防回退与 V2 `compatibility.json` 导出（[证据](evidence/2027-01-01-windows-v18-v1.md) §6）；V2 其余场景、V3–V12 与 Android/OHOS 仍待实机 — 本机 Linux 无头/CI 通过不等于实机通过。
 - **特效 owner**：B1.1 时 `native_registration_count()` 已含 stage hooks/内容批次/控制器，但**不含 effects owner**；CDD 的“A 取得特效 owner 后失败→按 owner 撤回、B 继续播放、最后客户端退出资源库排空、未完整回滚不换 ABI”**随后由 U32 follow-up 实现（2027-01-01，仅离线；见下文 U32 节）**，Windows `EFFEKSEER=1` 实机仍待验。
 - **未包含在 PR #88**：U28a（独立 PR；host-only u32）、U28b（延后；content32 占位 0/0）、U29（icon16 占位 0/0；WPN9/旧 register_icon 保留）、U30（仅环境查询 client；server/headless 未实现）、U31（仅 B4-min 设计；握手未实现）、U33；B1.2 身份/诊断仅设计未实现；B4-min/完整握手、格式 v2 未实现；热重载未实现。
-- **验收口径**：Windows x64 仅 W13/V1 部分实机验证（见上），其余仍以离线/CI 结果为准；v18 表/B1.1 不宣称全面“已实机/稳定”，正常退出 `shutdown` 回调与其它平台/场景待验；ABI 与格式分别冻结、≥2 preview、v17 稳定后至少再保留一个完整发布周期。
+- **验收口径**：Windows x64 已完成 W13/V1 实机验证（见上及证据 §6），W13/V2（Wine 部分）、V8（Windows 部分）、V12（Windows 作者实测）已有实机记录；其余仍以离线/CI 结果为准且不宣称全面“已实机/稳定”，Android/OHOS 与其它场景待验；ABI 与格式分别冻结、≥2 preview、v17 稳定后至少再保留一个完整发布周期。
 
 ## Native ABI V18 B1.2 报告部分：`compatibility.json` schema 2（2026-12-31，PR #89 已合入）
 
