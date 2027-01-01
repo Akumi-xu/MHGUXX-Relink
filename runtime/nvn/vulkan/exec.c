@@ -1839,6 +1839,11 @@ static VkImage scene_color_image;
 static SceneFilterPasses filter_passes;
 static ScenePass *filter_pass;
 static bool scene_resolving, scene_opaque_end;
+static bool scene_filter_trace_enabled(void) {
+    static int enabled = -1;
+    if (enabled < 0) enabled = !!getenv("MHGU_SCENE_FILTER_TRACE");
+    return enabled;
+}
 static VkPipelineLayout pc_layout(void);
 // (MSAA) colour target 0 is a picture 3D models are drawn into (ms_expand). Its picture is copied into the samples
 // only for what tests depth (the models, and the depth clears before them): the menu's 2D draws around them stay
@@ -1925,9 +1930,7 @@ void vk_end_pass(void) {
         if (scene_opaque_end) filter_pass->closed = true;
         gp_mark("  before scene filter");
         if (scene_filter_draw(pass_color[0], scene_color_image, scene_color_view, scene_depth_view, pass_w, pass_h)) {
-            static int trace_filter = -1;
-            if (trace_filter < 0) trace_filter = !!getenv("MHGU_SCENE_FILTER_TRACE");
-            if (trace_filter)
+            if (scene_filter_trace_enabled())
                 LOG("[scene-trace] applied f=%llu pair=%u writes=%u opaque=%d early=%d\n",
                     (unsigned long long)g_present_count, (unsigned)(filter_pass-filter_passes.pair),
                     filter_pass->writes, !filter_pass->translucent && !scene_opaque_end, scene_opaque_end);
@@ -5448,13 +5451,17 @@ static void draw(CmdRec *r, bool indexed) {
     if (st.ds[0] && !st.ds[1] && (st.color_state[0] & 1) && st.rt.ncolor == 1 &&
         st.rt.depth && st.rt.color[0] && (pr->fi->out_mask & 7) == 7 && rm_scene_filter() &&
         rm_scene_filter()->opaque && !rt_kind(st.rt.color[0]->format) &&
-        (compare_fn(st.ds[2]) == VK_COMPARE_OP_LESS || compare_fn(st.ds[2]) == VK_COMPARE_OP_LESS_OR_EQUAL)) {
+        (compare_fn(st.ds[2]) == VK_COMPARE_OP_LESS || compare_fn(st.ds[2]) == VK_COMPARE_OP_LESS_OR_EQUAL) &&
+        rm_render_scene_enabled()) {
         if (!in_pass) begin_pass();
         if (in_pass && scene_filter_boundary(filter_pass, st.channel_mask, st.ds[1], st.color_state[0] & 1)) {
             scene_opaque_end = true;
             vk_end_pass();
             scene_opaque_end = false;
             snapshots_invalidate(st.rt.color[0]);
+            if (scene_filter_trace_enabled())
+                LOG("[scene-trace] opaque split f=%llu pair=%u (colour snapshot invalidated)\n",
+                    (unsigned long long)g_present_count, (unsigned)(filter_pass-filter_passes.pair));
         }
     }
     // Draw setup may interrupt the pass to copy a sampled attachment.

@@ -173,4 +173,12 @@ The game then blends water and particles over the lit scene. Without the
 marker, the existing late pass is unchanged. The normal end-of-scene
 fallback handles views with no translucent draws. Depth-writing materials
 are still part of the opaque input. This is a draw-order heuristic.
+The F1 scene switch is checked before splitting the pass or invalidating the
+colour snapshot. Set `MHGU_SCENE_FILTER_TRACE=1` to log the split independently
+of a successful filter draw.
 Older hosts compile the shaders and ignore the marker.
+
+To retest the live switch, enter a scene with the opt-in filter and visible
+alpha-blended geometry, then toggle the scene switch off and back on in F1.
+The off interval should have no opaque split lines. While on, an opaque split
+should have a matching early filter draw for the same frame and attachment pair.

@@ -1853,8 +1853,9 @@ static void test_scene_filter_settings(void) {
     start(ids, 2);
     float p[RM_SCENE_PARAMS];
     rm_render_watch_scene("absent");
-    CHECK(!rm_render_scene_options(p));
+    CHECK(!rm_render_scene_options(p) && !rm_render_scene_enabled());
     rm_render_watch_scene(ids[0]);
+    CHECK(rm_render_scene_enabled());
     CHECK(rm_render_scene_options(p) && p[0] == 1.25f && p[1] == 0 && p[7] == 1);
     CHECK(p[20] == 0.75f && p[21] == -45.f);
     CHECK(p[26] == 0 && p[27] == 600 && p[28] == 1 && p[29] == 0.25f);
@@ -1877,7 +1878,13 @@ static void test_scene_filter_settings(void) {
     CHECK(p[26] == 2 && p[27] == 2000 && p[28] == 0.5f && p[29] == 0.125f);
     rm_ui_adjust("rm.filter-controls.scene_enabled", -1);
     runtime_mods_frame(.016f);
-    CHECK(!rm_render_scene_options(p));
+    CHECK(!rm_render_scene_options(p) && !rm_render_scene_enabled());
+    rm_ui_adjust("rm.filter-controls.scene_enabled", 1);
+    runtime_mods_frame(.016f);
+    CHECK(rm_render_scene_options(p) && rm_render_scene_enabled());
+    rm_ui_adjust("rm.filter-controls.scene_enabled", -1);
+    runtime_mods_frame(.016f);
+    CHECK(!rm_render_scene_enabled());
     CHECK(rm_ui_save() == 0 && !rm_ui_dirty());
     rm_ui_activate("rm.filter-controls.restore");
     CHECK(rm_ui_dirty());
