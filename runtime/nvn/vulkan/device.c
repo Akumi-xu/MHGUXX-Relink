@@ -1624,11 +1624,14 @@ static void exit_handler(void) {
     if (g_vk.dev) {
         vk_fg_flush();
         if (vk_fg_idle()) {  // (else the pacer owns the queue)
+            if (vkDeviceWaitIdle(g_vk.dev) == VK_SUCCESS && !vk_held) {
 #ifdef MHGU_SCENE_EFFECTS
-            if (vkDeviceWaitIdle(g_vk.dev) == VK_SUCCESS && !vk_held) scene_effects_idle();
-#else
-            if (vkDeviceWaitIdle(g_vk.dev) == VK_SUCCESS && !vk_held) vk_scene_nr_idle();
+                scene_effects_idle();
 #endif
+#ifdef MHGU_SCENE_NR_033
+                vk_scene_nr_idle();
+#endif
+            }
         }
         pipeline_cache_save();
     }

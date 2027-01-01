@@ -236,13 +236,13 @@ static void nr_prepare(VkCommandBuffer cb, VkImageView depth, float *constants) 
     vk_full_barrier(cb);
 }
 
-static void scene_nr_draw(VkImage image, VkImageView color, VkImageView depth, unsigned w, unsigned h,
+static bool scene_nr_draw(VkImage image, VkImageView color, VkImageView depth, unsigned w, unsigned h,
                           const CamRecord *cam, const float *s, VkRenderPass rp, unsigned index,
                           const SceneConstants *args) {
-    if (nr.failed || !image || !w || !h) return;
+    if (nr.failed || !image || !w || !h) return false;
     if (sf.snapshot.format != VK_FORMAT_R8G8B8A8_UNORM) {
         rm_scene_nr_report(-4);
-        return;
+        return false;
     }
     if (!nr.ready) {
         if (!nr_open() || !nr_pipelines()) goto failed;
@@ -256,7 +256,7 @@ static void scene_nr_draw(VkImage image, VkImageView color, VkImageView depth, u
         if (!nr.mix[index]) goto failed;
     }
     if (nr.feature && (nr.w != w || nr.h != h)) {
-        if (nr.submitted > vk_completed_seq()) { rm_scene_nr_report(0); return; }
+        if (nr.submitted > vk_completed_seq()) { rm_scene_nr_report(0); return false; }
         nr.release(nr.feature);
         nr.feature = NULL;
         nr.active = false;
@@ -303,9 +303,10 @@ static void scene_nr_draw(VkImage image, VkImageView color, VkImageView depth, u
     nr.active = true;
     nr.previous = *cam;
     nr.last = g_present_count;
-    return;
+    return true;
 failed:
     if (rm_scene_nr_status() >= 0 || rm_scene_nr_status() == -4) rm_scene_nr_report(-3);
     nr.failed = true;
     LOG("[scene-nr] unavailable; keeping original lighting\n");
+    return false;
 }

@@ -20,7 +20,11 @@ returns a full-resolution lighting delta before focus blur. Motion from
 independently animated objects is unavailable. History resets after a cut,
 a gap or a resize. First use can stall during initial model upload. Missing
 components or failed calls leave the existing lighting path intact. Resources
-are cached for reactivation and released at process exit.
+are cached for reactivation and released at process exit. When Effekseer
+and NR are both built in, each backend runs its own cleanup after the GPU
+is idle. The existing post and ray-query conditions apply independently
+of NR. Only frames with successful split NR output use its split for
+depth-of-field sampling.
 
 The render snapshot adds slots 30 (0 off / 1 on / 2 split), 31 (intensity),
 32 (local structure), 33 (tone) and 34 (skin). No change to the native ABI.

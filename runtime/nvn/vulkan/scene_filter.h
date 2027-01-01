@@ -193,8 +193,6 @@ static void scene_filter_copy(VkImage image, uint32_t w, uint32_t h) {
 
 #ifdef MHGU_SCENE_NR_033
 #include "scene_nr.h"
-#else
-void vk_scene_nr_idle(void) {}
 #endif
 
 static bool scene_filter_draw(VkFormat fmt, VkImage image, VkImageView color, VkImageView depth, uint32_t w, uint32_t h) {
@@ -241,10 +239,7 @@ static bool scene_filter_draw(VkFormat fmt, VkImage image, VkImageView color, Vk
     if (sf.normal && !scene_filter_target_size(&sf.normals, half_format, (w+1)/2, (h+1)/2, false)) goto failed;
     if (sf.read_color && !scene_filter_target_size(&sf.snapshot, fmt, w, h, true)) goto failed;
     // The optional post stage reads a separate snapshot of the lit scene, never the HUD.
-    bool light_mod = !strcmp(rule->owner, "diffuse-gi");
-    bool display = settings[4] == 0 || settings[4] == 3;
-    bool post = rule->post && image && settings[26] > 0 && settings[28] > 0 && !sf.post_failed[i] &&
-                (!light_mod || display);
+    bool post = rule->post && image && settings[26] > 0 && settings[28] > 0 && !sf.post_failed[i];
     if (post && !sf.post[i]) {
         VkFormatProperties props;
         vkGetPhysicalDeviceFormatProperties(g_vk.phys, fmt, &props);
@@ -258,8 +253,7 @@ static bool scene_filter_draw(VkFormat fmt, VkImage image, VkImageView color, Vk
     }
     // The ordinary pipeline stays usable after any optional RT initialization failure.
     bool requested = args.values[7] > 0.5f && strstr(rule->half, "RELINK_RAY_QUERY");
-    // Normals and SSR diagnostics are independent of the acceleration structure.
-    bool rt = requested && !(light_mod && (settings[4] == 4 || settings[4] == 5));
+    bool rt = requested;
     if (rt && !srq.tried) {
         srq.tried = true;
         if (g_vk.ray_query && scene_query_init())
@@ -289,19 +283,20 @@ static bool scene_filter_draw(VkFormat fmt, VkImage image, VkImageView color, Vk
     if (sf.read_color) scene_filter_copy(image, w, h);
     if (sf.normal) args.values[8] = settings[24];
     scene_filter_pass(rp, sf.mix[i], half->view, depth, color, w, h, &args);
+    bool nr_split = false;
 #ifdef MHGU_SCENE_NR_033
     // NR receives scene RGB and depth, never the overlay. Focus blur follows reconstruction.
     if (sf.read_color && settings[30] > 0 && settings[31] > 0 && settings[4] == 0 &&
-        light_mod && settings[25] == 0 && settings[22] == 0)
-        scene_nr_draw(image, color, depth, w, h, &cam, settings, rp, i, &args);
+        settings[25] == 0 && settings[22] == 0 && !strcmp(rule->owner, "diffuse-gi")) {
+        bool drawn = scene_nr_draw(image, color, depth, w, h, &cam, settings, rp, i, &args);
+        nr_split = drawn && settings[30] == 2;
+    }
 #endif
     if (post) {
         SceneConstants final = args;
         memcpy(final.values, settings + 26, 4 * sizeof(float));
         final.values[8] = cam.target_distance;
-        if (light_mod && settings[30] == 2 && settings[31] > 0 && settings[4] == 0 &&
-            settings[25] == 0 && settings[22] == 0 && rm_scene_nr_status() == 1)
-            final.sun[3] = 2; // keep depth-of-field taps on the correct side
+        if (nr_split) final.sun[3] = 2;  // keep depth-of-field taps on the correct side
         scene_filter_copy(image, w, h);
         scene_filter_pass(rp, sf.post[i], sf.snapshot.view, depth, color, w, h, &final);
     }
