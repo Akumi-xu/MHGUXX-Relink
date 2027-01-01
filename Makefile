@@ -16,11 +16,11 @@ ANDROID  := $(filter android,$(PLATFORM))
 OHOS     := $(filter ohos ohos-x86_64,$(PLATFORM))
 ABI      ?= arm64-v8a
 
-# Optional Windows renderer. Keep both objects and executables separate across toggles.
+# Optional Effekseer Vulkan renderer (Windows x64 UCRT64 / Linux). Keep objects and executables separate across toggles.
 EFFEKSEER ?= 0
 ifeq ($(EFFEKSEER),1)
-ifneq ($(PLATFORM),windows)
-$(error EFFEKSEER=1 currently requires Windows x64 UCRT64)
+ifeq ($(filter windows linux,$(PLATFORM)),)
+$(error EFFEKSEER=1 currently requires Windows x64 UCRT64 or Linux)
 endif
 O ?= obj-efk
 B ?= build-efk
@@ -428,8 +428,11 @@ test-sdk-helpers:
 	$(O)/sdk-helpers/monster-attack-trace-test
 	$(CC) -std=c11 -O1 -Wall -Wextra -Werror -Iruntime -Isdk/runtime-mod/lib sdk/runtime-mod/examples/precise-roll/test.c -o $(O)/sdk-helpers/precise-roll-test
 	$(O)/sdk-helpers/precise-roll-test
+	$(CC) -std=c11 -O1 -Wall -Wextra -Werror -Iruntime sdk/runtime-mod/examples/native-v18/test.c -o $(O)/sdk-helpers/native-v18-test
+	$(O)/sdk-helpers/native-v18-test
 	$(CC) -std=c11 -O2 -shared -fPIC -Wall -Wextra -Werror -Iruntime -Isdk/runtime-mod/lib sdk/runtime-mod/examples/monster-attack-trace/trace.c -o $(O)/sdk-helpers/trace.so
 	$(CC) -std=c11 -O2 -shared -fPIC -Wall -Wextra -Werror -Iruntime -Isdk/runtime-mod/lib sdk/runtime-mod/examples/precise-roll/example.c -o $(O)/sdk-helpers/roll.so
+	$(CC) -std=c11 -O2 -shared -fPIC -Wall -Wextra -Werror -Iruntime sdk/runtime-mod/examples/native-v18/native.c -o $(O)/sdk-helpers/native-v18.so
 
 # Host-only checks of the B4-min handshake protocol core (runtime/mod_handshake.c): frozen wire format, offline
 # dependency evaluation and peer/answer cache state machine. Pure C99, no runtime harness, no network or game files.
