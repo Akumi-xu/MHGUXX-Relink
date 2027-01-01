@@ -72,6 +72,8 @@ V18 不是维护者闭门项目：设计、实现、离线测试、平台实机�
 | **V10** | **上游同步**（`0c5d36fe` + `840e356f`）：Ahtal-Ka 延迟加入、>2.7 MB subsdk 加载、插件循环/XTH fallback | 我们 fork 合并后实机验证：Ahtal-Ka 延迟加入（`AhtalInfo` 120B/`say_ahtal`/`hear_ahtal`）流程；>2.7 MB subsdk 能加载且插件循环/`g_plugin_end` 不误判；XTH `late_quest/late_hunters` fallback 不回归 | Windows（上游只给 Windows 验证）；Linux/Android/OHOS 复测更好 | 合并后只跑离线 `make ci`/`make -j6`；上游验证不能代表 fork 定制（XTH fallback/插件循环） |
 | **V12** | **PR #113 Runtime Mod F1 设置分类**（`settings_groups.ini` 折叠） | 真实游戏 F1：各类别展开/折叠（点击、确认、左关右开）、展开后的滑块/预设/单项复位正常、切换模组返回记得展开状态、不改设置草稿；`settings_groups.ini` 非法/重名回退平铺；旧宿主平铺兼容；Android/OHOS 触摸与窄屏布局 | Android / OHOS（Windows x64 已由作者实机；PC 其它分辨率可选） | Windows x64 实机已验证（Anime Toon 10.1.2、Hunter Wardrobe 3.3.2；旧 1.1-preview 平铺加载）；Android/OHOS 未实机 |
 | **V11** | **触控菜单滑动转十字键修复 `1d5177f1`**（XTH 署名） | Android/OHOS 真机：游戏菜单/暂停/物品袋/商店打开时空白区滑动（或未知菜单）以 0.075 屏高/70ms 脉冲/130ms 间隔移动十字键光标，不再只转相机；菜单内点按/直接选中仍正常；关闭菜单/抬手/关闭触控不残留脉冲；不同分辨率/浮点左摇杆/右侧按钮同时按 | Android ARM64 / OHOS 触摸设备 | 只有 Linux `test-touch` 与完整 `make ci` 离线通过，未上真机 |
+> **W13/V9 Windows x64 实机补充（2027-01-01）**：Windows x64 隔离构建（master `421b0505`，含 #147）已验证 Language 列表 12 项名称/字形、`MHGU_LOCALE`/系统首选语言自动选择、繁體中文/梗体中文/泰文/文言文切换后 F1 即时更新与泰文长帮助换行、Discard/Save/重启持久化、随包字体加载与移除随包字体后的系统回退（繁中/文言/泰文）；离线 `test_settings_locale`/`test_bundled_fonts`/`test-settings`/`test-settings-panel` 通过。Android/OHOS 真机、输入法、非 Windows 系统回退与母语审校待验。详见[证据](evidence/2027-01-01-windows-l10n-v9.md)。
+
 
 ## 3. 怎么认领（不用等分配）
 
