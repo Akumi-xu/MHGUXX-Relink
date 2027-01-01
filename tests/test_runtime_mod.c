@@ -9887,6 +9887,85 @@ static void test_identity_mapping(void) {
         ident_clean();
     }
 
+    // ---- K (W8): F1 identity status, explicit backup, orphan cleanup (preserving active+disabled), and restore ----
+    {
+        char entries[2400], map[8192], bak[1400], h1[40], h2[40], h3[40];
+        ident_clean();
+        ident_sha("{\"logical_key\":\"blade\"}", 23, h1);
+        ident_sha("{\"logical_key\":\"off\"}", 21, h2);
+        ident_sha("{\"logical_key\":\"ghost\"}", 23, h3);
+        snprintf(entries, sizeof entries,
+                 "{\"owner\":\"ident-a\",\"kind\":\"item\",\"key\":\"ident-a/item/blade\",\"id\":29312,"
+                 "\"legacy_ids\":[],\"aliases\":[],\"status\":\"active\",\"content_hash\":\"%s\"},"
+                 "{\"owner\":\"ident-b\",\"kind\":\"item\",\"key\":\"ident-b/item/off\",\"id\":29313,"
+                 "\"legacy_ids\":[],\"aliases\":[],\"status\":\"active\",\"content_hash\":\"%s\"},"
+                 "{\"owner\":\"ghost-mod\",\"kind\":\"item\",\"key\":\"ghost-mod/item/ghost\",\"id\":29314,"
+                 "\"legacy_ids\":[],\"aliases\":[],\"status\":\"active\",\"content_hash\":\"%s\"}",
+                 h1, h2, h3);
+        ident_write_mapping(entries, 10);
+        ident_mod_meta("ident-a", "item", 29312, "{\"logical_key\":\"blade\"}");
+        ident_mod_meta("ident-b", "item", 29313, "{\"logical_key\":\"off\"}");
+        start(a_ids, 1); /* ident-a active, ident-b known-disabled, ghost-mod orphan */
+
+        static Rows b;
+        memset(&b, 0, sizeof b);
+        rm_ui_rows(RM_UI_PAGE_MANAGE, 0, collect, &b);
+        const RmUiRow *st = row_find(&b, "rm.manage.identity.status");
+        const RmUiRow *bk = row_find(&b, "rm.manage:identity-backup");
+        const RmUiRow *pr = row_find(&b, "rm.manage:identity-prune-orphans");
+        CHECK(st && strstr(st->help, "mapping v10;") != NULL &&
+              strstr(st->help, "entries=3 (active=1, disabled=1, orphan=1)") != NULL);
+        CHECK(bk != NULL && pr != NULL && row_find(&b, "rm.manage:identity-restore-backup") == NULL);
+
+        /* Explicit backup creates mapping.json.bak and surfaces restore action */
+        rm_ui_activate("rm.manage:identity-backup");
+        ident_path(bak, sizeof bak, "mapping.json.bak");
+        {
+            FILE *bf = fopen(bak, "rb");
+            CHECK(bf != NULL);
+            if (bf) fclose(bf);
+        }
+        memset(&b, 0, sizeof b);
+        rm_ui_rows(RM_UI_PAGE_MANAGE, 0, collect, &b);
+        CHECK(row_find(&b, "rm.manage:identity-restore-backup") != NULL);
+
+        /* Explicit orphan cleanup removes ONLY ghost-mod (keeps ident-a active & ident-b disabled) and bumps v10 -> v11 */
+        rm_ui_activate("rm.manage:identity-prune-orphans");
+        CHECK(ident_read(map, sizeof map) > 0 && strstr(map, "\"mapping_version\":11,") != NULL &&
+              strstr(map, "ident-a/item/blade") != NULL && strstr(map, "ident-b/item/off") != NULL &&
+              strstr(map, "ghost-mod/item/ghost") == NULL && ident_file_digest_matches(map));
+        memset(&b, 0, sizeof b);
+        rm_ui_rows(RM_UI_PAGE_MANAGE, 0, collect, &b);
+        st = row_find(&b, "rm.manage.identity.status");
+        CHECK(st && strstr(st->help, "mapping v11;") != NULL &&
+              strstr(st->help, "entries=2 (active=1, disabled=1, orphan=0)") != NULL);
+        CHECK(row_find(&b, "rm.manage:identity-prune-orphans") == NULL);
+
+        /* Explicit restore brings back v10 with all 3 entries (including ghost-mod) */
+        rm_ui_activate("rm.manage:identity-restore-backup");
+        CHECK(ident_read(map, sizeof map) > 0 && strstr(map, "\"mapping_version\":10,") != NULL &&
+              strstr(map, "ghost-mod/item/ghost") != NULL && ident_file_digest_matches(map));
+        memset(&b, 0, sizeof b);
+        rm_ui_rows(RM_UI_PAGE_MANAGE, 0, collect, &b);
+        st = row_find(&b, "rm.manage.identity.status");
+        CHECK(st && strstr(st->help, "mapping v10;") != NULL &&
+              strstr(st->help, "entries=3 (active=1, disabled=1, orphan=1)") != NULL);
+
+        /* Corrupt backup is strictly rejected without altering mapping.json */
+        {
+            FILE *bf = fopen(bak, "wb");
+            CHECK(bf != NULL);
+            if (bf) { fputs("{\"schema\":1,\"mapping_version\":99,\"digest\":\"sha256:00000000000000000000000000000000\",\"entries\":[]}\n", bf); fclose(bf); }
+        }
+        rm_ui_activate("rm.manage:identity-restore-backup");
+        CHECK(ident_read(map, sizeof map) > 0 && strstr(map, "\"mapping_version\":10,") != NULL &&
+              strstr(map, "ghost-mod/item/ghost") != NULL);
+
+        remove(bak);
+        stop();
+        ident_clean();
+    }
+
     CHECK(!ident_exists() && !ident_dir_exists());  // every keyed scenario cleaned up after itself
 }
 
