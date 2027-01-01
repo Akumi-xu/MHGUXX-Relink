@@ -10,6 +10,12 @@
 // Report binding: `rm_hs_host_format_report_json` formats one host; `rm_hs_host_report_bind` + `rm_hs_host_report_json`
 // let runtime_mod_report.inc read the process-wide runtime host without linking the OS adapter in headless tests.
 // Unbound (or shutdown/NULL host) formats `null`.
+//
+// Detail log: with cfg->detail_log true (adapter: MHGU_RM_HANDSHAKE_LOG=1; default off) every HELLO/QUERY/ANSWER
+// tx/rx, gate begin/retry/timeout/cancel/final and non-self inbound drop is logged through ops->log as
+// "detail: ...". Lines contain only LDN virtual IPv4 addresses, the process-random instance, mapping version/digest,
+// ABI/formats/lag values, request ids, verdict/reason names and frame lengths: no raw frame bytes, real network
+// addresses, account/console identifiers, file paths or save data. Detail logging never changes protocol behaviour.
 #ifndef RM_MOD_HANDSHAKE_HOST_H
 #define RM_MOD_HANDSHAKE_HOST_H
 
@@ -72,6 +78,8 @@ typedef struct RmHsHostConfig {
     uint64_t instance;
     uint8_t abi_actual, abi_min, abi_max;
     uint8_t content_fmt, wid_ver, save_ver, icon_bits;
+    /* Opt-in diagnostic detail log (MHGU_RM_HANDSHAKE_LOG=1 -> true; default false when zero-initialised). */
+    bool detail_log;
 } RmHsHostConfig;
 
 /* Snapshot for tests/diagnostics/report. */
@@ -137,6 +145,7 @@ typedef struct RmHsHostGate {
 typedef struct RmHsHost {
     bool initialized;
     bool enabled;
+    bool detail_log;
     const RmHsHostOps *ops;
     void *ctx;
     RmHsState state;

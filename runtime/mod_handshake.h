@@ -378,6 +378,11 @@ typedef struct RmHsEvent {
  * exactly "0" -> disabled. The core never calls getenv; the caller passes e.g. getenv("MHGU_RM_HANDSHAKE"). */
 bool rm_hs_enabled_from_env(const char *value);
 
+/* Detail-log switch parsed from a caller-supplied env value: exactly "1" -> true; NULL/""/anything else -> false
+ * (opt-in, default off). The core never calls getenv; the host layer takes the boolean in RmHsHostConfig.detail_log
+ * and the adapter passes getenv("MHGU_RM_HANDSHAKE_LOG"). */
+bool rm_hs_detail_log_from_env(const char *value);
+
 /* True when `key` is 1..RMHS_KEY_MAX bytes of [A-Za-z0-9._:/-] (no NUL); NULL/empty/invalid -> false. */
 bool rm_hs_key_valid(const char *key);
 

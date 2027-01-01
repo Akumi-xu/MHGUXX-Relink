@@ -12,6 +12,13 @@
 // restart to change). Disabled: no socket is opened, no HELLO is sent, incoming 47360 datagrams are counted as
 // disabled drops by the core and ignored; compatibility.json.handshake reports enabled:false with empty peers.
 //
+// Detail log: MHGU_RM_HANDSHAKE_LOG parsed once at init with rm_hs_detail_log_from_env (only exact "1" enables;
+// default off; restart to change). When on, the host layer prints one "detail: ..." line per HELLO/QUERY/ANSWER
+// tx/rx, gate begin/retry/timeout/cancel/final and non-self inbound drop through the same LOG line as the normal
+// rate-limited diagnostics. Detail lines carry only LDN virtual IPv4 addresses, the process-random instance,
+// mapping version/digest, ABI/formats/lag, request ids, verdicts/reason names and frame lengths; no raw frames,
+// real network addresses, account/console ids, file paths or save data.
+//
 // Reserved port: 47360 belongs to this handshake. vsock_deliver consumes every UDP datagram addressed to 47360
 // before game/mod sockets, so a Lua rm.net_ldn_open(47360) or game socket on the same port will not receive traffic;
 // ports 47318 (hitsync), 47319 (latejoin), 47321/47322 (live-join sidecars) and 47350 (MSYNC) are unaffected.
@@ -172,6 +179,7 @@ void handshake_init(void) {
     }
     memset(&cfg, 0, sizeof cfg);
     cfg.env_value = getenv("MHGU_RM_HANDSHAKE");
+    cfg.detail_log = rm_hs_detail_log_from_env(getenv("MHGU_RM_HANDSHAKE_LOG"));
     cfg.instance = hs_make_instance();
     cfg.abi_actual = RM_HS_HOST_ABI_ACTUAL;
     cfg.abi_min = RM_HS_HOST_ABI_MIN;
@@ -193,8 +201,8 @@ void handshake_init(void) {
             LOG("[rm] handshake: enabled, but virtual UDP port %u could not be opened; HELLO sends will fail\n",
                 (unsigned)RM_HANDSHAKE_UDP_PORT);
         else
-            LOG("[rm] handshake: enabled (protocol 1, UDP port %u, instance 0x%016llx)\n", (unsigned)g_udp_port,
-                (unsigned long long)rm_hs_host_instance(&g_hs));
+            LOG("[rm] handshake: enabled (protocol 1, UDP port %u, instance 0x%016llx, detail_log=%s)\n",
+                (unsigned)g_udp_port, (unsigned long long)rm_hs_host_instance(&g_hs), cfg.detail_log ? "on" : "off");
     } else {
         LOG("[rm] handshake: disabled (MHGU_RM_HANDSHAKE=0); no HELLO sent\n");
     }
