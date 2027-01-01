@@ -1473,6 +1473,26 @@ static void test_board_join_gate(void) {
     g_net_up = false;
     handshake_gate_tick();
     CHECK(!g_join.pending, "handshake_gate_tick clears g_join when offline");
+
+    /* 11. W2 UX: overlay notice prefers per-item detail over coarse summary on BLOCK and DEGRADE. */
+    scenario(0);
+    setup_board_join(0, 0x9993u, QID, 0, 0xA9FE0001u);
+    gate_script(RMHS_ERR_OK, RMHS_GATE_DONE, -1);
+    gate_done(RMHS_BLOCK, "BLOCK peers=1");
+    snprintf(gate_fake.res.detail, sizeof gate_fake.res.detail,
+             "[10.0.0.2] missing map akumi/map/volcano. Align the listed mod(s) or choose a v1-compatible quest.");
+    CHECK(call_join(T_JREQ) == 3u && g_notices == 1 &&
+              strstr(g_notice_text, "missing map akumi/map/volcano") != NULL,
+          "join BLOCK notice shows per-item detail text");
+
+    scenario(QID);
+    gate_script(RMHS_ERR_OK, RMHS_GATE_DONE, -1);
+    gate_done(RMHS_DEGRADE, "DEGRADE peers=1");
+    snprintf(gate_fake.res.detail, sizeof gate_fake.res.detail,
+             "[10.0.0.2] cosmetic fallback equipment akumi/equip/cape. Optional behavior may degrade; you may continue.");
+    CHECK(call_start(T_SEL) == 1u && g_notices == 1 &&
+              strstr(g_notice_text, "cosmetic fallback equipment akumi/equip/cape") != NULL,
+          "depart DEGRADE notice shows per-item detail text");
 }
 
 int main(void) {

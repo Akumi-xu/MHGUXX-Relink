@@ -28,6 +28,7 @@
 #include "interp.h"
 #include "romfs.h"
 #include "runtime_mod_ui.h"
+#include "mod_handshake_host.h"
 #include "mod_native.h"
 #include "mod_native_content.h"
 #include "mod_native_render.h"
@@ -1677,6 +1678,75 @@ static void emit_manage_rows(int language, RmUiEmit emit, void *ctx) {
                 snprintf(help, sizeof help, "fix: %s; advisory: %s", ad->fix, ad->reason);
                 snprintf(id, sizeof id, "rm.manage.diag.warn.%s.%d", k->id, a);
                 emit_manage_row(emit, ctx, id, title, help);
+            }
+        }
+    }
+
+    // W2: Mod Handshake live status & last gate per-item breakdown (only emitted when a handshake host is bound).
+    {
+        RmHsUiSnapshot hs;
+        if (rm_hs_host_ui_snapshot(&hs)) {
+            if (!hs.enabled) {
+                snprintf(help, sizeof help, "disabled (MHGU_RM_HANDSHAKE=0); drops=%llu",
+                         (unsigned long long)hs.stats.drops);
+            } else {
+                snprintf(help, sizeof help,
+                         "enabled; peers=%u; detail_log=%s; hello=%llu/%llu; query=%llu; answer=%llu/%llu; drops=%llu",
+                         (unsigned)hs.peer_count, hs.detail_log ? "on" : "off",
+                         (unsigned long long)hs.stats.hello_tx, (unsigned long long)hs.stats.hello_rx,
+                         (unsigned long long)hs.stats.query_tx, (unsigned long long)hs.stats.answer_tx,
+                         (unsigned long long)hs.stats.answer_rx, (unsigned long long)hs.stats.drops);
+            }
+            emit_manage_row(emit, ctx, "rm.manage.handshake.status", "Mod handshake", help);
+            for (unsigned i = 0; i < hs.peer_count; i++) {
+                const RmHsUiPeer *p = &hs.peers[i];
+                const char *lag = p->lag_comp == RMHS_LAG_ON ? "on" : p->lag_comp == RMHS_LAG_OFF ? "off" : "unknown";
+                snprintf(id, sizeof id, "rm.manage.handshake.peer.%u", i);
+                snprintf(title, sizeof title, "  Peer %u.%u.%u.%u (ABI v%u, fmt v%u, lag=%s)",
+                         (unsigned)((p->ip >> 24) & 255u), (unsigned)((p->ip >> 16) & 255u),
+                         (unsigned)((p->ip >> 8) & 255u), (unsigned)(p->ip & 255u),
+                         (unsigned)p->abi_actual, (unsigned)p->content_fmt, lag);
+                snprintf(help, sizeof help,
+                         "mapping=v%u; abi=%u..%u; formats=content:%u/wid:%u/save:%u/icon:%u; age=%ums",
+                         (unsigned)p->mapping_version, (unsigned)p->abi_min, (unsigned)p->abi_max,
+                         (unsigned)p->content_fmt, (unsigned)p->wid_ver, (unsigned)p->save_ver,
+                         (unsigned)p->icon_bits, (unsigned)p->age_ms);
+                emit_manage_row(emit, ctx, id, title, help);
+            }
+            if (hs.has_last_gate) {
+                const RmHsGateResult *lg = &hs.last_gate;
+                const char *mode = lg->mode == RMHS_MODE_JOIN ? "join" : lg->mode == RMHS_MODE_MIDJOIN ? "midjoin" : "depart";
+                const char *ghelp = lg->detail[0] ? lg->detail : lg->summary;
+                snprintf(title, sizeof title, "  Last gate: %s quest #%u -> %s",
+                         mode, (unsigned)lg->quest_id, rm_hs_verdict_name(lg->verdict));
+                emit_manage_row(emit, ctx, "rm.manage.handshake.last_gate", title, ghelp);
+                for (unsigned j = 0; j < lg->issue_count; j++) {
+                    const RmHsGateIssue *it = &lg->issues[j];
+                    const char *cat = it->category == RMHS_CAT_QUEST ? "quest"
+                                    : it->category == RMHS_CAT_MAP ? "map"
+                                    : it->category == RMHS_CAT_SPECIES ? "species"
+                                    : it->category == RMHS_CAT_EQUIPMENT ? "equipment"
+                                    : it->category == RMHS_CAT_REWARD ? "reward"
+                                    : it->category == RMHS_CAT_BEHAVIOR ? "behavior" : "item";
+                    char who[24];
+                    if (it->peer_ip != 0)
+                        snprintf(who, sizeof who, "%u.%u.%u.%u",
+                                 (unsigned)((it->peer_ip >> 24) & 255u), (unsigned)((it->peer_ip >> 16) & 255u),
+                                 (unsigned)((it->peer_ip >> 8) & 255u), (unsigned)(it->peer_ip & 255u));
+                    else
+                        snprintf(who, sizeof who, "local");
+                    snprintf(id, sizeof id, "rm.manage.handshake.issue.%u", j);
+                    if (it->key[0])
+                        snprintf(title, sizeof title, "    [%s] %s %s: %s",
+                                 who, cat, it->key, rm_hs_reason_name(it->reason));
+                    else if (it->id != 0)
+                        snprintf(title, sizeof title, "    [%s] %s #%u: %s",
+                                 who, cat, (unsigned)it->id, rm_hs_reason_name(it->reason));
+                    else
+                        snprintf(title, sizeof title, "    [%s] %s", who, rm_hs_reason_name(it->reason));
+                    snprintf(help, sizeof help, "%s", ghelp);
+                    emit_manage_row(emit, ctx, id, title, help);
+                }
             }
         }
     }

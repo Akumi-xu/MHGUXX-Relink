@@ -24,7 +24,7 @@ V18 不是维护者闭门项目：设计、实现、离线测试、平台实机�
 | **B4-min 接线 Slice 1** HELLO UDP 47360 / 开关 / `handshake` 报告 / 身份快照 | 已交付，假传输 | [证据](evidence/2026-12-31-abi-v18-b4min-wiring.md) |
 | **B4-min Slice 2a/2b/2c** `online` 声明与 D/F 构建、QUERY/ANSWER 门禁状态机、出发/中途加入拦截、`last_gate` | 已交付，仅离线 | [证据](evidence/2026-12-31-abi-v18-b4min-gate.md)、[门禁模型测试证据](evidence/2026-12-31-abi-v18-b4min-gate.md) |
 | **W1 加入门禁** `RMHS_MODE_JOIN`（`FN_BOARD_JOIN 0x980808` + `ldn_slot_ip`） | 已交付，仅离线 | [HANDSHAKE](RUNTIME-MODS-ABI-V18-HANDSHAKE.md) §8.1、[证据](evidence/2027-01-01-abi-v18-b4min-join-gate.md) |
-| **W2 明细日志** `MHGU_RM_HANDSHAKE_LOG=1`（HELLO/QUERY/ANSWER/门禁/丢弃逐事件日志；默认关） | 已交付，仅离线 | [HANDSHAKE](RUNTIME-MODS-ABI-V18-HANDSHAKE.md) §5.6、[证据](evidence/2027-01-01-abi-v18-handshake-detail-log.md) |
+| **W2 明细日志与 UX/F1** `MHGU_RM_HANDSHAKE_LOG=1` 明细日志 + 逐项失败 `detail`/`issues[]` 提示 + F1 握手状态面板 | 已交付，仅离线 | [HANDSHAKE](RUNTIME-MODS-ABI-V18-HANDSHAKE.md) §5.2/§5.6、[明细日志证据](evidence/2027-01-01-abi-v18-handshake-detail-log.md)、[UX/F1 证据](evidence/2027-01-01-abi-v18-w2-handshake-ux-f1.md) |
 | **PR #108** native stage services（`rmod_stage_v1`，4 个可选导出） | 已交付，Windows 离线/示例测试；Linux 离线 `make ci` | [API](RUNTIME-MODS-API.md)、PR #108、[待实机 V7](#21-待实机验证清单维护者已实现等待认领) |
 | **PR #109** F1 浮点滑块/精确输入/单项复位 | 已交付，Windows x64 实机部分验证（1008×567 完整交互；640×360/340×360 部分范围） | [离线证据](evidence/2027-01-01-f1-float-controls.md)、[Windows x64 实机证据](evidence/2027-01-01-windows-f1-float-controls-v8.md)、[待实机 V8](#21-待实机验证清单维护者已实现等待认领) |
 | 触控菜单滑动转十字键修复 `1d5177f1`（XTH 署名） | 已交付，Linux 离线 `test-touch` | `docs/TOUCH-CONTROLS.md`、[待实机 V11](#21-待实机验证清单维护者已实现等待认领) |
@@ -39,7 +39,7 @@ V18 不是维护者闭门项目：设计、实现、离线测试、平台实机�
 | 编号 | 工作项 | 涉及位置 | 依赖 / 前置 | 验收（至少） | 需要实机？ |
 | --- | --- | --- | --- | --- | --- |
 | **W1** | B4-min 剩余实现：`RMHS_MODE_JOIN`（加入他人任务）接线（**已交付离线实现，2027-01-01**；实机归入 W13/V6） | `runtime/hle/handshake_gate.c`、`runtime/net/ldn.c`、`tests/test_handshake_gate.c` | 现有 Slice 2b/2c 门禁 | 已离线覆盖（`test-handshake-gate` 355/0 + `make ci`）；不改 ABI/导出 | 实机归入 V6 |
-| **W2** | B4-min 逐项失败 UX / F1 面板（`MHGU_RM_HANDSHAKE_LOG=1` 明细日志已于 2027-01-01 补上，见 §5.6；剩余 UX/F1 仍可认领） | `runtime/hle/handshake_gate.c`、`runtime/overlay*`、`runtime/mod_handshake_host.c` | W1 可并行 | 离线 + 设置/UI 测试；日志脱敏说明（明细日志已含脱敏说明） | 否 |
+| **W2** | B4-min 逐项失败 UX / F1 面板（**已交付离线实现，2027-01-01**：`MHGU_RM_HANDSHAKE_LOG=1` 明细日志 + `detail`/`issues[]` 逐项提示 + F1 握手状态行；实机归入 W13/V6） | `runtime/hle/handshake_gate.c`、`runtime/hle/quest_party_gate.h`、`runtime/mod_handshake_host.{h,c}`、`runtime/runtime_mod.c` | W1 可并行 | 已离线覆盖（`test-handshake-host` 655/0、`test-handshake-gate` 357/0、`test-runtime-mod` 3371/0 ×2、`make ci`）；不改 ABI/导出 | 实机归入 V6 |
 | **W3** | B4-min 传输后续：F_AUX 可选路径、B-entry 隔离期 HELLO 出站（当前 `ldn_send` 抑制 47360）、47360 配置化/端口冲突策略 | `runtime/net/handshake.c`、`runtime/net/ldn.c`、`runtime/net/vsock.c` | 需先读 [HANDSHAKE](RUNTIME-MODS-ABI-V18-HANDSHAKE.md) §5 | 假传输/离线单测；不破坏旧端 | 部分需实机 |
 | **W4** | **T14 双实例验证**：Windows 原生 LDN 双实例、Ryu/room crossplay（UDP 路径）、真实旧端混房、真实游戏回滚演练（`MHGU_RM_HANDSHAKE=0` 与开关切换） | 实机/组织 Windows 机器；记录到 `docs/evidence/` | 需要两台实例/真实游戏；先与维护者约时间窗 | 日志/报告/截图证据入库；更新 HANDSHAKE §7/§8 与 STATUS | **是** |
 | **W5** | 真实游戏复测 **FN_START 新拦截**：`BLOCK` 后仍可移动/换任务、`OK` 经 `0x5b7b94` 恢复进图、XTH `mode=midjoin`、`MHGU_RM_HANDSHAKE=0` 回滚（注意：`FN_START` 改动后只做了离线模型测试） | `runtime/hle/handshake_gate.c`、`runtime/hle/quest_party_join.h` | W4 同类环境 | 逐项记录到证据；发现回归开 issue | **是** |
