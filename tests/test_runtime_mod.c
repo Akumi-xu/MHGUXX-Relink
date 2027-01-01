@@ -1849,6 +1849,8 @@ static void test_scene_filter_settings(void) {
         "rm.setting_float{id='scene_27',default=600,min=50,max=10000,step=10}\n"
         "rm.setting_float{id='scene_28',default=1,min=0,max=2,step=0.05}\n"
         "rm.setting_float{id='scene_29',default=0.25,min=0.05,max=0.8,step=0.025}\n"
+        "rm.setting_choice{id='scene_30',choices={'off','on','split'},default='off'}\n"
+        "rm.setting_float{id='scene_34',default=0.5,min=0,max=1,step=0.05}\n"
         "rm.setting_action{id='restore',fn=function() rm.reset_settings() end}\n");
     start(ids, 2);
     float p[RM_SCENE_PARAMS];
@@ -1859,6 +1861,9 @@ static void test_scene_filter_settings(void) {
     CHECK(rm_render_scene_options(p) && p[0] == 1.25f && p[1] == 0 && p[7] == 1);
     CHECK(p[20] == 0.75f && p[21] == -45.f);
     CHECK(p[26] == 0 && p[27] == 600 && p[28] == 1 && p[29] == 0.25f);
+    CHECK(p[30] == 0 && p[31] == 0 && p[34] == 0.5f);
+    rm_ui_set_choice("rm.filter-controls.scene_30", 2);
+    rm_ui_set_float("rm.filter-controls.scene_34", 0.75);
     rm_ui_set_float("rm.filter-controls.scene_23", 0.5);
     rm_ui_set_float("rm.filter-controls.scene_24", 1.5);
     rm_ui_adjust("rm.filter-controls.scene_25", 1);
@@ -1875,6 +1880,10 @@ static void test_scene_filter_settings(void) {
     runtime_mods_frame(.016f);
     CHECK(rm_render_scene_options(p) && p[0] == 2.5f && p[7] == 0 && p[15] == 0 && p[21] == 35.f && p[22] == 1);
     CHECK(p[23] == 0.5f && p[24] == 1.5f && p[25] == 1);
+    CHECK(p[30] == 2 && p[34] == 0.75f);
+    rm_scene_nr_report(-1);
+    CHECK(rm_scene_nr_status() == -1);
+    rm_scene_nr_report(0);
     CHECK(p[26] == 2 && p[27] == 2000 && p[28] == 0.5f && p[29] == 0.125f);
     rm_ui_adjust("rm.filter-controls.scene_enabled", -1);
     runtime_mods_frame(.016f);

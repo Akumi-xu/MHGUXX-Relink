@@ -15,7 +15,9 @@ void rm_render_nvn_args_bridge(void *cpu, const char *sig, void *out);
 
 // Game thread selects the owner after load. Renderer reads a value snapshot.
 void rm_render_watch_scene(const char *id);
-#define RM_SCENE_PARAMS 30
+#define RM_SCENE_PARAMS 35
+int rm_scene_nr_status(void);
+void rm_scene_nr_report(int status);
 int rm_render_scene_options(float out[RM_SCENE_PARAMS]);
 bool rm_render_scene_enabled(void);  // cheap switch check before splitting a Vulkan pass
 

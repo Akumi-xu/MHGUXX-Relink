@@ -9815,6 +9815,9 @@ static RmSetting *scene_switch, *scene_param[RM_SCENE_PARAMS];
 static pthread_mutex_t scene_config_lock = PTHREAD_MUTEX_INITIALIZER;
 static float scene_values[RM_SCENE_PARAMS];
 static atomic_bool filter_enabled;
+static atomic_int nr_status;
+int rm_scene_nr_status(void) { return atomic_load(&nr_status); }
+void rm_scene_nr_report(int status) { atomic_store(&nr_status, status); }
 
 static void publish_scene_options(void) {
     int on = !mod_skip(filter_owner) && (!scene_switch || scene_switch->bval);
