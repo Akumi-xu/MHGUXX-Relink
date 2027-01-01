@@ -6,6 +6,8 @@
 > [`RUNTIME-MODS-GUIDE.md`](RUNTIME-MODS-GUIDE.md)，路线图见 [`RUNTIME-MODS-ROADMAP.md`](RUNTIME-MODS-ROADMAP.md)，
 > 实机证据见 [`evidence/README.md`](evidence/README.md)。
 
+> **2027-01-01（WASM 可选特效播放 V1）**　[接入指南](WASM-EFFECTS.md) 与 [验证记录](evidence/2027-01-01-wasm-effects.md)。用 WAMR 测试了批量命令、回执、隔离和回退，用 Windows 离屏 Vulkan 验证了单模组、双模组、混用 Native 客户端和中途卸载。未进行游戏内或移动设备验收。
+
 > **2027-01-01（V18 W11 SDK 工具链：`rmod_new.py` `--v18`/UTF-8 与 `rmod_list.py` V18 元数据/目录解耦；仅离线）**：`sdk/runtime-mod/rmod_new.py` 新增 `--abi 5|18` / `--v18` 原生 V18 脚手架（`native_abi_min/max = 18`、`requires_capabilities = 0x0001@1, 0x0002@1`、`capability_query`/`environment_get`/`lifecycle_register`）并对齐 `valid_mod_id()` 支持中文/UTF-8 ID；`sdk/runtime-mod/rmod_list.py` 暴露 `native_abi` 与 `capabilities`（JSON + 人读）并按逻辑 `id` 优先匹配 `enabled.txt`（支持中文目录名与逻辑 ID 不同）；`test_rmod_new.py` 6 OK、`test_rmod_list.py` 19 OK、`make ci` 与 `test-docs-links` 全通过；**不改 ABI（v18 1016 B）/导出（73）/报告 schema（2）**。详见 [证据](evidence/2027-01-01-abi-v18-w11-sdk-tools-v18-utf8.md)。
 
 > **2027-01-01（V18 B1.2b W8 离线工具：`rmod_identity.py` 校验/迁移/跨端合并；仅离线）**：新增 `sdk/runtime-mod/rmod_identity.py`（`validate`/`show`/`diff`/`migrate-id`/`prune-orphans`/`merge`，与 `runtime_mod_identity.inc` 规范 JSON、SHA-256 `digest`、13 类范围、预留 ID 唯一性及 UTF-8 `owner` 字节级对齐）与 `tests/test_rmod_identity.py`（7 用例，接入 `Makefile` `test-rmod-identity` / `test-rmod-sdk` / `make ci`）；**不改 ABI（v18 1016 B）/导出（73）/报告 schema（2）/存档/网络**；`unresolved` 跨模组引用解析仍待后续。详见 [证据](evidence/2027-01-01-abi-v18-w8-identity-cli.md)。
