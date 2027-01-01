@@ -970,6 +970,35 @@ int ldn_players(uint32_t *ips, char (*names)[33], int max) {
     pthread_mutex_unlock(&L.mu);
     return n;
 }
+// Best-effort peer IPv4 for a hub player slot (0..3), never returning our own IP; 0 when unknown/ambiguous.
+// On a station, slot 0 is the hub host (node 0 in NetworkInfo). On the host, direct/LAN stations carry game_slot
+// (slot + 1) once identified. Crossplay/station-to-station slots return 0 so callers fall back cleanly.
+uint32_t ldn_slot_ip(int slot) {
+    if (slot < 0 || slot > 3) return 0;
+    uint32_t ip = 0;
+    pthread_mutex_lock(&L.mu);
+    if (ldn_net_up()) {
+        if (L.state == ST_STATION_CONNECTED && slot == 0) {
+            const uint8_t *nd = node_at(L.info, 0);
+            uint32_t cand = nd[NODE_CONNECTED] ? rd32(nd + NODE_IP) : 0;
+            if (!cand && L.up.alive) cand = L.up.ip;
+            if (cand && cand != L.own_ip) ip = cand;
+        } else if (L.state == ST_AP_CREATED && !L.ryu && !L.room) {
+            int matches = 0;
+            uint32_t cand = 0;
+            for (int i = 1; i < MAX_NODES; i++) {
+                if (!node_at(L.info, i)[NODE_CONNECTED] || !L.nodes[i].alive) continue;
+                if (L.nodes[i].game_slot == (uint8_t)(slot + 1)) {
+                    cand = rd32(node_at(L.info, i) + NODE_IP);
+                    matches++;
+                }
+            }
+            if (matches == 1 && cand && cand != L.own_ip) ip = cand;
+        }
+    }
+    pthread_mutex_unlock(&L.mu);
+    return ip;
+}
 // Is ip a connected peer in our current network? The NetworkInfo node table is authoritative in every transport
 // (a direct/LAN hub fills it when a station joins, a station gets the host's table in its welcome, Ryujinx lobbies
 // come from the server and a room hub syncs it on every membership change); the live links are a fallback while the
