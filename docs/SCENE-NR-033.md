@@ -2,8 +2,8 @@
 
 This developer build option is off by default. Build on MSYS2 UCRT64 with
 "make SDL3=system SCENE_NR=033 build/mhguxx-relink.exe". Use a scene filter
-owned by diffuse-gi with sceneColor enabled. The Windows build registers
-rm.scene_nr_status() for Lua. Activation still requires a positive mode and
+owned by diffuse-gi with sceneColor enabled. Only the Win64 SCENE_NR=033 build registers
+`rm.scene_nr_status()` for Lua. Check that the function exists before calling it. Activation still requires a positive mode and
 strength, normal composite view and no other split comparison.
 
 Tested on a GeForce RTX 5070 Ti Laptop with driver 617.42, GU 1.4.0, SDR
