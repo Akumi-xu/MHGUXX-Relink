@@ -11,6 +11,8 @@
 > **2027-01-01（Vulkan 场景后处理）**：运行时模组可选用 `scene.post.glsl` 读取光照合成后的场景和相机对焦距离。后处理在 HUD 前运行，失败时保留既有光照。见[接口文档](RUNTIME-MOD-SHADERS.md)与 [Windows 实机证据](evidence/2027-01-01-runtime-mod-scene-post.md)。
 
 
+> **2027-01-01（W13/V1 Windows x64 部分实机验证；其余平台未实机）**：Windows x64 正版 1.4.0 隔离运行验证 V18 B1.1 的 v17/992 B 与 v18/1016 B 视图、`capability_query`（`0x0001` lifecycle / `0x0002` environment / `0x0006` content32.catalog = `1/1`，`0x0003` 与非法 `0xffff` = `0/0`）、`environment_get=client`、lifecycle setup→ready 回调与 `rm_mod_ready_v1`/`rm_mod_state_v1` 一致性；声明 `native_abi_min=17` / `native_abi_max=18` 且 DLL 导出范围一致的失败探针，在 v18 注册 setup 后返回 42，日志记录 `not retrying older ABI`，仅一次 init、无 setup 回调、无 v17 重试；测试以 `Stop-Process` 结束，**正常退出的 lifecycle `shutdown`（stage=4）回调未采集**，V2 `compatibility.json` 导出未采集，被测二进制为 `0395e53` 近似构建；详见[证据](evidence/2027-01-01-windows-v18-v1.md)。
+
 > **2027-01-01（W11 子项跟进：`rmod_compat.py` 加固 + 真实宿主报告 fixture；仅离线，非实机）**：PR #110 合入后补齐真实宿主回放与遗漏校验：`rmod_compat.py` 支持 stdin（`-`）与非 UTF-8 退出码 2、摘要/人读输出含 `registrations`/`claims` 计数、补 `scope`/`stats.last`/冲突 location/`hook_order`↔`registrations` 交叉核对/`handshake.protocol` warning；新增 `tests/fixtures/rmod_compat_host_schema2.json` 与 `rmod_compat_host_handshake.json`（来自 `test-runtime-mod` 真实导出，仅删 `disabled` 模块行）；45 份真实导出 `--strict` 全部 0 error/0 warning；`tests/test_rmod_compat.py` 35 用例（Python 3.12/3.10 OK）；本地 clang 18.1.8 下 `make ci` 全量 rc=0、`make test-rmod-sdk`（`rmod_check` 15 例 0 error/0 warning）与 `make test-runtime-mod`（3319 checks, 0 failures）跑通；**不改 ABI（v18 1016 B）/导出（73）/报告 schema（仍 2）/存档/网络**；详见[证据](evidence/2027-01-01-rmod-compat-consumer-hardening.md)。
 >
 > **2027-01-01（W11 子项：`compatibility.json` 离线消费者 `rmod_compat.py`；仅离线）**：新增只读脚本 `sdk/runtime-mod/rmod_compat.py`（按 [COMPAT](RUNTIME-MODS-COMPAT.md) 校验/摘要 schema 1/2 报告：`host`/`capabilities`、`modules` 扩展、registrations/claims/conflicts/hook_order、`identity`、`resources`、`formats`、`handshake` `null`/对象/`last_gate`；人读摘要、`--json` 确定性摘要、`--strict`/`--quiet`，退出码 0/1/2）与 `tests/test_rmod_compat.py`（28 用例，Python 3.12/3.10 OK）；`Makefile` 新增 `test-rmod-compat` 并接入 `test-rmod-sdk`/`make ci`；[COMPAT](RUNTIME-MODS-COMPAT.md)、[SDK README](../sdk/runtime-mod/README.md)、[HELP-WANTED](RUNTIME-MODS-ABI-V18-HELP-WANTED.md) W11 行同步；**不改 ABI（v18 1016 B）/导出（69）/报告 schema（仍 2）/存档/网络**；不连接宿主/游戏，未实机（不需要实机）；详见[证据](evidence/2027-01-01-rmod-compat-consumer.md)。
@@ -72,10 +74,10 @@
 
 **诚实边界（未验证/未包含，不宣称完成）**：
 
-- **未实机**：真实游戏、Windows x64、Android/Android ARM64、联机双实例、旧外部插件（Anime Toon 10.x 等）实机加载、真实任务中的柜台/出发/换区、`EFFEKSEER=1` Windows 普通版 vs 启用版对照 — 本机 Linux 无头/CI 通过不等于实机通过。
+- **未实机（除 Windows 部分项外）**：Android/Android ARM64、OHOS、联机双实例、旧外部插件（Anime Toon 10.x 等）实机加载、真实任务中的柜台/出发/换区、`EFFEKSEER=1` Windows 普通版 vs 启用版对照均未验证；Windows x64 仅完成 W13/V1 的 v17/v18 ABI 视图、能力查询、环境、setup→ready 与 `17..18` 失败防回退，**正常退出 `shutdown`（stage=4）回调与 V2 `compatibility.json` 导出仍待验** — 本机 Linux 无头/CI 通过不等于实机通过。
 - **特效 owner**：B1.1 时 `native_registration_count()` 已含 stage hooks/内容批次/控制器，但**不含 effects owner**；CDD 的“A 取得特效 owner 后失败→按 owner 撤回、B 继续播放、最后客户端退出资源库排空、未完整回滚不换 ABI”**随后由 U32 follow-up 实现（2027-01-01，仅离线；见下文 U32 节）**，Windows `EFFEKSEER=1` 实机仍待验。
 - **未包含在 PR #88**：U28a（独立 PR；host-only u32）、U28b（延后；content32 占位 0/0）、U29（icon16 占位 0/0；WPN9/旧 register_icon 保留）、U30（仅环境查询 client；server/headless 未实现）、U31（仅 B4-min 设计；握手未实现）、U33；B1.2 身份/诊断仅设计未实现；B4-min/完整握手、格式 v2 未实现；热重载未实现。
-- **验收口径**：`仅离线验证`（Linux 无头/CI）；v18 表/B1.1 不宣称“已实机/稳定”；ABI 与格式分别冻结、≥2 preview、v17 稳定后至少再保留一个完整发布周期。
+- **验收口径**：Windows x64 仅 W13/V1 部分实机验证（见上），其余仍以离线/CI 结果为准；v18 表/B1.1 不宣称全面“已实机/稳定”，正常退出 `shutdown` 回调与其它平台/场景待验；ABI 与格式分别冻结、≥2 preview、v17 稳定后至少再保留一个完整发布周期。
 
 ## Native ABI V18 B1.2 报告部分：`compatibility.json` schema 2（2026-12-31，PR #89 已合入）
 
