@@ -5840,6 +5840,11 @@ static void test_net_ldn_api(void) {
     rm_net_ldn_bind(&ops);
     int port = 0;
     CHECK(rm_host_net_ldn_open(NULL, 47350, &port) == 0);  // no owner
+    {
+        static RmMod resv_mod = {.id = "resv-port-mod"};
+        CHECK(rm_host_net_ldn_open(&resv_mod, 47360, &port) == 0);  // default reserved handshake port rejected
+        CHECK(strstr(runtime_mods_last_error(), "reserved for runtime mod handshake") != NULL);
+    }
     const char *ids[] = {"net-ldn-test"};
     g_notify_count = 0;
     g_notice_title[0] = g_notice_text[0] = 0;

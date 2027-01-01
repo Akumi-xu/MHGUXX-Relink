@@ -1083,10 +1083,11 @@ static void ryu_xmit(const VPacket *p, const void *data, uint32_t len) {
 void ldn_send(const VPacket *p, const void *data, uint32_t len) {
     // XTH's B-entry quarantine: while a joining player's game boots the host's quest locally, its native protocol
     // is withheld so it cannot disturb the live quest; only the sidecar ports (47321/47322) keep talking.
+    uint16_t hs_port = handshake_udp_port();
     if (quest_B_entry_blocks_native() &&
         !(p->proto == VPROTO_UDP && ((p->src_port == 47321 && p->dst_port == 47321) ||
                                      (p->src_port == 47322 && p->dst_port == 47322) ||
-                                     (p->src_port == RM_HANDSHAKE_UDP_PORT && p->dst_port == RM_HANDSHAKE_UDP_PORT))))
+                                     (p->src_port == hs_port && p->dst_port == hs_port))))
         return;
     if (L.ryu || L.room) { if (ldn_net_up()) ryu_xmit(p, data, len); return; }
     if (L.state == ST_AP_CREATED) { gap_note(&gap_tx, NULL, -1); host_route(0, p, data, len); return; }
