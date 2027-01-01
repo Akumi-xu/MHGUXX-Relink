@@ -9814,7 +9814,7 @@ static RmMod *filter_owner;
 static RmSetting *scene_switch, *scene_param[RM_SCENE_PARAMS];
 static pthread_mutex_t scene_config_lock = PTHREAD_MUTEX_INITIALIZER;
 static float scene_values[RM_SCENE_PARAMS];
-static int filter_enabled;
+static atomic_bool filter_enabled;
 
 static void publish_scene_options(void) {
     int on = !mod_skip(filter_owner) && (!scene_switch || scene_switch->bval);
@@ -9829,8 +9829,8 @@ static void publish_scene_options(void) {
         if (!__builtin_isfinite(values[i])) values[i] = 0;
     }
     pthread_mutex_lock(&scene_config_lock);
-    filter_enabled = on;
     memcpy(scene_values, values, sizeof scene_values);
+    atomic_store_explicit(&filter_enabled, on, memory_order_relaxed);
     pthread_mutex_unlock(&scene_config_lock);
 }
 
@@ -9852,9 +9852,13 @@ void rm_render_watch_scene(const char *id) {
     publish_scene_options();
 }
 
+bool rm_render_scene_enabled(void) {
+    return atomic_load_explicit(&filter_enabled, memory_order_relaxed);
+}
+
 int rm_render_scene_options(float out[RM_SCENE_PARAMS]) {
     pthread_mutex_lock(&scene_config_lock);
-    int on = filter_enabled;
+    int on = rm_render_scene_enabled();
     memcpy(out, scene_values, sizeof scene_values);
     pthread_mutex_unlock(&scene_config_lock);
     return on;
