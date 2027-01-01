@@ -384,6 +384,7 @@ struct RmHost {
     RmMod *lua_mod;
     int lua_phase;
     int nfailed;
+    char identity_action_msg[192];
     char last_init_error[512];
     char last_error[400];
     char event_q[64][40];
@@ -408,7 +409,24 @@ static void report_deactivate(int *flag) {
 
 #define RM_COMPAT_ACTION "rm.manage:export-compat"
 #define RM_COMPAT_FILE "compatibility.json"
+#define RM_IDENTITY_BACKUP_ACTION "rm.manage:identity-backup"
+#define RM_IDENTITY_PRUNE_ACTION "rm.manage:identity-prune-orphans"
+#define RM_IDENTITY_RESTORE_ACTION "rm.manage:identity-restore-backup"
 static int export_compat_report(void);
+
+typedef struct {
+    int ok;
+    int has_backup;
+    int64_t version;
+    int total, active, disabled, orphan;
+    char digest[RM_IDENTITY_HASH_LEN + 1];
+    char unavailable[192];
+} RmIdentityUiSummary;
+
+static void identity_ui_summary(RmIdentityUiSummary *out);
+static int identity_backup_save(char *msg, size_t msgsz);
+static int identity_prune_orphans(int *pruned_out, char *msg, size_t msgsz);
+static int identity_restore_backup(char *msg, size_t msgsz);
 
 static void set_error(const char *fmt, ...);
 void rm_host_set_error(const char *fmt, ...);
@@ -1052,6 +1070,31 @@ static void callback_error(RmMod *m) {
 static void settings_activate(const char *row_id) {
     if (!strcmp(row_id, RM_COMPAT_ACTION)) {
         H->report_result = export_compat_report() ? 1 : -1;
+        return;
+    }
+    if (!strcmp(row_id, RM_IDENTITY_BACKUP_ACTION)) {
+        char msg[192] = "";
+        int ok = identity_backup_save(msg, sizeof msg) == 0;
+        snprintf(H->identity_action_msg, sizeof H->identity_action_msg, "%s", msg);
+        LOG("[rm] identity: %s\n", msg);
+        overlay_notice(ok ? "Identity backup saved" : "Identity backup failed", msg);
+        return;
+    }
+    if (!strcmp(row_id, RM_IDENTITY_PRUNE_ACTION)) {
+        char msg[192] = "";
+        int pruned = 0;
+        int ok = identity_prune_orphans(&pruned, msg, sizeof msg) == 0;
+        snprintf(H->identity_action_msg, sizeof H->identity_action_msg, "%s", msg);
+        LOG("[rm] identity: %s\n", msg);
+        overlay_notice(ok ? "Identity orphans cleaned" : "Identity cleanup failed", msg);
+        return;
+    }
+    if (!strcmp(row_id, RM_IDENTITY_RESTORE_ACTION)) {
+        char msg[192] = "";
+        int ok = identity_restore_backup(msg, sizeof msg) == 0;
+        snprintf(H->identity_action_msg, sizeof H->identity_action_msg, "%s", msg);
+        LOG("[rm] identity: %s\n", msg);
+        overlay_notice(ok ? "Identity backup restored" : "Identity restore failed", msg);
         return;
     }
     if (!strncmp(row_id, RM_ORDER_PREFIX, sizeof RM_ORDER_PREFIX - 1)) {
@@ -1747,6 +1790,51 @@ static void emit_manage_rows(int language, RmUiEmit emit, void *ctx) {
                     snprintf(help, sizeof help, "%s", ghelp);
                     emit_manage_row(emit, ctx, id, title, help);
                 }
+            }
+        }
+    }
+
+    // W8: B1.2b Content Identity status, explicit backup/restore, and explicit orphan cleanup (emitted only when
+    // identity mapping is unavailable, has entries, or has a backup file on disk).
+    {
+        RmIdentityUiSummary ids;
+        identity_ui_summary(&ids);
+        if (!ids.ok || ids.total > 0 || ids.has_backup) {
+            if (!ids.ok) {
+                snprintf(help, sizeof help, "unavailable (%s); keyed claims disabled; mapping.json preserved%s%s",
+                         ids.unavailable[0] ? ids.unavailable : "load error",
+                         H->identity_action_msg[0] ? "; " : "", H->identity_action_msg);
+            } else {
+                snprintf(help, sizeof help,
+                         "mapping v%lld; entries=%d (active=%d, disabled=%d, orphan=%d); digest=%s%s%s",
+                         (long long)ids.version, ids.total, ids.active, ids.disabled, ids.orphan, ids.digest,
+                         H->identity_action_msg[0] ? "; " : "", H->identity_action_msg);
+            }
+            emit_manage_row(emit, ctx, "rm.manage.identity.status", "Content identity", help);
+            if (ids.ok && ids.total > 0) {
+                RmUiRow act = {.kind = RM_UI_ACTION, .enabled = 1, .action = 1};
+                snprintf(act.id, sizeof act.id, "%s", RM_IDENTITY_BACKUP_ACTION);
+                snprintf(act.title, sizeof act.title, "  Back up identity mapping");
+                snprintf(act.help, sizeof act.help,
+                         "Save a validated snapshot to runtime_mods/.identity/mapping.json.bak before modifying mods.");
+                emit(ctx, &act);
+            }
+            if (ids.ok && ids.orphan > 0) {
+                RmUiRow act = {.kind = RM_UI_ACTION, .enabled = 1, .action = 1};
+                snprintf(act.id, sizeof act.id, "%s", RM_IDENTITY_PRUNE_ACTION);
+                snprintf(act.title, sizeof act.title, "  Clean orphan identity entries (%d)", ids.orphan);
+                snprintf(act.help, sizeof act.help,
+                         "Automatically backs up mapping.json to mapping.json.bak, then removes %d orphan entry(s). Active and disabled mods are kept.",
+                         ids.orphan);
+                emit(ctx, &act);
+            }
+            if (ids.has_backup) {
+                RmUiRow act = {.kind = RM_UI_ACTION, .enabled = 1, .action = 1};
+                snprintf(act.id, sizeof act.id, "%s", RM_IDENTITY_RESTORE_ACTION);
+                snprintf(act.title, sizeof act.title, "  Restore identity mapping backup");
+                snprintf(act.help, sizeof act.help,
+                         "Strictly validate runtime_mods/.identity/mapping.json.bak and atomically replace mapping.json. Restart recommended.");
+                emit(ctx, &act);
             }
         }
     }
